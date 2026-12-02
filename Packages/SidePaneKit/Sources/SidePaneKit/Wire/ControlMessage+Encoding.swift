@@ -1,0 +1,117 @@
+import Foundation
+
+extension ControlMessage {
+    public func encoded() -> Data {
+        var writer = ControlMessageWriter()
+        switch self {
+        case let .pairRequest(deviceID, deviceName, publicKey, commitment):
+            writer.write(ControlMessageType.pairRequest.rawValue)
+            writer.write(deviceID)
+            writer.write(deviceName)
+            writer.write(publicKey)
+            writer.write(commitment)
+        case let .pairResponse(hostName, publicKey, hostPairNonce):
+            writer.write(ControlMessageType.pairResponse.rawValue)
+            writer.write(hostName)
+            writer.write(publicKey)
+            writer.write(hostPairNonce)
+        case let .pairReveal(clientPairNonce):
+            writer.write(ControlMessageType.pairReveal.rawValue)
+            writer.write(clientPairNonce)
+        case let .pairConfirm(accepted):
+            writer.write(ControlMessageType.pairConfirm.rawValue)
+            writer.write(accepted)
+        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort):
+            writer.write(ControlMessageType.hello.rawValue)
+            writer.write(protocolVersion)
+            writer.write(deviceID)
+            writer.write(deviceName)
+            writer.write(clientNonce)
+            writer.write(videoPort)
+        case let .helloAck(hostNonce, displayWidth, displayHeight):
+            writer.write(ControlMessageType.helloAck.rawValue)
+            writer.write(hostNonce)
+            writer.write(displayWidth)
+            writer.write(displayHeight)
+        case let .ping(clientTime):
+            writer.write(ControlMessageType.ping.rawValue)
+            writer.write(clientTime)
+        case let .pong(clientTime, hostTime):
+            writer.write(ControlMessageType.pong.rawValue)
+            writer.write(clientTime)
+            writer.write(hostTime)
+        case .keyframeRequest:
+            writer.write(ControlMessageType.keyframeRequest.rawValue)
+        case let .input(event):
+            writer.write(ControlMessageType.input.rawValue)
+            writer.write(event.kind.rawValue)
+            writer.write(event.x)
+            writer.write(event.y)
+            writer.write(event.deltaX)
+            writer.write(event.deltaY)
+            writer.write(event.timestamp)
+        case .bye:
+            writer.write(ControlMessageType.bye.rawValue)
+        }
+        return writer.data
+    }
+
+    public init(decoding data: Data) throws {
+        var reader = ControlMessageReader(data)
+        let rawType: UInt8 = try reader.read()
+        guard let type = ControlMessageType(rawValue: rawType) else { throw ControlMessageError.unknownType(rawType) }
+        self = try Self.decodeBody(of: type, from: &reader)
+        guard reader.isAtEnd else { throw ControlMessageError.trailingBytes }
+    }
+
+    private static func decodeBody(of type: ControlMessageType, from reader: inout ControlMessageReader) throws -> ControlMessage {
+        switch type {
+        case .pairRequest:
+            return try .pairRequest(
+                deviceID: reader.readUUID(),
+                deviceName: reader.readString(),
+                publicKey: reader.readData(),
+                commitment: reader.readData()
+            )
+        case .pairResponse:
+            return try .pairResponse(hostName: reader.readString(), publicKey: reader.readData(), hostPairNonce: reader.readData())
+        case .pairReveal:
+            return try .pairReveal(clientPairNonce: reader.readData())
+        case .pairConfirm:
+            return try .pairConfirm(accepted: reader.readBool())
+        case .hello:
+            return try .hello(
+                protocolVersion: reader.read(),
+                deviceID: reader.readUUID(),
+                deviceName: reader.readString(),
+                clientNonce: reader.readData(),
+                videoPort: reader.read()
+            )
+        case .helloAck:
+            return try .helloAck(hostNonce: reader.readData(), displayWidth: reader.read(), displayHeight: reader.read())
+        case .ping:
+            return try .ping(clientTime: reader.read())
+        case .pong:
+            return try .pong(clientTime: reader.read(), hostTime: reader.read())
+        case .keyframeRequest:
+            return .keyframeRequest
+        case .input:
+            return try .input(decodeInputEvent(from: &reader))
+        case .bye:
+            return .bye
+        }
+    }
+
+    private static func decodeInputEvent(from reader: inout ControlMessageReader) throws -> InputEvent {
+        let rawKind: UInt8 = try reader.read()
+        guard let kind = InputEvent.Kind(rawValue: rawKind) else { throw ControlMessageError.unknownInputKind(rawKind) }
+        return try InputEvent(
+            kind: kind,
+            x: reader.readFloat(),
+            y: reader.readFloat(),
+            deltaX: reader.readFloat(),
+            deltaY: reader.readFloat(),
+            timestamp: reader.read()
+        )
+    }
+}

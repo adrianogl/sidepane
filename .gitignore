@@ -8,3 +8,4 @@ Config/Signing.local.xcconfig
 tasks/
 .omc/
 *.h265
+.build-*/

@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import SidePaneKit
+
+private let sampleMessages: [ControlMessage] = [
+    .pairRequest(deviceID: UUID(), deviceName: "iPad da Thaís", publicKey: Data(repeating: 7, count: 32), commitment: Data(repeating: 8, count: 32)),
+    .pairResponse(hostName: "Mac mini", publicKey: Data(repeating: 9, count: 32), hostPairNonce: Data(repeating: 10, count: 32)),
+    .pairReveal(clientPairNonce: Data(repeating: 11, count: 32)),
+    .pairConfirm(accepted: true),
+    .pairConfirm(accepted: false),
+    .hello(protocolVersion: 1, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123),
+    .helloAck(hostNonce: Data(repeating: 4, count: 32), displayWidth: 2732, displayHeight: 2048),
+    .ping(clientTime: 123_456_789_012),
+    .pong(clientTime: .max, hostTime: 42),
+    .keyframeRequest,
+    .input(InputEvent(kind: .touchDown, x: 0.25, y: 0.75, timestamp: 1)),
+    .input(InputEvent(kind: .scroll, x: 0.5, y: 0.5, deltaX: -12.5, deltaY: 33.25, timestamp: 99)),
+    .input(InputEvent(kind: .secondaryClick, x: 1, y: 0, timestamp: .max)),
+    .bye,
+]
+
+@Suite struct ControlMessageTests {
+    @Test(arguments: sampleMessages)
+    func roundTrips(_ message: ControlMessage) throws {
+        #expect(try ControlMessage(decoding: message.encoded()) == message)
+    }
+
+    @Test(arguments: InputEvent.Kind.allCases)
+    func everyInputKindRoundTrips(_ kind: InputEvent.Kind) throws {
+        let message = ControlMessage.input(InputEvent(kind: kind, x: 0.1, y: 0.9, deltaX: 1, deltaY: -1, timestamp: 7))
+        #expect(try ControlMessage(decoding: message.encoded()) == message)
+    }
+
+    @Test(arguments: sampleMessages)
+    func truncatedInputThrows(_ message: ControlMessage) {
+        let encoded = message.encoded()
+        for length in 0..<encoded.count {
+            #expect(throws: ControlMessageError.self) { try ControlMessage(decoding: encoded.prefix(length)) }
+        }
+    }
+
+    @Test func emptyInputIsTruncated() {
+        #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: Data()) }
+    }
+
+    @Test func unknownTypeThrows() {
+        #expect(throws: ControlMessageError.unknownType(0xEE)) { try ControlMessage(decoding: Data([0xEE])) }
+    }
+
+    @Test func unknownInputKindThrows() {
+        var encoded = ControlMessage.input(InputEvent(kind: .touchUp, x: 0, y: 0, timestamp: 0)).encoded()
+        encoded[1] = 0x77
+        #expect(throws: ControlMessageError.unknownInputKind(0x77)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func invalidUTF8Throws() {
+        let encoded = Data([2, 0, 2, 0xC3, 0x28, 0, 0])
+        #expect(throws: ControlMessageError.invalidUTF8) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func invalidBoolThrows() {
+        #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: Data([4, 2])) }
+    }
+
+    @Test func trailingBytesThrow() {
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.bye.encoded() + Data([0])) }
+    }
+
+    @Test func integersAreBigEndian() {
+        #expect(ControlMessage.ping(clientTime: 0x0102_0304_0506_0708).encoded() == Data([7, 1, 2, 3, 4, 5, 6, 7, 8]))
+    }
+
+    @Test func pairingTypeBytesFollowFlowOrder() {
+        #expect(ControlMessage.pairReveal(clientPairNonce: Data()).encoded() == Data([3, 0, 0]))
+        #expect(ControlMessage.pairConfirm(accepted: true).encoded() == Data([4, 1]))
+        #expect(ControlMessage.bye.encoded() == Data([11]))
+    }
+
+    @Test func decodesFromSlicedData() throws {
+        let encoded = Data([0xAA]) + ControlMessage.pong(clientTime: 5, hostTime: 6).encoded()
+        #expect(try ControlMessage(decoding: encoded.dropFirst()) == .pong(clientTime: 5, hostTime: 6))
+    }
+}
+
+@Suite struct ControlFramingTests {
+    @Test func frameHasBigEndianLengthPrefix() {
+        #expect(ControlFraming.frame(Data([9, 8, 7])) == Data([0, 0, 0, 3, 9, 8, 7]))
+    }
+
+    @Test func deframesSplitFrameByteByByte() throws {
+        let payload = ControlMessage.hello(protocolVersion: 1, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(count: 32), videoPort: 9).encoded()
+        let framed = ControlFraming.frame(payload)
+        var deframer = ControlDeframer()
+        var received: [Data] = []
+        for byte in framed {
+            received += try deframer.append(Data([byte]))
+        }
+        #expect(received == [payload])
+    }
+
+    @Test func deframesMultipleFramesInOneChunk() throws {
+        let payloads = [Data([1]), Data(), Data(repeating: 5, count: 300)]
+        let chunk = payloads.map(ControlFraming.frame).reduce(Data(), +)
+        var deframer = ControlDeframer()
+        #expect(try deframer.append(chunk) == payloads)
+    }
+
+    @Test func deframesFrameSpanningChunks() throws {
+        let first = ControlFraming.frame(Data([1, 2, 3]))
+        let second = ControlFraming.frame(Data([4, 5]))
+        let stream = first + second
+        var deframer = ControlDeframer()
+        #expect(try deframer.append(stream.prefix(5)) == [])
+        #expect(try deframer.append(stream.dropFirst(5).prefix(4)) == [Data([1, 2, 3])])
+        #expect(try deframer.append(stream.dropFirst(9)) == [Data([4, 5])])
+    }
+
+    @Test func acceptsMaximumFrame() throws {
+        let payload = Data(repeating: 1, count: ControlConstants.maxFrameLength)
+        var deframer = ControlDeframer()
+        #expect(try deframer.append(ControlFraming.frame(payload)) == [payload])
+    }
+
+    @Test func rejectsOversizedFrame() {
+        var deframer = ControlDeframer()
+        let header = Data([0, 1, 0, 1])
+        #expect(throws: ControlMessageError.frameTooLarge(65_537)) { try deframer.append(header) }
+    }
+}

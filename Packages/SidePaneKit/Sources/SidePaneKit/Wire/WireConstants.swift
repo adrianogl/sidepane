@@ -1,0 +1,11 @@
+public enum WireConstants {
+    public static let maxDatagramSize = 1200
+    public static let sealedOverhead = 28
+    public static let videoHeaderSize = 18
+    public static let maxVideoPayload = maxDatagramSize - sealedOverhead - videoHeaderSize
+    public static let wireVersion: UInt8 = 1
+    public static let keyframeFlag: UInt8 = 0b0000_0001
+    public static let frameExpiry: Duration = .milliseconds(100)
+    public static let maxInFlightFrames = 64
+    public static let maxFragmentsPerFrame = 2048
+}

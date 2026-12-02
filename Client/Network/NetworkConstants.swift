@@ -14,6 +14,7 @@ enum NetworkConstants {
     static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))
     static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000
     static let reconnectDelay: Duration = .seconds(1)
+    static let failuresBeforeBonjourFallback = 3
     static let tailscaleSuffix = ".ts.net"
     static let tailscaleFirstOctet: UInt8 = 100
     static let tailscaleSecondOctetMask: UInt8 = 0xC0

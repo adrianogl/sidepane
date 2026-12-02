@@ -23,6 +23,7 @@ final class AppModel: ObservableObject {
     private var connection: HostConnection?
     private var activeSession: ActiveSession?
     private var reconnectTask: Task<Void, Never>?
+    private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
 
     init() {
@@ -56,6 +57,7 @@ final class AppModel: ObservableObject {
 
     func connect(_ target: HostTarget) {
         guard connection == nil else { return }
+        failuresSinceStreaming = 0
         connectingTargetID = target.id
         guard let savedHost = target.savedHost else {
             startPairing(endpoint: target.endpoint)
@@ -70,6 +72,7 @@ final class AppModel: ObservableObject {
 
     func connect(to address: HostAddress) {
         guard connection == nil else { return }
+        failuresSinceStreaming = 0
         connectingTargetID = address.host
         guard let savedHost = store.host(at: address) else {
             startPairing(endpoint: address.endpoint)
@@ -164,6 +167,7 @@ final class AppModel: ObservableObject {
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
         case let .streaming(host, address, videoSize):
             connectingTargetID = nil
+            failuresSinceStreaming = 0
             touchInputView.videoSize = videoSize
             if let address {
                 store.setLastAddress(address, for: host.fingerprint)
@@ -177,8 +181,10 @@ final class AppModel: ObservableObject {
     }
 
     private func handleFailure(_ failure: ConnectionFailure) {
-        if failure == .unreachable, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
-            NSLog("SidePane: wired address unreachable, falling back to Bonjour")
+        failuresSinceStreaming += 1
+        let wiredKeepsFailing = failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback
+        if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
+            NSLog("SidePane: wired address failing (%@), falling back to Bonjour", "\(failure)")
             startSession(ActiveSession(host: session.host, endpoint: fallbackEndpoint))
             return
         }

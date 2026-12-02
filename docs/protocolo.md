@@ -40,8 +40,8 @@ Gravação no Keychain:
 5. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
 6. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
-   - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms.
-   - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). Período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%.
+   - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms. O cliente não pede outro enquanto espera o frame-chave pedido, exceto se ele não chegar em 500 ms (`KeyframeRequestGate`).
+   - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). A contagem começa no primeiro frame-chave da sessão, e período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%.
    - `input(InputEvent)` para cada evento de toque (ver [Input](#input)).
    - `bye(closing)` para encerrar.
 7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.

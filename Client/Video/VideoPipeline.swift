@@ -12,7 +12,7 @@ final class VideoPipeline {
     private var onKeyframeRequest: (() -> Void)?
     private var onLossReport: ((UInt32, UInt32) -> Void)?
     private var lossCounter = LossCounter()
-    private var lastKeyframeRequestAt: UInt64 = 0
+    private var keyframeRequestGate = KeyframeRequestGate()
     private var expiryTimer: DispatchSourceTimer?
     private var telemetryTimer: DispatchSourceTimer?
     private var lossReportTimer: DispatchSourceTimer?
@@ -39,7 +39,7 @@ final class VideoPipeline {
             self.opener = opener
             self.onKeyframeRequest = onKeyframeRequest
             self.onLossReport = onLossReport
-            lastKeyframeRequestAt = 0
+            keyframeRequestGate = KeyframeRequestGate()
             lossCounter = LossCounter()
             decoder.prepareForNewStream()
             telemetry.reset()
@@ -87,7 +87,8 @@ final class VideoPipeline {
         for event in events {
             switch event {
             case let .frame(frame):
-                lossCounter.recordReceived()
+                if frame.isKeyframe { keyframeRequestGate.keyframeReceived() }
+                lossCounter.recordReceived(isKeyframe: frame.isKeyframe)
                 decoder.submit(frame, receivedAt: receivedAt)
             case .lost:
                 telemetry.recordLost()
@@ -101,8 +102,7 @@ final class VideoPipeline {
     private func requestKeyframe(_ reason: KeyframeRequestReason) {
         guard let onKeyframeRequest else { return }
         let now = DispatchTime.now().uptimeNanoseconds
-        guard now - lastKeyframeRequestAt >= reason.minimumInterval else { return }
-        lastKeyframeRequestAt = now
+        guard keyframeRequestGate.shouldRequest(now: now, minimumInterval: reason.minimumInterval) else { return }
         telemetry.recordKeyframeRequest()
         onKeyframeRequest()
     }

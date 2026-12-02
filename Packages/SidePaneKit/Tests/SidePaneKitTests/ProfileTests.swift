@@ -67,28 +67,60 @@ struct LossHysteresisTests {
 }
 
 struct LossCounterTests {
-    @Test func drainsCountsAndResets() {
+    private func armed() -> LossCounter {
         var counter = LossCounter()
-        for _ in 0..<58 { counter.recordReceived() }
+        counter.recordReceived(isKeyframe: true)
+        _ = counter.drain()
+        return counter
+    }
+
+    @Test func drainsCountsAndResets() {
+        var counter = armed()
+        for _ in 0..<58 { counter.recordReceived(isKeyframe: false) }
         counter.recordLost()
         counter.recordLost()
         let counts = counter.drain()
         #expect(counts?.received == 58)
         #expect(counts?.lost == 2)
-        #expect(counter == LossCounter())
+        #expect(counter.drain() == nil)
     }
 
     @Test func emptyCounterDrainsNothing() {
-        var counter = LossCounter()
+        var counter = armed()
         #expect(counter.drain() == nil)
     }
 
     @Test func reportsOnlyLoss() {
-        var counter = LossCounter()
+        var counter = armed()
         counter.recordLost()
         let counts = counter.drain()
         #expect(counts?.received == 0)
         #expect(counts?.lost == 1)
+    }
+
+    @Test func ignoresEverythingBeforeFirstKeyframe() {
+        var counter = LossCounter()
+        for _ in 0..<53 { counter.recordLost() }
+        counter.recordReceived(isKeyframe: false)
+        #expect(counter.drain() == nil)
+    }
+
+    @Test func startsCountingAtFirstKeyframe() {
+        var counter = LossCounter()
+        counter.recordLost()
+        counter.recordReceived(isKeyframe: true)
+        counter.recordLost()
+        let counts = counter.drain()
+        #expect(counts?.received == 1)
+        #expect(counts?.lost == 1)
+    }
+
+    @Test func staysArmedAfterDrain() {
+        var counter = armed()
+        counter.recordLost()
+        _ = counter.drain()
+        counter.recordLost()
+        #expect(counter.drain()?.lost == 1)
     }
 
     @Test func lossRatioIsLostOverTotal() {

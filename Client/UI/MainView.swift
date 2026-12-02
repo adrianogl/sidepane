@@ -18,7 +18,12 @@ struct MainView: View {
         case let .pairing(prompt):
             PairingView(prompt: prompt, onCancel: { model.cancelPairing() }, onAccept: { model.acceptPairing() })
         case let .stream(status):
-            StreamView(status: status, displayView: model.displayView, onDisconnect: { model.disconnect() })
+            StreamView(
+                status: status,
+                displayView: model.displayView,
+                touchInputView: model.touchInputView,
+                onDisconnect: { model.disconnect() }
+            )
         }
     }
 }

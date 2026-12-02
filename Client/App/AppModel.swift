@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
     @Published var alertMessage: String?
 
     let displayView = VideoDisplayView()
+    let touchInputView = TouchInputView()
     private let store = HostStore()
     private let browser = HostBrowser()
     private let clock = SharedClock()
@@ -26,6 +27,7 @@ final class AppModel: ObservableObject {
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
+        touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
         browser.onChange = { [weak self] hosts in
             self?.discovered = hosts
             self?.rebuildTargets()
@@ -144,8 +146,9 @@ final class AppModel: ObservableObject {
             connection = nil
             screen = .hosts
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
-        case let .streaming(host, address):
+        case let .streaming(host, address, videoSize):
             connectingTargetID = nil
+            touchInputView.videoSize = videoSize
             if let address {
                 store.setLastAddress(address, for: host.fingerprint)
                 rebuildTargets()

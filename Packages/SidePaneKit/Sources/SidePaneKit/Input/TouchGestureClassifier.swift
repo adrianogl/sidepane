@@ -5,6 +5,7 @@ public struct TouchGestureClassifier: Sendable {
         case dragging
         case longPressed
         case scrolling
+        case ignored
     }
 
     public let viewWidth: Double
@@ -26,6 +27,7 @@ public struct TouchGestureClassifier: Sendable {
         case .began: return began(sample)
         case .moved: return moved(sample)
         case .ended: return ended(sample)
+        case .cancelled: return cancelled(sample)
         }
     }
 
@@ -36,8 +38,16 @@ public struct TouchGestureClassifier: Sendable {
     }
 
     private mutating func began(_ sample: TouchSample) -> GestureOutput {
+        if sample.touchCount >= InputConstants.ignoredTouchCount {
+            let output = releaseIfDragging(sample.timestamp)
+            state = .ignored
+            return output
+        }
+        if state == .ignored {
+            return .none
+        }
         if sample.touchCount >= 2 {
-            let output = state == .dragging ? GestureOutput(event(.touchUp, lastX, lastY, sample.timestamp)) : .none
+            let output = releaseIfDragging(sample.timestamp)
             state = .scrolling
             lastX = sample.x
             lastY = sample.y
@@ -54,7 +64,7 @@ public struct TouchGestureClassifier: Sendable {
 
     private mutating func moved(_ sample: TouchSample) -> GestureOutput {
         switch state {
-        case .idle, .longPressed:
+        case .idle, .longPressed, .ignored:
             return .none
         case .scrolling:
             let dx = sample.x - lastX
@@ -90,7 +100,7 @@ public struct TouchGestureClassifier: Sendable {
         let current = state
         state = .idle
         switch current {
-        case .idle, .longPressed, .scrolling:
+        case .idle, .longPressed, .scrolling, .ignored:
             return .none
         case .dragging:
             return GestureOutput(event(.touchUp, sample.x, sample.y, sample.timestamp))
@@ -103,6 +113,16 @@ public struct TouchGestureClassifier: Sendable {
                 event(.touchUp, startX, startY, sample.timestamp)
             )
         }
+    }
+
+    private mutating func cancelled(_ sample: TouchSample) -> GestureOutput {
+        let output = releaseIfDragging(sample.timestamp)
+        state = .idle
+        return output
+    }
+
+    private func releaseIfDragging(_ timestamp: UInt64) -> GestureOutput {
+        state == .dragging ? GestureOutput(event(.touchUp, lastX, lastY, timestamp)) : .none
     }
 
     private func event(

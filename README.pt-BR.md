@@ -116,7 +116,7 @@ Os dois apps logam uma linha de stats a cada 2 segundos com o prefixo `SidePane:
 | Permissão | App | Para quê |
 | --- | --- | --- |
 | Gravação de Tela | Host | Captura a tela virtual |
-| Acessibilidade | Host | Transforma toque no iPad em evento de mouse (entra junto com o toque) |
+| Acessibilidade | Host | Transforma toque no iPad em evento de mouse. O host pede no primeiro toque; sem ela, o toque é ignorado |
 | Rede Local | Host e cliente | Anúncio e descoberta pelo Bonjour |
 
 ## Problemas conhecidos

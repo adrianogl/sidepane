@@ -116,7 +116,7 @@ Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bit
 | Permission | App | Why |
 | --- | --- | --- |
 | Screen Recording | Host | Captures the virtual display |
-| Accessibility | Host | Turns iPad touches into mouse events (coming with touch input) |
+| Accessibility | Host | Turns iPad touches into mouse events. The host asks on the first touch; without it, touches are ignored |
 | Local Network | Host and client | Bonjour advertising and discovery |
 
 ## Known issues

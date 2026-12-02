@@ -1,4 +1,15 @@
 enum InputConstants {
     static let slopPoints = 6.0
     static let longPressNanoseconds: UInt64 = 500_000_000
+    static let ignoredTouchCount = 3
+    static let nanosecondsPerSecond = 1_000_000_000.0
+    static let nanosecondsPerMillisecond = 1_000_000.0
+    static let momentumMaxSampleGapNanoseconds: UInt64 = 100_000_000
+    static let momentumMinSampleIntervalSeconds = 0.001
+    static let momentumVelocitySmoothing = 0.5
+    static let momentumMinSpeed = 60.0
+    static let momentumStopSpeed = 15.0
+    static let momentumMaxSpeed = 8000.0
+    static let momentumDecayPerMillisecond = 0.997
+    static let doubleClickSlopPoints = 12.0
 }

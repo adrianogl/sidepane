@@ -41,7 +41,7 @@ Gravação no Keychain:
 6. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
    - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms.
-   - `input(InputEvent)` a partir da T10.
+   - `input(InputEvent)` para cada evento de toque (ver [Input](#input)).
    - `bye(closing)` para encerrar.
 7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 8. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -71,6 +71,26 @@ Um motivo desconhecido é erro de decodificação (`ControlMessageError.unknownB
 - Em `streaming`, se o host passar 3 s sem abrir nenhuma mensagem cifrada do cliente, ele fecha a sessão e para o vídeo. O `ping` de 1 s mantém a sessão viva.
 - O host aceita no máximo 4 conexões ainda sem sessão (fora a que está pareando). Quando chega uma quinta, ele fecha a mais antiga.
 - Se o envio UDP falhar, o host fecha a sessão com `bye(closing)`, e o cliente reconecta.
+
+## Input
+
+O `input` só vale depois que a sessão está autenticada (primeira mensagem cifrada aberta) e só para a sessão ativa. O host ignora evento com campo não finito.
+
+| `kind` | Valor | Gesto no iPad | O que o host injeta |
+|---|---|---|---|
+| `touchDown` | 1 | Início de toque ou de arrasto | `leftMouseDown` |
+| `touchMove` | 2 | Arrasto | `leftMouseDragged` (ou `mouseMoved` sem botão apertado) |
+| `touchUp` | 3 | Fim do toque ou do arrasto | `leftMouseUp` |
+| `scroll` | 4 | Dois dedos, e a inércia depois de soltar | scroll em pixels, `wheel1 = deltaY`, `wheel2 = deltaX` |
+| `secondaryClick` | 5 | Toque longo (500 ms) | `rightMouseDown` + `rightMouseUp` |
+
+- `x` e `y` são normalizados de 0 a 1 sobre a área onde o vídeo aparece no iPad, sem as faixas pretas do `resizeAspect`. O cliente calcula essa área a partir do tamanho do `helloAck`.
+- `deltaX` e `deltaY` só existem no `scroll`: deslocamento dos dedos em pontos da área do vídeo, no sentido do dedo (rolagem natural). Como a tela virtual tem o mesmo tamanho em pontos do iPad, o host usa o valor direto, acumulando a fração entre eventos. A inércia é calculada no cliente, que continua mandando `scroll` com velocidade decrescente depois que os dedos saem da tela; um toque novo interrompe.
+- `timestamp` está na base de relógio do cliente. O host usa só para contar cliques seguidos (duplo clique) com o intervalo de duplo clique do macOS.
+- Toques com três dedos ou mais não geram evento: soltam o botão se havia arrasto e ficam ignorados até todos os dedos saírem. Toque cancelado pelo sistema também solta o botão.
+- O host mapeia para `CGDisplayBounds` da tela virtual. Com `-synthetic YES` não há tela para mapear e o input é descartado.
+- No primeiro `input`, o host pede a permissão de Acessibilidade (`AXIsProcessTrustedWithOptions`) sem bloquear. Sem permissão, descarta o evento, loga uma vez e confere de novo a cada 2 s.
+- Quando a sessão ativa fecha com o botão apertado, o host manda `leftMouseUp`.
 
 ## Vídeo
 

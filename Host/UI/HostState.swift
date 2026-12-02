@@ -56,6 +56,7 @@ final class HostState {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
             if !isSynthetic {
+                server?.setInputDisplay(nil)
                 server?.setPipeline(nil, display: nil)
             }
             refreshStatus()
@@ -69,6 +70,7 @@ final class HostState {
         )
         refreshStatus()
         guard !isSynthetic else { return }
+        server?.setInputDisplay(display.displayID)
         let capturer = DisplayCapturer(
             displayID: display.displayID,
             pixelWidth: Int(display.mode.pixelWidth),
@@ -80,6 +82,7 @@ final class HostState {
     func stopDisplay() {
         guard virtualDisplay != nil else { return }
         if !isSynthetic {
+            server?.setInputDisplay(nil)
             server?.setPipeline(nil, display: nil)
         }
         virtualDisplay = nil

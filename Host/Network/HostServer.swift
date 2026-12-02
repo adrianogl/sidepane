@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Network
 import SidePaneKit
@@ -10,6 +11,7 @@ final class HostServer: @unchecked Sendable {
     private(set) var pipeline: VideoPipeline?
     private(set) var display: ClientDisplay?
     private let onEvent: (HostServerEvent) -> Void
+    private let pointer = PointerInjector()
     private let senderLock = NSLock()
     private var activeSender: VideoSender?
     private var listener: NWListener?
@@ -40,6 +42,15 @@ final class HostServer: @unchecked Sendable {
             }
             resumeSessionsAwaitingDisplay()
         }
+    }
+
+    func setInputDisplay(_ displayID: CGDirectDisplayID?) {
+        queue.async { [self] in pointer.setDisplay(displayID) }
+    }
+
+    func injectInput(_ event: InputEvent, from session: ClientSession) {
+        guard activeSession === session else { return }
+        pointer.inject(event)
     }
 
     func displayUnchanged() {
@@ -117,6 +128,7 @@ final class HostServer: @unchecked Sendable {
         }
         guard activeSession === session else { return }
         activeSession = nil
+        pointer.releaseButton()
         senderLock.withLock { activeSender = nil }
         pipeline?.stop()
         onEvent(.disconnected)

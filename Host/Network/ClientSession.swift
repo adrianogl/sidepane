@@ -179,8 +179,8 @@ final class ClientSession {
             send(.pong(clientTime: clientTime, hostTime: DispatchTime.now().uptimeNanoseconds))
         case .keyframeRequest:
             handleKeyframeRequest()
-        case .input:
-            break
+        case let .input(event):
+            server.injectInput(event, from: self)
         case .bye:
             close(bye: nil)
         default:

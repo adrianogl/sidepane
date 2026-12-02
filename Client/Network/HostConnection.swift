@@ -61,6 +61,13 @@ final class HostConnection {
         }
     }
 
+    func sendInput(_ event: InputEvent) {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.input(event))
+        }
+    }
+
     func leave() {
         queue.async {
             guard self.phase != .closed else { return }
@@ -206,8 +213,8 @@ final class HostConnection {
             pairResponseReceived(hostName: hostName, publicKey: publicKey, hostPairNonce: hostPairNonce)
         case let (.confirmingCode, .pairConfirm(accepted)):
             remoteConfirmed(accepted)
-        case let (.awaitingHelloAck, .helloAck(hostNonce, _, _)):
-            helloAckReceived(hostNonce: hostNonce)
+        case let (.awaitingHelloAck, .helloAck(hostNonce, displayWidth, displayHeight)):
+            helloAckReceived(hostNonce: hostNonce, videoSize: CGSize(width: Int(displayWidth), height: Int(displayHeight)))
         case let (.established, .pong(clientTime, hostTime)):
             let now = DispatchTime.now().uptimeNanoseconds
             clock.record(t0: clientTime, t1: hostTime, t2: now)
@@ -282,7 +289,7 @@ final class HostConnection {
         emit(.paired(pendingHost, address))
     }
 
-    private func helloAckReceived(hostNonce: Data) {
+    private func helloAckReceived(hostNonce: Data, videoSize: CGSize) {
         guard case let .session(host) = mode else { return }
         do {
             let keys = try SessionKeys.derive(
@@ -307,7 +314,7 @@ final class HostConnection {
         lastPongAt = DispatchTime.now().uptimeNanoseconds
         sendPing()
         startPingTimer()
-        emit(.streaming(host, HostAddress(endpoint: connection?.currentPath?.remoteEndpoint)))
+        emit(.streaming(host, HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize))
     }
 
     private func byeReceived(_ reason: ByeReason) {

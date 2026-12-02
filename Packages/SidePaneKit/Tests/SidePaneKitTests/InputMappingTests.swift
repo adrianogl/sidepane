@@ -122,6 +122,48 @@ struct TouchGestureClassifierTests {
         #expect(r15.events.map(\.kind) == [.touchUp])
     }
 
+    @Test func threeFingersAreIgnoredUntilAllLift() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        _ = c.process(sample(.began, 5, 100, 50, 2))
+        let r1 = c.process(sample(.began, 10, 100, 50, 3))
+        #expect(r1.count == 0)
+        #expect(c.process(sample(.moved, 20, 300, 200, 3)).count == 0)
+        #expect(c.process(sample(.began, 25, 300, 200, 2)).count == 0)
+        #expect(c.process(sample(.moved, 30, 400, 200, 2)).count == 0)
+        #expect(c.tick(timestamp: 900_000_000).count == 0)
+        #expect(c.process(sample(.ended, 40, 400, 200, 3)).count == 0)
+        _ = c.process(sample(.began, 1_000_000_000, 100, 50))
+        let tap = c.process(sample(.ended, 1_100_000_000, 100, 50))
+        #expect(tap.events.map(\.kind) == [.touchDown, .touchUp])
+    }
+
+    @Test func thirdFingerDuringDragReleasesButton() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        _ = c.process(sample(.moved, 10, 150, 50))
+        let out = c.process(sample(.began, 20, 150, 50, 3))
+        #expect(out.events.map(\.kind) == [.touchUp])
+        #expect(c.process(sample(.moved, 30, 300, 50, 3)).count == 0)
+    }
+
+    @Test func cancelDuringDragReleasesButton() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        _ = c.process(sample(.moved, 10, 150, 50))
+        let out = c.process(sample(.cancelled, 20, 150, 50)).events
+        #expect(out.map(\.kind) == [.touchUp])
+        #expect(out[0].x == 0.15)
+    }
+
+    @Test func cancelBeforeTapEmitsNothing() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        #expect(c.process(sample(.cancelled, 10, 100, 50)).count == 0)
+        #expect(c.tick(timestamp: 900_000_000).count == 0)
+        #expect(c.process(sample(.ended, 20, 100, 50)).count == 0)
+    }
+
     @Test func clampsOutOfViewLocations() {
         var c = make()
         _ = c.process(sample(.began, 0, -50, 900))

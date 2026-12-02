@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import Foundation
 
 final class EncodeDump: @unchecked Sendable {
@@ -24,13 +25,13 @@ final class EncodeDump: @unchecked Sendable {
                 self?.record(frame)
             }
             self.encoder = encoder
-            let capturer = DisplayCapturer { pixelBuffer, time, timestamp in
-                encoder.encode(pixelBuffer, presentationTime: time, captureTimestamp: timestamp)
-            }
+            let capturer = DisplayCapturer(displayID: displayID, pixelWidth: width, pixelHeight: height)
             self.capturer = capturer
             Task {
                 do {
-                    try await capturer.start(displayID: displayID, pixelWidth: width, pixelHeight: height)
+                    try await capturer.start { pixelBuffer, timestamp in
+                        encoder.encode(pixelBuffer, presentationTime: CMTime(value: CMTimeValue(timestamp), timescale: 1_000_000_000), captureTimestamp: timestamp)
+                    }
                 } catch {
                     self.finish(report: report, extra: "capture error: \(error)")
                     return

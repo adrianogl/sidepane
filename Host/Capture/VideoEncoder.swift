@@ -19,10 +19,12 @@ final class VideoEncoder: @unchecked Sendable {
         var created: (VTCompressionSession, VideoCodec)?
         var lastStatus: OSStatus = noErr
         for codec in [VideoCodec.hevc, .h264] {
-            let specification: [CFString: Any] = [
-                kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true,
+            var specification: [CFString: Any] = [
                 kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
             ]
+            if codec.usesLowLatencyRateControl {
+                specification[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true
+            }
             var session: VTCompressionSession?
             lastStatus = VTCompressionSessionCreate(
                 allocator: nil,
@@ -58,7 +60,7 @@ final class VideoEncoder: @unchecked Sendable {
     }
 
     func setBitRate(_ bitRate: Int) {
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitRate as CFNumber)
+        VTSessionSetProperty(session, key: codec.bitRateKey, value: bitRate as CFNumber)
     }
 
     func encode(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, captureTimestamp: UInt64) {
@@ -106,10 +108,10 @@ final class VideoEncoder: @unchecked Sendable {
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ExpectedFrameRate: EncoderConstants.frameRate,
-            kVTCompressionPropertyKey_AverageBitRate: bitRate,
+            codec.bitRateKey: bitRate,
             kVTCompressionPropertyKey_MaxKeyFrameInterval: EncoderConstants.keyFrameIntervalFrames,
             kVTCompressionPropertyKey_MaximizePowerEfficiency: false,
-            kVTCompressionPropertyKey_ProfileLevel: codec == .hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
+            kVTCompressionPropertyKey_ProfileLevel: codec.profileLevel
         ]
         for (key, value) in properties {
             let status = VTSessionSetProperty(session, key: key, value: value as CFTypeRef)

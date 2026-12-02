@@ -1,0 +1,15 @@
+import Foundation
+
+enum HostUIConstants {
+    static let pairingWindowID = "pairing"
+    static let pairingWindowSeconds = 120.0
+    static let syntheticArgument = "synthetic"
+    static let pairingWindowOpenArgument = "pairingWindowOpen"
+    static let autoAcceptPairingArgument = "autoAcceptPairing"
+    static let startDisplayArgument = "startDisplay"
+    static let pairingCodeFontSize: CGFloat = 56
+    static let pairingCodeTracking: CGFloat = 6
+    static let pairingWindowWidth: CGFloat = 360
+    static let pairingContentSpacing: CGFloat = 16
+    static let pairingContentPadding: CGFloat = 24
+}

@@ -1,0 +1,178 @@
+import Foundation
+import Network
+import SidePaneKit
+
+final class HostServer: @unchecked Sendable {
+    let queue = DispatchQueue(label: NetworkConstants.controlQueueLabel, qos: .userInitiated)
+    let identity: HostIdentity
+    let devices: PairedDeviceStore
+    let hostName: String
+    private(set) var pipeline: VideoPipeline?
+    private(set) var display: ClientDisplay?
+    private let onEvent: (HostServerEvent) -> Void
+    private let senderLock = NSLock()
+    private var activeSender: VideoSender?
+    private var listener: NWListener?
+    private var sessions: [ClientSession] = []
+    private var activeSession: ClientSession?
+    private var pairingSession: ClientSession?
+    private var isPairingWindowOpen = false
+
+    init(identity: HostIdentity, devices: PairedDeviceStore, hostName: String, onEvent: @escaping (HostServerEvent) -> Void) {
+        self.identity = identity
+        self.devices = devices
+        self.hostName = hostName
+        self.onEvent = onEvent
+    }
+
+    func start() {
+        queue.async { [self] in startListener() }
+    }
+
+    func setPipeline(_ newPipeline: VideoPipeline?, display newDisplay: ClientDisplay?) {
+        queue.async { [self] in
+            if pipeline !== newPipeline {
+                let previous = pipeline
+                pipeline = newPipeline
+                display = newPipeline == nil ? nil : newDisplay
+                activeSession?.close(bye: newPipeline == nil ? .displayUnavailable : .closing)
+                previous?.stop()
+            }
+            resumeSessionsAwaitingDisplay()
+        }
+    }
+
+    func displayUnchanged() {
+        queue.async { [self] in resumeSessionsAwaitingDisplay() }
+    }
+
+    func requestDisplay(_ requested: ClientDisplay) {
+        NSLog("SidePane: client asked for display %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
+        onEvent(.displayRequested(requested))
+    }
+
+    func setPairingWindowOpen(_ open: Bool) {
+        queue.async { [self] in
+            isPairingWindowOpen = open
+            NSLog("SidePane: pairing window %@", open ? "open" : "closed")
+            guard !open else { return }
+            pairingSession?.cancelPairing()
+        }
+    }
+
+    func confirmPairing(_ accepted: Bool) {
+        queue.async { [self] in pairingSession?.hostConfirmedPairing(accepted) }
+    }
+
+    func forgetPairedDevices() {
+        queue.async { [self] in
+            devices.removeAll()
+            for session in sessions {
+                session.close(bye: .closing)
+            }
+            NSLog("SidePane: paired devices forgotten")
+        }
+    }
+
+    func deliver(_ frame: HostEncodedFrame) {
+        let sender = senderLock.withLock { activeSender }
+        sender?.submit(frame)
+    }
+
+    func claimPairing(_ session: ClientSession) -> Bool {
+        guard isPairingWindowOpen, pairingSession == nil else { return false }
+        pairingSession = session
+        return true
+    }
+
+    func pairingCodeReady(_ session: ClientSession, code: String, deviceName: String) {
+        guard pairingSession === session else { return }
+        NSLog("SidePane: pairing code shown for %@", deviceName)
+        onEvent(.pairingCode(code: code, deviceName: deviceName))
+    }
+
+    func pairingEnded(_ session: ClientSession, paired: Bool) {
+        guard pairingSession === session else { return }
+        pairingSession = nil
+        onEvent(.pairingEnded(paired: paired))
+    }
+
+    func sessionAuthenticated(_ session: ClientSession, sender: VideoSender) {
+        let previous = activeSession
+        activeSession = session
+        senderLock.withLock { activeSender = sender }
+        if let previous, previous !== session {
+            previous.close(bye: .closing)
+        }
+        pipeline?.start()
+        pipeline?.requestKeyframe()
+        onEvent(.connected(deviceName: session.deviceName))
+    }
+
+    func sessionClosed(_ session: ClientSession) {
+        sessions.removeAll { $0 === session }
+        if pairingSession === session {
+            pairingSession = nil
+            onEvent(.pairingEnded(paired: false))
+        }
+        guard activeSession === session else { return }
+        activeSession = nil
+        senderLock.withLock { activeSender = nil }
+        pipeline?.stop()
+        onEvent(.disconnected)
+    }
+
+    private func resumeSessionsAwaitingDisplay() {
+        for session in sessions {
+            session.displayChanged()
+        }
+    }
+
+    private func startListener() {
+        guard listener == nil, let port = NWEndpoint.Port(rawValue: SidePaneConstants.controlPort) else { return }
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.allowLocalEndpointReuse = true
+        parameters.serviceClass = .responsiveData
+        let listener: NWListener
+        do {
+            listener = try NWListener(using: parameters, on: port)
+        } catch {
+            NSLog("SidePane: listener failed: %@", String(describing: error))
+            onEvent(.listenerFailed)
+            return
+        }
+        let txtRecord = NWTXTRecord([SidePaneConstants.fingerprintTXTKey: identity.fingerprint])
+        listener.service = NWListener.Service(type: SidePaneConstants.bonjourServiceType, txtRecord: txtRecord)
+        listener.stateUpdateHandler = { [weak self] state in self?.handleListener(state) }
+        listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
+        listener.start(queue: queue)
+        self.listener = listener
+    }
+
+    private func handleListener(_ state: NWListener.State) {
+        switch state {
+        case .ready:
+            NSLog("SidePane: listening on %d pk=%@", SidePaneConstants.controlPort, identity.fingerprint)
+        case .failed(let error):
+            NSLog("SidePane: listener failed: %@", String(describing: error))
+            listener?.cancel()
+            listener = nil
+            onEvent(.listenerFailed)
+        default:
+            break
+        }
+    }
+
+    private func accept(_ connection: NWConnection) {
+        let pending = sessions.filter { $0.isAwaitingHandshake && $0 !== pairingSession }
+        if pending.count >= NetworkConstants.maxPendingSessions, let oldest = pending.first {
+            NSLog("SidePane: too many pending connections, dropping the oldest")
+            oldest.abort()
+        }
+        let session = ClientSession(connection: connection, server: self)
+        sessions.append(session)
+        session.start()
+    }
+}

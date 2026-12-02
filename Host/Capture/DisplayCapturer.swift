@@ -6,16 +6,22 @@ enum DisplayCapturerError: Error {
     case displayNotFound(CGDirectDisplayID)
 }
 
-final class DisplayCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    let pixelWidth: Int
+    let pixelHeight: Int
+    private let displayID: CGDirectDisplayID
     private let queue = DispatchQueue(label: "dev.aglv.sidepane.capture", qos: .userInteractive)
     private var stream: SCStream?
-    private let onFrame: @Sendable (CVPixelBuffer, CMTime, UInt64) -> Void
+    private var onFrame: (@Sendable (CVPixelBuffer, UInt64) -> Void)?
 
-    init(onFrame: @escaping @Sendable (CVPixelBuffer, CMTime, UInt64) -> Void) {
-        self.onFrame = onFrame
+    init(displayID: CGDirectDisplayID, pixelWidth: Int, pixelHeight: Int) {
+        self.displayID = displayID
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
     }
 
-    func start(displayID: CGDirectDisplayID, pixelWidth: Int, pixelHeight: Int) async throws {
+    func start(onFrame: @escaping @Sendable (CVPixelBuffer, UInt64) -> Void) async throws {
+        guard stream == nil else { return }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw DisplayCapturerError.displayNotFound(displayID)
@@ -31,6 +37,7 @@ final class DisplayCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         configuration.capturesAudio = false
         configuration.colorSpaceName = CGColorSpace.sRGB
 
+        self.onFrame = onFrame
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
@@ -46,10 +53,10 @@ final class DisplayCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         guard type == .screen,
               sampleBuffer.isValid,
               Self.isCompleteFrame(sampleBuffer),
+              let onFrame,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let presentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        let captureTimestamp = UInt64(max(0, presentationTime.seconds) * 1_000_000_000)
-        onFrame(pixelBuffer, presentationTime, captureTimestamp)
+        onFrame(pixelBuffer, UInt64(max(0, presentationTime.seconds) * 1_000_000_000))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {

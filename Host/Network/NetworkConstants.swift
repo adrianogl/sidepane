@@ -1,0 +1,21 @@
+import Foundation
+import SidePaneKit
+
+enum NetworkConstants {
+    static let receiveChunkSize = 64 * 1024
+    static let maxPendingSessions = 4
+    static let handshakeTimeout = DispatchTimeInterval.seconds(5)
+    static let pairingConfirmTimeout = DispatchTimeInterval.seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
+    static let idleTimeout = DispatchTimeInterval.seconds(3)
+    static let idleTimeoutNanoseconds: UInt64 = 3_000_000_000
+    static let keyframeRequestMinInterval = DispatchTimeInterval.milliseconds(Int(SidePaneConstants.keyframeRequestMinInterval / .milliseconds(1)))
+    static let pacingWindowNanoseconds = 3_000_000
+    static let maxBurstsPerFrame = 4
+    static let singleBurstMaxDatagrams = 16
+    static let pacingLeeway = DispatchTimeInterval.microseconds(100)
+    static let statsInterval = DispatchTimeInterval.seconds(2)
+    static let statsIntervalSeconds = 2.0
+    static let encodeStatsCapacity = 240
+    static let controlQueueLabel = "dev.aglv.sidepane.control"
+    static let videoQueueLabel = "dev.aglv.sidepane.video"
+}

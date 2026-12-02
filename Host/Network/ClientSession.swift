@@ -1,0 +1,403 @@
+import CryptoKit
+import Foundation
+import Network
+import SidePaneKit
+
+final class ClientSession {
+    private unowned let server: HostServer
+    private let connection: NWConnection
+    private var deframer = ControlDeframer()
+    private var phase = ClientSessionPhase.awaitingFirstMessage
+    private var outgoingCipher: SessionCipher?
+    private var incomingOpener: SessionOpener?
+    private var videoSender: VideoSender?
+    private var lastKeyframeRequest: DispatchTime?
+    private var isKeyframeRequestDeferred = false
+    private var isClosed = false
+    private var deadlineTimer: DispatchSourceTimer?
+    private var lastSealedAt: UInt64 = 0
+    private(set) var deviceName = ""
+
+    var isAwaitingHandshake: Bool {
+        switch phase {
+        case .streaming, .finished: false
+        default: true
+        }
+    }
+
+    init(connection: NWConnection, server: HostServer) {
+        self.connection = connection
+        self.server = server
+    }
+
+    func start() {
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .failed, .cancelled:
+                self.abort()
+            default:
+                break
+            }
+        }
+        let timer = DispatchSource.makeTimerSource(queue: server.queue)
+        timer.setEventHandler { [weak self] in self?.deadlineReached() }
+        timer.schedule(deadline: .now() + NetworkConstants.handshakeTimeout)
+        timer.resume()
+        deadlineTimer = timer
+        connection.start(queue: server.queue)
+        receive()
+    }
+
+    func hostConfirmedPairing(_ accepted: Bool) {
+        guard case .awaitingPairConfirm(var decision) = phase else { return }
+        send(.pairConfirm(accepted: accepted))
+        guard accepted else {
+            server.pairingEnded(self, paired: false)
+            close(bye: nil)
+            return
+        }
+        decision.hostAccepted = true
+        completePairingIfReady(decision)
+    }
+
+    func cancelPairing() {
+        switch phase {
+        case .awaitingPairConfirm:
+            hostConfirmedPairing(false)
+        case .awaitingReveal:
+            server.pairingEnded(self, paired: false)
+            close(bye: .closing)
+        default:
+            break
+        }
+    }
+
+    func close(bye reason: ByeReason?) {
+        guard !isClosed else { return }
+        markClosed()
+        if let reason {
+            send(.bye(reason))
+        }
+        let connection = connection
+        connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
+    func abort() {
+        guard !isClosed else { return }
+        markClosed()
+        connection.cancel()
+    }
+
+    private func markClosed() {
+        isClosed = true
+        phase = .finished
+        deadlineTimer?.cancel()
+        deadlineTimer = nil
+        videoSender?.stop()
+        videoSender = nil
+        server.sessionClosed(self)
+    }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: NetworkConstants.receiveChunkSize) { [weak self] data, _, isComplete, error in
+            guard let self, !self.isClosed else { return }
+            if let data, !data.isEmpty {
+                self.ingest(data)
+            }
+            guard !self.isClosed else { return }
+            guard !isComplete, error == nil else {
+                self.abort()
+                return
+            }
+            self.receive()
+        }
+    }
+
+    private func ingest(_ data: Data) {
+        let frames: [Data]
+        do {
+            frames = try deframer.append(data)
+        } catch {
+            abort()
+            return
+        }
+        for frame in frames {
+            guard !isClosed else { return }
+            handle(frame)
+        }
+    }
+
+    private func handle(_ payload: Data) {
+        guard var opener = incomingOpener else {
+            guard let message = try? ControlMessage(decoding: payload) else {
+                close(bye: .closing)
+                return
+            }
+            handlePlaintext(message)
+            return
+        }
+        guard let plaintext = try? opener.open(payload), let message = try? ControlMessage(decoding: plaintext) else {
+            NSLog("SidePane: control message failed to open, closing session")
+            abort()
+            return
+        }
+        incomingOpener = opener
+        lastSealedAt = DispatchTime.now().uptimeNanoseconds
+        handleSealed(message)
+    }
+
+    private func handlePlaintext(_ message: ControlMessage) {
+        switch (phase, message) {
+        case let (.awaitingFirstMessage, .pairRequest(deviceID, deviceName, publicKey, commitment)):
+            beginPairing(deviceID: deviceID, deviceName: deviceName, publicKey: publicKey, commitment: commitment)
+        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)):
+            beginSession(protocolVersion: protocolVersion, deviceID: deviceID, deviceName: deviceName, clientNonce: clientNonce, videoPort: videoPort, display: display)
+        case let (.awaitingReveal(handshake), .pairReveal(clientPairNonce)):
+            reveal(handshake, clientPairNonce: clientPairNonce)
+        case let (.awaitingPairConfirm(decision), .pairConfirm(accepted)):
+            clientConfirmedPairing(decision, accepted: accepted)
+        case (.awaitingPairConfirm, .bye), (.awaitingReveal, .bye):
+            server.pairingEnded(self, paired: false)
+            close(bye: nil)
+        case (_, .bye):
+            close(bye: nil)
+        default:
+            close(bye: .closing)
+        }
+    }
+
+    private func handleSealed(_ message: ControlMessage) {
+        if case let .awaitingFirstSealed(handshake) = phase {
+            authenticate(handshake)
+            guard !isClosed else { return }
+        }
+        switch message {
+        case let .ping(clientTime):
+            send(.pong(clientTime: clientTime, hostTime: DispatchTime.now().uptimeNanoseconds))
+        case .keyframeRequest:
+            handleKeyframeRequest()
+        case .input:
+            break
+        case .bye:
+            close(bye: nil)
+        default:
+            abort()
+        }
+    }
+
+    private func beginPairing(deviceID: UUID, deviceName: String, publicKey: Data, commitment: Data) {
+        guard server.claimPairing(self) else {
+            NSLog("SidePane: pairing refused, window closed or busy")
+            close(bye: .closing)
+            return
+        }
+        guard let clientPublic = try? Pairing.publicKey(from: publicKey) else {
+            server.pairingEnded(self, paired: false)
+            close(bye: .closing)
+            return
+        }
+        self.deviceName = deviceName
+        let hostPairNonce = Pairing.makeNonce()
+        phase = .awaitingReveal(PairingHandshake(
+            deviceID: deviceID,
+            deviceName: deviceName,
+            clientPublic: clientPublic,
+            commitment: commitment,
+            hostPairNonce: hostPairNonce
+        ))
+        send(.pairResponse(hostName: server.hostName, publicKey: server.identity.publicKeyData, hostPairNonce: hostPairNonce))
+    }
+
+    private func reveal(_ handshake: PairingHandshake, clientPairNonce: Data) {
+        let identity = server.identity
+        guard PairingCommitment.matches(handshake.commitment, clientPublic: handshake.clientPublic, clientPairNonce: clientPairNonce),
+              let pairingKey = try? PairingSecret.derive(
+                  localPrivate: identity.privateKey,
+                  peerPublic: handshake.clientPublic,
+                  hostPublic: identity.publicKey,
+                  clientPublic: handshake.clientPublic
+              ),
+              let code = try? PairingCode.make(
+                  hostPublic: identity.publicKey,
+                  clientPublic: handshake.clientPublic,
+                  hostPairNonce: handshake.hostPairNonce,
+                  clientPairNonce: clientPairNonce,
+                  pairingKey: pairingKey
+              )
+        else {
+            NSLog("SidePane: pairing commitment mismatch")
+            server.pairingEnded(self, paired: false)
+            close(bye: .closing)
+            return
+        }
+        phase = .awaitingPairConfirm(PairingDecision(deviceID: handshake.deviceID, deviceName: handshake.deviceName, pairingKey: pairingKey))
+        deadlineTimer?.schedule(deadline: .now() + NetworkConstants.pairingConfirmTimeout)
+        server.pairingCodeReady(self, code: code, deviceName: handshake.deviceName)
+    }
+
+    private func clientConfirmedPairing(_ decision: PairingDecision, accepted: Bool) {
+        guard accepted else {
+            server.pairingEnded(self, paired: false)
+            close(bye: nil)
+            return
+        }
+        var decision = decision
+        decision.clientAccepted = true
+        completePairingIfReady(decision)
+    }
+
+    private func completePairingIfReady(_ decision: PairingDecision) {
+        guard decision.isComplete else {
+            phase = .awaitingPairConfirm(decision)
+            return
+        }
+        let device = PairedDevice(name: decision.deviceName, pairingKey: decision.pairingKey.withUnsafeBytes { Data($0) })
+        let saved = server.devices.save(device, for: decision.deviceID)
+        NSLog("SidePane: pairing finished saved=%d", saved ? 1 : 0)
+        server.pairingEnded(self, paired: saved)
+        close(bye: saved ? nil : .closing)
+    }
+
+    func displayChanged() {
+        guard !isClosed, case let .awaitingDisplay(request) = phase else { return }
+        finishHello(request)
+    }
+
+    private func beginSession(protocolVersion: UInt16, deviceID: UUID, deviceName: String, clientNonce: Data, videoPort: UInt16, display: ClientDisplay) {
+        guard protocolVersion == SidePaneConstants.protocolVersion else {
+            NSLog("SidePane: hello refused, protocol version %d", protocolVersion)
+            close(bye: .unsupportedVersion)
+            return
+        }
+        guard let device = server.devices.device(for: deviceID) else {
+            NSLog("SidePane: hello refused, unknown device %@", deviceID.uuidString)
+            close(bye: .unknownDevice)
+            return
+        }
+        guard server.display != nil, videoPort != 0 else {
+            NSLog("SidePane: hello refused, no video source")
+            close(bye: .displayUnavailable)
+            return
+        }
+        self.deviceName = deviceName
+        let request = SessionRequest(
+            deviceName: deviceName,
+            pairingKey: device.symmetricKey,
+            clientNonce: clientNonce,
+            videoPort: videoPort,
+            display: display
+        )
+        guard server.display == display else {
+            phase = .awaitingDisplay(request)
+            server.requestDisplay(display)
+            return
+        }
+        finishHello(request)
+    }
+
+    private func finishHello(_ request: SessionRequest) {
+        guard let display = server.display else {
+            NSLog("SidePane: hello refused, no video source")
+            close(bye: .displayUnavailable)
+            return
+        }
+        let hostNonce = SessionKeys.makeNonce()
+        guard let keys = try? SessionKeys.derive(pairingKey: request.pairingKey, hostNonce: hostNonce, clientNonce: request.clientNonce) else {
+            close(bye: .closing)
+            return
+        }
+        NSLog("SidePane: helloAck display=%dx%d", display.pixelWidth, display.pixelHeight)
+        send(.helloAck(hostNonce: hostNonce, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
+        outgoingCipher = SessionCipher(key: keys.hostToClient)
+        incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
+        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient))
+    }
+
+    private func authenticate(_ handshake: SessionHandshake) {
+        guard case let .hostPort(host, _) = connection.endpoint,
+              let port = NWEndpoint.Port(rawValue: handshake.videoPort)
+        else {
+            close(bye: .closing)
+            return
+        }
+        guard let pipeline = server.pipeline else {
+            close(bye: .displayUnavailable)
+            return
+        }
+        let queue = server.queue
+        let sender = VideoSender(
+            host: host,
+            port: port,
+            videoKey: handshake.videoKey,
+            requestKeyframe: { [weak pipeline] in pipeline?.requestKeyframe() },
+            onFailure: { [weak self] in queue.async { self?.videoFailed() } }
+        )
+        sender.start()
+        videoSender = sender
+        phase = .streaming
+        deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
+        NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
+        server.sessionAuthenticated(self, sender: sender)
+    }
+
+    private func deadlineReached() {
+        guard !isClosed else { return }
+        guard case .streaming = phase else {
+            NSLog("SidePane: handshake timed out, closing session")
+            abort()
+            return
+        }
+        let idle = DispatchTime.now().uptimeNanoseconds &- lastSealedAt
+        guard idle >= NetworkConstants.idleTimeoutNanoseconds else {
+            deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(NetworkConstants.idleTimeoutNanoseconds - idle)))
+            return
+        }
+        NSLog("SidePane: client idle for %llu ms, closing session", idle / 1_000_000)
+        abort()
+    }
+
+    private func videoFailed() {
+        guard !isClosed, case .streaming = phase else { return }
+        NSLog("SidePane: video connection failed, closing session")
+        close(bye: .closing)
+    }
+
+    private func handleKeyframeRequest() {
+        videoSender?.noteKeyframeRequest()
+        guard !isKeyframeRequestDeferred else { return }
+        let now = DispatchTime.now()
+        guard let lastKeyframeRequest, now < lastKeyframeRequest + NetworkConstants.keyframeRequestMinInterval else {
+            forwardKeyframeRequest()
+            return
+        }
+        isKeyframeRequestDeferred = true
+        server.queue.asyncAfter(deadline: lastKeyframeRequest + NetworkConstants.keyframeRequestMinInterval) { [weak self] in
+            guard let self, !self.isClosed else { return }
+            self.isKeyframeRequestDeferred = false
+            self.forwardKeyframeRequest()
+        }
+    }
+
+    private func forwardKeyframeRequest() {
+        lastKeyframeRequest = DispatchTime.now()
+        server.pipeline?.requestKeyframe()
+    }
+
+    private func send(_ message: ControlMessage) {
+        let payload: Data
+        if var cipher = outgoingCipher {
+            guard let sealed = try? cipher.seal(message.encoded()) else {
+                abort()
+                return
+            }
+            outgoingCipher = cipher
+            payload = sealed
+        } else {
+            payload = message.encoded()
+        }
+        connection.send(content: ControlFraming.frame(payload), completion: .contentProcessed { _ in })
+    }
+}

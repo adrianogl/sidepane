@@ -10,5 +10,12 @@ struct SidePaneHostApp: App {
         } label: {
             Image(state.status.menuBarImageName)
         }
+
+        Window("Parear iPad", id: HostUIConstants.pairingWindowID) {
+            PairingView(state: state)
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(state.pairing == nil ? .suppressed : .presented)
     }
 }

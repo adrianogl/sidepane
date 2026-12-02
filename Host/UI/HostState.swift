@@ -1,16 +1,25 @@
 import CoreGraphics
 import Foundation
 import Observation
+import SidePaneKit
 
 @Observable
 final class HostState {
     var status: HostStatus = .off
     var lastError: String?
+    private(set) var pairing: PairingPrompt?
     private(set) var virtualDisplay: VirtualDisplay?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
 
-    private var encodeDump: EncodeDump?
+    @ObservationIgnored private var encodeDump: EncodeDump?
+    @ObservationIgnored private var server: HostServer?
+    @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
+    @ObservationIgnored private var isSynthetic = false
+    @ObservationIgnored private var autoAcceptsPairing = false
+    @ObservationIgnored private var displayMode = VirtualDisplayConstants.defaultDisplay
+
+    private var isServingVideo: Bool { isSynthetic || isDisplayOn }
 
     init() {
         let defaults = UserDefaults.standard
@@ -20,30 +29,184 @@ final class HostState {
             dump.run(displayID: CGDirectDisplayID(defaults.integer(forKey: "dumpDisplayID")), seconds: max(1, defaults.double(forKey: "dumpSeconds")), report: URL(fileURLWithPath: reportPath))
             return
         }
-        if let path = UserDefaults.standard.string(forKey: "selfTestOutput") {
+        if let path = defaults.string(forKey: "selfTestOutput") {
             VirtualDisplaySelfTest.run(output: URL(fileURLWithPath: path))
             return
         }
-        if UserDefaults.standard.bool(forKey: "startDisplay") {
+        #if DEBUG
+        autoAcceptsPairing = defaults.bool(forKey: HostUIConstants.autoAcceptPairingArgument)
+        #endif
+        startServer()
+        if defaults.bool(forKey: HostUIConstants.syntheticArgument) {
+            startSynthetic()
+        } else if defaults.bool(forKey: HostUIConstants.startDisplayArgument) {
             startDisplay()
+        }
+        if defaults.bool(forKey: HostUIConstants.pairingWindowOpenArgument) {
+            openPairing()
         }
     }
 
     func startDisplay() {
         guard virtualDisplay == nil else { return }
+        let display: VirtualDisplay
         do {
-            virtualDisplay = try VirtualDisplay()
-            status = .waiting
-            lastError = nil
-            NSLog("SidePane: virtual display created id=%u", virtualDisplay?.displayID ?? 0)
+            display = try VirtualDisplay(mode: displayMode)
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
+            if !isSynthetic {
+                server?.setPipeline(nil, display: nil)
+            }
+            refreshStatus()
+            return
         }
+        virtualDisplay = display
+        lastError = nil
+        NSLog(
+            "SidePane: virtual display created id=%u size=%dx%d scale=%d",
+            display.displayID, display.mode.pixelWidth, display.mode.pixelHeight, display.mode.scale
+        )
+        refreshStatus()
+        guard !isSynthetic else { return }
+        let capturer = DisplayCapturer(
+            displayID: display.displayID,
+            pixelWidth: Int(display.mode.pixelWidth),
+            pixelHeight: Int(display.mode.pixelHeight)
+        )
+        installPipeline(source: capturer, display: display.mode)
     }
 
     func stopDisplay() {
+        guard virtualDisplay != nil else { return }
+        if !isSynthetic {
+            server?.setPipeline(nil, display: nil)
+        }
         virtualDisplay = nil
-        status = .off
+        refreshStatus()
+    }
+
+    func openPairing() {
+        guard pairing == nil else { return }
+        pairing = .waitingForDevice
+        server?.setPairingWindowOpen(true)
+        let deadline = DispatchWorkItem { [weak self] in self?.closePairing() }
+        pairingDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + HostUIConstants.pairingWindowSeconds, execute: deadline)
+    }
+
+    func confirmPairing() {
+        guard case let .confirming(code, deviceName) = pairing else { return }
+        pairing = .waitingForDeviceConfirmation(code: code, deviceName: deviceName)
+        server?.confirmPairing(true)
+    }
+
+    func cancelPairing() {
+        guard pairing != nil else { return }
+        server?.confirmPairing(false)
+        closePairing()
+    }
+
+    func forgetPairedDevices() {
+        server?.forgetPairedDevices()
+    }
+
+    private func closePairing() {
+        guard pairing != nil else { return }
+        pairing = nil
+        pairingDeadline?.cancel()
+        pairingDeadline = nil
+        server?.setPairingWindowOpen(false)
+    }
+
+    private func startServer() {
+        let keychain = KeychainStore(service: PairingStoreConstants.keychainService)
+        let identity: HostIdentity
+        do {
+            identity = try HostIdentity.loadOrCreate(from: keychain)
+        } catch {
+            lastError = "Não deu para guardar a chave do SidePane no Keychain."
+            NSLog("SidePane: host identity failed: %@", String(describing: error))
+            return
+        }
+        let hostName = Host.current().localizedName ?? "Mac"
+        let server = HostServer(identity: identity, devices: PairedDeviceStore(keychain: keychain), hostName: hostName) { [weak self] event in
+            DispatchQueue.main.async { self?.handle(event) }
+        }
+        self.server = server
+        server.start()
+    }
+
+    private func startSynthetic() {
+        isSynthetic = true
+        let source = SyntheticFrameSource(pixelWidth: Int(displayMode.pixelWidth), pixelHeight: Int(displayMode.pixelHeight))
+        NSLog("SidePane: synthetic source created size=%dx%d", source.pixelWidth, source.pixelHeight)
+        installPipeline(source: source, display: displayMode)
+        refreshStatus()
+    }
+
+    private func installPipeline(source: VideoSource, display: ClientDisplay) {
+        guard let server else { return }
+        do {
+            let pipeline = try VideoPipeline(source: source) { [weak server] frame in
+                server?.deliver(frame)
+            }
+            server.setPipeline(pipeline, display: display)
+        } catch {
+            lastError = "Não deu para preparar o vídeo da tela extra."
+            NSLog("SidePane: video pipeline failed: %@", String(describing: error))
+            server.setPipeline(nil, display: nil)
+        }
+    }
+
+    private func resizeDisplay(to requested: ClientDisplay) {
+        guard requested != displayMode else {
+            server?.displayUnchanged()
+            return
+        }
+        NSLog(
+            "SidePane: recreating display %dx%d -> %dx%d scale=%d",
+            displayMode.pixelWidth, displayMode.pixelHeight, requested.pixelWidth, requested.pixelHeight, requested.scale
+        )
+        displayMode = requested
+        if isSynthetic {
+            startSynthetic()
+        } else if virtualDisplay != nil {
+            virtualDisplay = nil
+            startDisplay()
+        } else {
+            server?.setPipeline(nil, display: nil)
+        }
+    }
+
+    private func handle(_ event: HostServerEvent) {
+        switch event {
+        case let .pairingCode(code, deviceName):
+            guard pairing != nil else { return }
+            pairing = .confirming(code: code, deviceName: deviceName)
+            if autoAcceptsPairing {
+                confirmPairing()
+            }
+        case .pairingEnded(let paired):
+            guard pairing != nil else { return }
+            guard paired else {
+                pairing = .waitingForDevice
+                return
+            }
+            closePairing()
+        case .connected(let deviceName):
+            status = .connected(deviceName: deviceName)
+        case .disconnected:
+            status = isServingVideo ? .waiting : .off
+        case .displayRequested(let requested):
+            resizeDisplay(to: requested)
+        case .listenerFailed:
+            lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
+        }
+    }
+
+    private func refreshStatus() {
+        if case .connected = status, isServingVideo { return }
+        status = isServingVideo ? .waiting : .off
     }
 }

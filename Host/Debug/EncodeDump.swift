@@ -30,7 +30,7 @@ final class EncodeDump: @unchecked Sendable {
             Task {
                 do {
                     try await capturer.start { pixelBuffer, timestamp in
-                        encoder.encode(pixelBuffer, presentationTime: CMTime(value: CMTimeValue(timestamp), timescale: 1_000_000_000), captureTimestamp: timestamp)
+                        encoder.encode(pixelBuffer, captureTimestamp: timestamp)
                     }
                 } catch {
                     self.finish(report: report, extra: "capture error: \(error)")

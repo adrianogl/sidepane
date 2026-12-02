@@ -98,6 +98,7 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 - O payload do frame vem em Annex B (start code `00 00 00 01`). O frame-chave traz VPS/SPS/PPS (HEVC) ou SPS/PPS (H.264) antes do slice.
 - O cliente detecta o codec pelo tipo de NAL do primeiro frame-chave: HEVC quando existe NAL com `(byte >> 1) & 0x3F == 32` (VPS), H.264 nos outros casos.
 - O cliente converte para AVCC (prefixo de 4 bytes), monta o `CMVideoFormatDescription` a partir dos parameter sets, decodifica com `VTDecompressionSession` e exibe com `AVSampleBufferDisplayLayer` usando `DisplayImmediately`.
+- O host passa ao encoder um `presentationTimeStamp` que avança pelo intervalo real entre capturas, limitado a 100 ms (`PresentationTimeline`). Sem esse limite, o controle de taxa em bit rate constante acumula a banda do tempo parado (sessão pausada ou tela estática) e a gasta nos primeiros frames. O `captureTimestamp` do pacote continua sendo o horário real da captura.
 - Política de frame mais novo: se ainda houver um decode em andamento quando chega um frame novo, o novo entra numa vaga única de "próximo" e substitui o que estiver lá. Descartar um P-frame quebra a cadeia de referência, então depois de um descarte o cliente pede frame-chave.
 
 ## Portas e constantes

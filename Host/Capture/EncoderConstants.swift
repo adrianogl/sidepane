@@ -11,4 +11,5 @@ enum EncoderConstants {
     static let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     static let annexBStartCode: [UInt8] = [0, 0, 0, 1]
     static let avccLengthSize = 4
+    static let presentationTimescale: CMTimeScale = 1_000_000_000
 }

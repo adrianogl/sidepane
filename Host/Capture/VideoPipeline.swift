@@ -26,11 +26,7 @@ final class VideoPipeline: @unchecked Sendable {
             encoder.requestKeyframe()
             do {
                 try await source.start { pixelBuffer, captureTimestamp in
-                    encoder.encode(
-                        pixelBuffer,
-                        presentationTime: CMTime(value: CMTimeValue(captureTimestamp), timescale: 1_000_000_000),
-                        captureTimestamp: captureTimestamp
-                    )
+                    encoder.encode(pixelBuffer, captureTimestamp: captureTimestamp)
                 }
             } catch {
                 NSLog("SidePane: video source failed: %@", String(describing: error))

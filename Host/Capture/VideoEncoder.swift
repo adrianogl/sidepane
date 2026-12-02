@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import SidePaneKit
 import VideoToolbox
 
 enum VideoEncoderError: Error {
@@ -13,6 +14,7 @@ final class VideoEncoder: @unchecked Sendable {
     private let lock = NSLock()
     private var keyframeRequested = true
     private var inFlight = 0
+    private var timeline = PresentationTimeline()
 
     init(width: Int32, height: Int32, bitRate: Int, onFrame: @escaping @Sendable (HostEncodedFrame) -> Void) throws {
         self.onFrame = onFrame
@@ -67,14 +69,15 @@ final class VideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
     }
 
-    func encode(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, captureTimestamp: UInt64) {
-        let forceKeyframe: Bool? = lock.withLock {
+    func encode(_ pixelBuffer: CVPixelBuffer, captureTimestamp: UInt64) {
+        let accepted: (forceKeyframe: Bool, presentationTime: CMTime)? = lock.withLock {
             guard inFlight == 0 else { return nil }
             inFlight += 1
             defer { keyframeRequested = false }
-            return keyframeRequested
+            let presentation = timeline.presentationTime(forCapture: captureTimestamp)
+            return (keyframeRequested, CMTime(value: CMTimeValue(presentation), timescale: EncoderConstants.presentationTimescale))
         }
-        guard let forceKeyframe else { return }
+        guard let (forceKeyframe, presentationTime) = accepted else { return }
 
         let options: CFDictionary? = forceKeyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         let startedAt = DispatchTime.now().uptimeNanoseconds

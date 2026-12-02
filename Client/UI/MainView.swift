@@ -1,0 +1,24 @@
+import SwiftUI
+
+struct MainView: View {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        content
+            .onAppear { model.appeared() }
+            .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.screen {
+        case .hosts:
+            RootView(model: model)
+        case let .pairing(prompt):
+            PairingView(prompt: prompt, onCancel: { model.cancelPairing() }, onAccept: { model.acceptPairing() })
+        case let .stream(status):
+            StreamView(status: status, displayView: model.displayView, onDisconnect: { model.disconnect() })
+        }
+    }
+}

@@ -1,0 +1,222 @@
+import Network
+import SidePaneKit
+import SwiftUI
+import UIKit
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var targets: [HostTarget] = []
+    @Published private(set) var screen = AppScreen.hosts
+    @Published private(set) var connectingTargetID: String?
+    @Published var alertMessage: String?
+
+    let displayView = VideoDisplayView()
+    private let store = HostStore()
+    private let browser = HostBrowser()
+    private let clock = SharedClock()
+    private let identity: ClientIdentity
+    private let display = ClientDisplay(nativeOf: UIScreen.main)
+    private let pipeline: VideoPipeline
+    private var discovered: [DiscoveredHost] = []
+    private var connection: HostConnection?
+    private var activeSession: ActiveSession?
+    private var reconnectTask: Task<Void, Never>?
+    private var didHandleLaunchOptions = false
+
+    init() {
+        identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
+        pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
+        browser.onChange = { [weak self] hosts in
+            self?.discovered = hosts
+            self?.rebuildTargets()
+        }
+        rebuildTargets()
+    }
+
+    func appeared() {
+        browser.start()
+        guard !didHandleLaunchOptions else { return }
+        didHandleLaunchOptions = true
+        guard let address = LaunchOptions.autoConnectAddress else { return }
+        connect(to: address)
+    }
+
+    func connect(_ target: HostTarget) {
+        guard connection == nil else { return }
+        connectingTargetID = target.id
+        guard let savedHost = target.savedHost else {
+            startPairing(endpoint: target.endpoint)
+            return
+        }
+        startSession(ActiveSession(host: savedHost, endpoint: target.endpoint))
+    }
+
+    func connect(to address: HostAddress) {
+        guard connection == nil else { return }
+        connectingTargetID = address.host
+        guard let savedHost = store.host(at: address) else {
+            startPairing(endpoint: address.endpoint)
+            return
+        }
+        startSession(ActiveSession(host: savedHost, endpoint: address.endpoint))
+    }
+
+    func forget(_ target: HostTarget) {
+        guard let fingerprint = target.savedHost?.fingerprint else { return }
+        store.remove(fingerprint: fingerprint)
+        rebuildTargets()
+    }
+
+    func acceptPairing() {
+        guard case var .pairing(prompt) = screen, !prompt.isWaitingForMac else { return }
+        prompt.isWaitingForMac = true
+        screen = .pairing(prompt)
+        connection?.confirmPairing(true)
+    }
+
+    func cancelPairing() {
+        connection?.confirmPairing(false)
+        connection = nil
+        connectingTargetID = nil
+        screen = .hosts
+    }
+
+    func disconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        connection?.leave()
+        connection = nil
+        activeSession = nil
+        connectingTargetID = nil
+        pipeline.stop()
+        screen = .hosts
+    }
+
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        guard case var .stream(status) = screen, activeSession != nil else { return }
+        switch phase {
+        case .background:
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            connection?.leave()
+            connection = nil
+            status.isReconnecting = true
+            screen = .stream(status)
+        case .active:
+            guard connection == nil else { return }
+            status.isReconnecting = true
+            screen = .stream(status)
+            reconnect()
+        default:
+            break
+        }
+    }
+
+    private func startPairing(endpoint: NWEndpoint) {
+        let connection = makeConnection(endpoint: endpoint, mode: .pairing)
+        self.connection = connection
+        connection.start()
+    }
+
+    private func startSession(_ session: ActiveSession) {
+        activeSession = session
+        let connection = makeConnection(endpoint: session.endpoint, mode: .session(session.host))
+        self.connection = connection
+        connection.start()
+    }
+
+    private func makeConnection(endpoint: NWEndpoint, mode: HostConnectionMode) -> HostConnection {
+        HostConnection(endpoint: endpoint, mode: mode, identity: identity, display: display, pipeline: pipeline, clock: clock) { [weak self] sender, event in
+            self?.handle(event, from: sender)
+        }
+    }
+
+    private func handle(_ event: HostConnectionEvent, from sender: HostConnection) {
+        guard sender === connection else { return }
+        switch event {
+        case let .pairingCode(code, hostName):
+            screen = .pairing(PairingPrompt(code: code, hostName: hostName))
+            guard LaunchOptions.autoAcceptPairing else { return }
+            acceptPairing()
+        case let .paired(host, address):
+            store.save(host, address: address)
+            rebuildTargets()
+            connection = nil
+            screen = .hosts
+            startSession(ActiveSession(host: host, endpoint: sender.endpoint))
+        case let .streaming(host, address):
+            connectingTargetID = nil
+            if let address {
+                store.setLastAddress(address, for: host.fingerprint)
+                rebuildTargets()
+            }
+            screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
+        case let .failed(failure):
+            connection = nil
+            handleFailure(failure)
+        }
+    }
+
+    private func handleFailure(_ failure: ConnectionFailure) {
+        let notice = failure == .displayUnavailable ? failure.message : nil
+        if case var .stream(status) = screen, failure.allowsReconnect, activeSession != nil {
+            status.isReconnecting = true
+            status.notice = notice
+            screen = .stream(status)
+            scheduleReconnect()
+            return
+        }
+        if let notice, let activeSession {
+            connectingTargetID = nil
+            screen = .stream(StreamStatus(hostName: activeSession.host.name, isReconnecting: true, notice: notice))
+            scheduleReconnect()
+            return
+        }
+        NSLog("SidePane: connection failed %@", "\(failure)")
+        connectingTargetID = nil
+        activeSession = nil
+        screen = .hosts
+        alertMessage = failure.message
+    }
+
+    private func scheduleReconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: NetworkConstants.reconnectDelay)
+            guard !Task.isCancelled else { return }
+            self?.reconnect()
+        }
+    }
+
+    private func reconnect() {
+        guard connection == nil, let activeSession, case .stream = screen else { return }
+        startSession(activeSession)
+    }
+
+    private func rebuildTargets() {
+        let discoveredTargets = discovered.map { host in
+            let savedHost = store.host(withFingerprint: host.fingerprint)
+            return HostTarget(
+                id: "bonjour:\(host.name)",
+                name: savedHost?.name ?? host.name,
+                endpoint: host.endpoint,
+                origin: .localNetwork,
+                savedHost: savedHost
+            )
+        }
+        let discoveredFingerprints = Set(discovered.compactMap(\.fingerprint))
+        let savedTargets = store.hosts
+            .filter { !discoveredFingerprints.contains($0.fingerprint) }
+            .compactMap { host -> HostTarget? in
+                guard let address = store.lastAddress(for: host.fingerprint) else { return nil }
+                return HostTarget(
+                    id: "saved:\(host.fingerprint)",
+                    name: host.name,
+                    endpoint: address.endpoint,
+                    origin: address.isTailscale ? .tailscale : .localNetwork,
+                    savedHost: host
+                )
+            }
+        targets = discoveredTargets + savedTargets.sorted { $0.name < $1.name }
+    }
+}

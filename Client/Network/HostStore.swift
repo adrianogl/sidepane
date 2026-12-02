@@ -1,0 +1,106 @@
+import CryptoKit
+import Foundation
+import Security
+
+final class HostStore {
+    let privateKey: Curve25519.KeyAgreement.PrivateKey
+    let deviceID: UUID
+    private(set) var hosts: [SavedHost]
+    private let defaults = UserDefaults.standard
+
+    init() {
+        privateKey = Self.loadPrivateKey()
+        deviceID = Self.loadDeviceID()
+        hosts = Self.read(NetworkConstants.hostsAccount).flatMap { try? JSONDecoder().decode([SavedHost].self, from: $0) } ?? []
+    }
+
+    func save(_ host: SavedHost, address: HostAddress?) {
+        hosts.removeAll { $0.fingerprint == host.fingerprint }
+        hosts.append(host)
+        persistHosts()
+        guard let address else { return }
+        setLastAddress(address, for: host.fingerprint)
+    }
+
+    func remove(fingerprint: String) {
+        hosts.removeAll { $0.fingerprint == fingerprint }
+        persistHosts()
+        defaults.removeObject(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+    }
+
+    func host(withFingerprint fingerprint: String?) -> SavedHost? {
+        guard let fingerprint else { return nil }
+        return hosts.first { $0.fingerprint == fingerprint }
+    }
+
+    func host(at address: HostAddress) -> SavedHost? {
+        hosts.first { lastAddress(for: $0.fingerprint) == address }
+    }
+
+    func lastAddress(for fingerprint: String) -> HostAddress? {
+        guard let data = defaults.data(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint) else { return nil }
+        return try? JSONDecoder().decode(HostAddress.self, from: data)
+    }
+
+    func setLastAddress(_ address: HostAddress, for fingerprint: String) {
+        guard let data = try? JSONEncoder().encode(address) else { return }
+        defaults.set(data, forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+    }
+
+    private func persistHosts() {
+        guard let data = try? JSONEncoder().encode(hosts) else { return }
+        Self.write(data, account: NetworkConstants.hostsAccount)
+    }
+
+    private static func loadPrivateKey() -> Curve25519.KeyAgreement.PrivateKey {
+        if let data = read(NetworkConstants.privateKeyAccount),
+           let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data) {
+            return key
+        }
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        write(key.rawRepresentation, account: NetworkConstants.privateKeyAccount)
+        return key
+    }
+
+    private static func loadDeviceID() -> UUID {
+        if let data = read(NetworkConstants.deviceIDAccount),
+           let text = String(data: data, encoding: .utf8),
+           let id = UUID(uuidString: text) {
+            return id
+        }
+        let id = UUID()
+        write(Data(id.uuidString.utf8), account: NetworkConstants.deviceIDAccount)
+        return id
+    }
+
+    private static func baseQuery(account: String) -> [CFString: Any] {
+        [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: NetworkConstants.keychainService,
+            kSecAttrAccount: account
+        ]
+    }
+
+    private static func read(_ account: String) -> Data? {
+        var query = baseQuery(account: account)
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    private static func write(_ data: Data, account: String) {
+        let query = baseQuery(account: account)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        guard status == errSecItemNotFound else {
+            if status != errSecSuccess { NSLog("SidePane: keychain update %@ failed (%d)", account, status) }
+            return
+        }
+        var item = query
+        item[kSecValueData] = data
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(item as CFDictionary, nil)
+        if addStatus != errSecSuccess { NSLog("SidePane: keychain add %@ failed (%d)", account, addStatus) }
+    }
+}

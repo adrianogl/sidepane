@@ -1,0 +1,120 @@
+import AVFoundation
+import Foundation
+import SidePaneKit
+
+final class VideoPipeline {
+    let queue = DispatchQueue(label: VideoConstants.queueLabel, qos: .userInteractive)
+    private let decoder: VideoDecoder
+    private let telemetry = VideoTelemetry()
+    private let clock: SharedClock
+    private var opener: VideoDatagramOpener?
+    private var sessionID: ObjectIdentifier?
+    private var onKeyframeRequest: (() -> Void)?
+    private var lastKeyframeRequestAt: UInt64 = 0
+    private var expiryTimer: DispatchSourceTimer?
+    private var telemetryTimer: DispatchSourceTimer?
+
+    init(renderer: AVSampleBufferVideoRenderer, clock: SharedClock) {
+        self.clock = clock
+        decoder = VideoDecoder(queue: queue, renderer: renderer)
+        decoder.onKeyframeNeeded = { [weak self] reason in self?.requestKeyframe(reason) }
+        decoder.onDisplayed = { [weak self] timing in self?.record(timing) }
+        decoder.onDropped = { [weak self] in self?.telemetry.recordDropped() }
+    }
+
+    func beginSession(id: ObjectIdentifier, opener: VideoDatagramOpener, onKeyframeRequest: @escaping () -> Void) {
+        queue.async { [self] in
+            sessionID = id
+            self.opener = opener
+            self.onKeyframeRequest = onKeyframeRequest
+            lastKeyframeRequestAt = 0
+            decoder.prepareForNewStream()
+            telemetry.reset()
+            startTimers()
+        }
+    }
+
+    func endSession(id: ObjectIdentifier) {
+        queue.async { [self] in
+            guard sessionID == id else { return }
+            clearSession()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            clearSession()
+            decoder.reset()
+        }
+    }
+
+    func ingest(_ datagram: Data) {
+        guard opener != nil else { return }
+        let now = ContinuousClock.now
+        let receivedAt = DispatchTime.now().uptimeNanoseconds
+        telemetry.recordBytes(datagram.count)
+        if let events = try? opener?.ingest(datagram, now: now) {
+            handle(events, receivedAt: receivedAt)
+        }
+    }
+
+    private func expire(now: ContinuousClock.Instant) {
+        guard let events = opener?.expire(now: now), !events.isEmpty else { return }
+        handle(events, receivedAt: DispatchTime.now().uptimeNanoseconds)
+    }
+
+    private func handle(_ events: [ReassemblyEvent], receivedAt: UInt64) {
+        for event in events {
+            switch event {
+            case let .frame(frame):
+                decoder.submit(frame, receivedAt: receivedAt)
+            case .lost:
+                telemetry.recordLost()
+                decoder.markReferenceBroken()
+                requestKeyframe(.loss)
+            }
+        }
+    }
+
+    private func requestKeyframe(_ reason: KeyframeRequestReason) {
+        guard let onKeyframeRequest else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now - lastKeyframeRequestAt >= reason.minimumInterval else { return }
+        lastKeyframeRequestAt = now
+        telemetry.recordKeyframeRequest()
+        onKeyframeRequest()
+    }
+
+    private func record(_ timing: FrameTiming) {
+        telemetry.record(timing, captureInClientTime: clock.hostToClient(timing.captureTimestamp))
+    }
+
+    private func clearSession() {
+        sessionID = nil
+        opener = nil
+        onKeyframeRequest = nil
+        expiryTimer?.cancel()
+        expiryTimer = nil
+        telemetryTimer?.cancel()
+        telemetryTimer = nil
+    }
+
+    private func startTimers() {
+        expiryTimer?.cancel()
+        telemetryTimer?.cancel()
+        expiryTimer = makeTimer(interval: VideoConstants.expiryInterval) { [weak self] in
+            self?.expire(now: ContinuousClock.now)
+        }
+        telemetryTimer = makeTimer(interval: VideoConstants.telemetryInterval) { [weak self] in
+            self?.telemetry.logPeriod()
+        }
+    }
+
+    private func makeTimer(interval: DispatchTimeInterval, handler: @escaping () -> Void) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(1))
+        timer.setEventHandler(handler: handler)
+        timer.resume()
+        return timer
+    }
+}

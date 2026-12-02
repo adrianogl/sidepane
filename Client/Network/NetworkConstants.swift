@@ -1,0 +1,21 @@
+import Foundation
+import SidePaneKit
+
+enum NetworkConstants {
+    static let keychainService = "dev.aglv.sidepane.client"
+    static let privateKeyAccount = "privateKey"
+    static let deviceIDAccount = "deviceID"
+    static let hostsAccount = "hosts"
+    static let lastAddressKeyPrefix = "lastAddress."
+    static let controlQueueLabel = "dev.aglv.sidepane.control"
+    static let controlReceiveChunk = 64 * 1024
+    static let connectTimeout: DispatchTimeInterval = .seconds(5)
+    static let pairingTimeout: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
+    static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))
+    static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000
+    static let reconnectDelay: Duration = .seconds(1)
+    static let tailscaleSuffix = ".ts.net"
+    static let tailscaleFirstOctet: UInt8 = 100
+    static let tailscaleSecondOctetMask: UInt8 = 0xC0
+    static let tailscaleSecondOctetPrefix: UInt8 = 64
+}

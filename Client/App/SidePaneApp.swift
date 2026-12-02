@@ -4,7 +4,7 @@ import SwiftUI
 struct SidePaneApp: App {
     var body: some Scene {
         WindowGroup {
-            RootView()
+            MainView()
         }
     }
 }

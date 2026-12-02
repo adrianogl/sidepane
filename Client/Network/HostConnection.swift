@@ -1,0 +1,399 @@
+import CryptoKit
+import Foundation
+import Network
+import SidePaneKit
+
+final class HostConnection {
+    let endpoint: NWEndpoint
+    private let mode: HostConnectionMode
+    private let identity: ClientIdentity
+    private let display: ClientDisplay
+    private let pipeline: VideoPipeline
+    private let clock: SharedClock
+    private let onEvent: (HostConnection, HostConnectionEvent) -> Void
+    private let queue = DispatchQueue(label: NetworkConstants.controlQueueLabel, qos: .userInitiated)
+    private var connection: NWConnection?
+    private var receiver: VideoReceiver?
+    private var deframer = ControlDeframer()
+    private var phase = HostConnectionPhase.idle
+    private var cipher: SessionCipher?
+    private var opener: SessionOpener?
+    private var pingTimer: DispatchSourceTimer?
+    private var timeout: DispatchWorkItem?
+    private var lastPongAt: UInt64 = 0
+    private var videoPort: UInt16 = 0
+    private var clientNonce = Data()
+    private var clientPairNonce = Data()
+    private var pendingHost: SavedHost?
+    private var acceptedLocally = false
+    private var acceptedRemotely = false
+
+    init(
+        endpoint: NWEndpoint,
+        mode: HostConnectionMode,
+        identity: ClientIdentity,
+        display: ClientDisplay,
+        pipeline: VideoPipeline,
+        clock: SharedClock,
+        onEvent: @escaping (HostConnection, HostConnectionEvent) -> Void
+    ) {
+        self.endpoint = endpoint
+        self.mode = mode
+        self.identity = identity
+        self.display = display
+        self.pipeline = pipeline
+        self.clock = clock
+        self.onEvent = onEvent
+    }
+
+    func start() {
+        queue.async { self.begin() }
+    }
+
+    func confirmPairing(_ accepted: Bool) {
+        queue.async { self.sendPairConfirm(accepted) }
+    }
+
+    func requestKeyframe() {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.keyframeRequest)
+        }
+    }
+
+    func leave() {
+        queue.async {
+            guard self.phase != .closed else { return }
+            self.close(sending: self.phase == .established ? .bye(.closing) : nil)
+        }
+    }
+
+    private func begin() {
+        guard phase == .idle else { return }
+        phase = .connecting
+        scheduleTimeout(NetworkConstants.connectTimeout)
+        guard case .session = mode else {
+            openControl()
+            return
+        }
+        clock.reset()
+        let receiver = VideoReceiver(pipeline: pipeline)
+        self.receiver = receiver
+        receiver.start { [weak self] port in
+            self?.queue.async { self?.videoListenerReady(port) }
+        }
+    }
+
+    private func videoListenerReady(_ port: UInt16?) {
+        guard phase == .connecting else { return }
+        guard let port else {
+            fail(.videoUnavailable)
+            return
+        }
+        videoPort = port
+        openControl()
+    }
+
+    private func openControl() {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.serviceClass = .responsiveData
+        let connection = NWConnection(to: endpoint, using: parameters)
+        self.connection = connection
+        connection.stateUpdateHandler = { [weak self] state in self?.connectionStateChanged(state) }
+        connection.start(queue: queue)
+        receive(on: connection)
+    }
+
+    private func receive(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: NetworkConstants.controlReceiveChunk) { [weak self] data, _, isComplete, error in
+            guard let self, self.connection === connection else { return }
+            if let data, !data.isEmpty { self.consume(data) }
+            guard !isComplete, error == nil else {
+                self.connectionLost()
+                return
+            }
+            guard self.phase != .closed else { return }
+            self.receive(on: connection)
+        }
+    }
+
+    private func connectionStateChanged(_ state: NWConnection.State) {
+        switch state {
+        case .ready: controlReady()
+        case .waiting, .failed: connectionLost()
+        default: break
+        }
+    }
+
+    private func connectionLost() {
+        switch phase {
+        case .closed: return
+        case .idle, .connecting: fail(.unreachable)
+        default: fail(.dropped)
+        }
+    }
+
+    private func controlReady() {
+        guard phase == .connecting else { return }
+        switch mode {
+        case .pairing:
+            sendPairRequest()
+        case .session:
+            guard case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint else {
+                fail(.videoUnavailable)
+                return
+            }
+            receiver?.acceptFlows(from: host)
+            sendHello()
+        }
+    }
+
+    private func sendPairRequest() {
+        clientPairNonce = Pairing.makeNonce()
+        let clientPublic = identity.privateKey.publicKey
+        let commitment = PairingCommitment.make(clientPublic: clientPublic, clientPairNonce: clientPairNonce)
+        phase = .awaitingPairResponse
+        send(.pairRequest(
+            deviceID: identity.deviceID,
+            deviceName: identity.deviceName,
+            publicKey: clientPublic.rawRepresentation,
+            commitment: commitment
+        ))
+    }
+
+    private func sendHello() {
+        clientNonce = SessionKeys.makeNonce()
+        phase = .awaitingHelloAck
+        send(.hello(
+            protocolVersion: SidePaneConstants.protocolVersion,
+            deviceID: identity.deviceID,
+            deviceName: identity.deviceName,
+            clientNonce: clientNonce,
+            videoPort: videoPort,
+            display: display
+        ))
+    }
+
+    private func consume(_ data: Data) {
+        let frames: [Data]
+        do {
+            frames = try deframer.append(data)
+        } catch {
+            fail(.protocolError)
+            return
+        }
+        for frame in frames {
+            guard phase != .closed else { return }
+            guard let message = decode(frame) else {
+                fail(phase == .established ? .dropped : .protocolError)
+                return
+            }
+            handle(message)
+        }
+    }
+
+    private func decode(_ frame: Data) -> ControlMessage? {
+        guard opener != nil else { return try? ControlMessage(decoding: frame) }
+        guard let plaintext = try? opener?.open(frame) else { return nil }
+        return try? ControlMessage(decoding: plaintext)
+    }
+
+    private func handle(_ message: ControlMessage) {
+        switch (phase, message) {
+        case let (.awaitingPairResponse, .pairResponse(hostName, publicKey, hostPairNonce)):
+            pairResponseReceived(hostName: hostName, publicKey: publicKey, hostPairNonce: hostPairNonce)
+        case let (.confirmingCode, .pairConfirm(accepted)):
+            remoteConfirmed(accepted)
+        case let (.awaitingHelloAck, .helloAck(hostNonce, _, _)):
+            helloAckReceived(hostNonce: hostNonce)
+        case let (.established, .pong(clientTime, hostTime)):
+            let now = DispatchTime.now().uptimeNanoseconds
+            clock.record(t0: clientTime, t1: hostTime, t2: now)
+            lastPongAt = now
+        case let (_, .bye(reason)):
+            byeReceived(reason)
+        default:
+            break
+        }
+    }
+
+    private func pairResponseReceived(hostName: String, publicKey: Data, hostPairNonce: Data) {
+        do {
+            let hostPublic = try Pairing.publicKey(from: publicKey)
+            let clientPublic = identity.privateKey.publicKey
+            let pairingKey = try PairingSecret.derive(
+                localPrivate: identity.privateKey,
+                peerPublic: hostPublic,
+                hostPublic: hostPublic,
+                clientPublic: clientPublic
+            )
+            let code = try PairingCode.make(
+                hostPublic: hostPublic,
+                clientPublic: clientPublic,
+                hostPairNonce: hostPairNonce,
+                clientPairNonce: clientPairNonce,
+                pairingKey: pairingKey
+            )
+            pendingHost = SavedHost(
+                name: hostName,
+                publicKey: publicKey,
+                fingerprint: HostFingerprint.make(publicKey: publicKey),
+                pairingKey: pairingKey.withUnsafeBytes { Data($0) }
+            )
+            send(.pairReveal(clientPairNonce: clientPairNonce))
+            phase = .confirmingCode
+            scheduleTimeout(NetworkConstants.pairingTimeout)
+            emit(.pairingCode(code: code, hostName: hostName))
+        } catch {
+            fail(.pairingFailed)
+        }
+    }
+
+    private func sendPairConfirm(_ accepted: Bool) {
+        guard phase == .confirmingCode, !acceptedLocally else { return }
+        guard accepted else {
+            close(sending: .pairConfirm(accepted: false))
+            return
+        }
+        acceptedLocally = true
+        guard acceptedRemotely else {
+            send(.pairConfirm(accepted: true))
+            return
+        }
+        completePairing(sending: .pairConfirm(accepted: true))
+    }
+
+    private func remoteConfirmed(_ accepted: Bool) {
+        guard accepted else {
+            fail(.pairingRejected)
+            return
+        }
+        acceptedRemotely = true
+        guard acceptedLocally else { return }
+        completePairing(sending: nil)
+    }
+
+    private func completePairing(sending farewell: ControlMessage?) {
+        guard let pendingHost else { return }
+        let address = HostAddress(endpoint: connection?.currentPath?.remoteEndpoint)
+        close(sending: farewell)
+        emit(.paired(pendingHost, address))
+    }
+
+    private func helloAckReceived(hostNonce: Data) {
+        guard case let .session(host) = mode else { return }
+        do {
+            let keys = try SessionKeys.derive(
+                pairingKey: SymmetricKey(data: host.pairingKey),
+                hostNonce: hostNonce,
+                clientNonce: clientNonce
+            )
+            cipher = SessionCipher(key: keys.clientToHost)
+            opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
+            pipeline.beginSession(
+                id: ObjectIdentifier(self),
+                opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
+                onKeyframeRequest: { [weak self] in self?.requestKeyframe() }
+            )
+        } catch {
+            fail(.protocolError)
+            return
+        }
+        phase = .established
+        timeout?.cancel()
+        timeout = nil
+        lastPongAt = DispatchTime.now().uptimeNanoseconds
+        sendPing()
+        startPingTimer()
+        emit(.streaming(host, HostAddress(endpoint: connection?.currentPath?.remoteEndpoint)))
+    }
+
+    private func byeReceived(_ reason: ByeReason) {
+        switch (phase, reason) {
+        case (.awaitingPairResponse, _): fail(.pairingUnavailable)
+        case (.confirmingCode, _): fail(.pairingRejected)
+        case (_, .displayUnavailable): fail(.displayUnavailable)
+        case (_, .unknownDevice): fail(.notRecognized)
+        case (_, .unsupportedVersion): fail(.protocolError)
+        default: fail(.dropped)
+        }
+    }
+
+    private func startPingTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + NetworkConstants.pingInterval, repeating: NetworkConstants.pingInterval)
+        timer.setEventHandler { [weak self] in self?.pingTick() }
+        timer.resume()
+        pingTimer = timer
+    }
+
+    private func pingTick() {
+        guard phase == .established else { return }
+        guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= NetworkConstants.pongTimeoutNanoseconds else {
+            fail(.dropped)
+            return
+        }
+        sendPing()
+    }
+
+    private func sendPing() {
+        send(.ping(clientTime: DispatchTime.now().uptimeNanoseconds))
+    }
+
+    private func scheduleTimeout(_ interval: DispatchTimeInterval) {
+        timeout?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.fail(self.phase == .confirmingCode ? .pairingExpired : .unreachable)
+        }
+        timeout = work
+        queue.asyncAfter(deadline: .now() + interval, execute: work)
+    }
+
+    private func framed(_ message: ControlMessage) -> Data? {
+        let plaintext = message.encoded()
+        guard cipher != nil else { return ControlFraming.frame(plaintext) }
+        guard let sealed = try? cipher?.seal(plaintext) else { return nil }
+        return ControlFraming.frame(sealed)
+    }
+
+    private func send(_ message: ControlMessage) {
+        guard let connection, let payload = framed(message) else { return }
+        connection.send(content: payload, completion: .contentProcessed { [weak self] error in
+            guard error != nil else { return }
+            self?.connectionLost()
+        })
+    }
+
+    private func fail(_ failure: ConnectionFailure) {
+        guard phase != .closed else { return }
+        close(sending: nil)
+        emit(.failed(failure))
+    }
+
+    private func close(sending farewell: ControlMessage?) {
+        let payload = farewell.flatMap(framed)
+        phase = .closed
+        timeout?.cancel()
+        timeout = nil
+        pingTimer?.cancel()
+        pingTimer = nil
+        receiver?.stop()
+        receiver = nil
+        pipeline.endSession(id: ObjectIdentifier(self))
+        guard let connection else { return }
+        self.connection = nil
+        connection.stateUpdateHandler = nil
+        guard let payload else {
+            connection.cancel()
+            return
+        }
+        connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private func emit(_ event: HostConnectionEvent) {
+        DispatchQueue.main.async { self.onEvent(self, event) }
+    }
+}

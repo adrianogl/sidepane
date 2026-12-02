@@ -8,4 +8,5 @@ public enum ProfileConstants {
     public static let degradeLossRatio = 0.02
     public static let recoverLossRatio = 0.005
     public static let recoverSampleCount = 5
+    public static let minLossSampleFrames = 60
 }

@@ -7,6 +7,9 @@ public enum WireConstants {
     public static let keyframeFlag: UInt8 = 0b0000_0001
     public static let frameExpiry: Duration = .milliseconds(100)
     public static let maxInFlightFrames = 64
+    public static let nackRetryInterval: Duration = .milliseconds(25)
+    public static let nackTailDelay: Duration = .milliseconds(8)
+    public static let maxNackFragments = 512
     public static let keyframeResponseTimeoutNanoseconds: UInt64 = 500_000_000
     public static let maxFragmentsPerFrame = 2048
 }

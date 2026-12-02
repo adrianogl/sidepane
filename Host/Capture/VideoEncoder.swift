@@ -101,7 +101,7 @@ final class VideoEncoder: @unchecked Sendable {
     @discardableResult
     func encode(_ pixelBuffer: CVPixelBuffer, captureTimestamp: UInt64) -> Bool {
         let accepted: (forceKeyframe: Bool, presentationTime: CMTime)? = lock.withLock {
-            guard inFlight == 0 else { return nil }
+            guard inFlight < EncoderConstants.maxFramesInFlight else { return nil }
             inFlight += 1
             lastPixelBuffer = pixelBuffer
             defer { keyframeRequested = false }

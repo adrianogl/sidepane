@@ -75,6 +75,20 @@ final class HostConnection {
         }
     }
 
+    func sendNack(frameID: UInt32, fragments: [UInt16]) {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.nack(frameID: frameID, fragments: fragments))
+        }
+    }
+
+    func sendKey(usage: UInt16, isDown: Bool) {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.key(usage: usage, isDown: isDown))
+        }
+    }
+
     func leave() {
         queue.async {
             guard self.phase != .closed else { return }
@@ -310,7 +324,8 @@ final class HostConnection {
                 id: ObjectIdentifier(self),
                 opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
                 onKeyframeRequest: { [weak self] in self?.requestKeyframe() },
-                onLossReport: { [weak self] received, lost in self?.sendLossReport(received: received, lost: lost) }
+                onLossReport: { [weak self] received, lost in self?.sendLossReport(received: received, lost: lost) },
+                onNack: { [weak self] frameID, fragments in self?.sendNack(frameID: frameID, fragments: fragments) }
             )
         } catch {
             fail(.protocolError)

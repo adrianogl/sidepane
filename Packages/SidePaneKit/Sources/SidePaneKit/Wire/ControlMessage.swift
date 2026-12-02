@@ -13,4 +13,6 @@ public enum ControlMessage: Sendable, Equatable {
     case input(InputEvent)
     case bye(ByeReason)
     case lossReport(received: UInt32, lost: UInt32)
+    case key(usage: UInt16, isDown: Bool)
+    case nack(frameID: UInt32, fragments: [UInt16])
 }

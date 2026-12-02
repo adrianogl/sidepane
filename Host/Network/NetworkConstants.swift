@@ -10,7 +10,9 @@ enum NetworkConstants {
     static let idleTimeoutNanoseconds: UInt64 = 3_000_000_000
     static let keyframeRequestMinInterval = DispatchTimeInterval.milliseconds(Int(SidePaneConstants.keyframeRequestMinInterval / .milliseconds(1)))
     static let pacingWindowNanoseconds = 3_000_000
-    static let maxBurstsPerFrame = 4
+    static let pacingBitsPerSecond = 200_000_000
+    static let maxPendingFrames = 3
+    static let retransmitHistoryFrames = 16
     static let singleBurstMaxDatagrams = 16
     static let pacingLeeway = DispatchTimeInterval.microseconds(100)
     static let statsInterval = DispatchTimeInterval.seconds(2)

@@ -58,6 +58,7 @@ targets:
         CFBundleDisplayName: SidePane
         UILaunchScreen: {}
         UIRequiresFullScreen: true
+        UIApplicationSupportsIndirectInputEvents: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft

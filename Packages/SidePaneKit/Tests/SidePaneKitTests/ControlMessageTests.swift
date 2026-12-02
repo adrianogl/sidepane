@@ -26,6 +26,10 @@ private let sampleMessages: [ControlMessage] = [
     .lossReport(received: 60, lost: 0),
     .lossReport(received: 0, lost: 3),
     .lossReport(received: .max, lost: .max),
+    .key(usage: 0x04, isDown: true),
+    .key(usage: 0xE3, isDown: false),
+    .nack(frameID: 7, fragments: []),
+    .nack(frameID: .max, fragments: [0, 3, 675]),
 ]
 
 @Suite struct ControlMessageTests {

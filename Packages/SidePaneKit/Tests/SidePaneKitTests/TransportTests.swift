@@ -97,16 +97,40 @@ private func deliveredFrames(_ events: [ReassemblyEvent]) -> [EncodedFrame] {
     #expect(reassembler.ingest(packets[2], now: now).isEmpty)
 }
 
-@Test func reportsOlderIncompleteFramesLostWhenNewerDelivered() {
+private func losses(_ events: [ReassemblyEvent]) -> [UInt32] {
+    events.compactMap { event in
+        guard case .lost(let frameID) = event else { return nil }
+        return frameID
+    }
+}
+
+private func nacks(_ events: [ReassemblyEvent]) -> [ReassemblyEvent] {
+    events.filter { event in
+        guard case .nack = event else { return false }
+        return true
+    }
+}
+
+@Test func holdsNewerFrameUntilOlderCompletes() {
     let frame1 = makeFrame(id: 1, size: 3_000)
-    let frame2 = makeFrame(id: 2, size: 3_000)
-    let frame3 = makeFrame(id: 3, size: 1_000)
+    let frame2 = makeFrame(id: 2, size: 1_000)
+    let packets1 = Packetizer.packets(for: frame1)
     var reassembler = Reassembler()
     let now = ContinuousClock.now
-    #expect(reassembler.ingest(Packetizer.packets(for: frame2)[0], now: now).isEmpty)
-    #expect(reassembler.ingest(Packetizer.packets(for: frame1)[0], now: now).isEmpty)
-    let events = Packetizer.packets(for: frame3).flatMap { reassembler.ingest($0, now: now) }
-    #expect(events == [.lost(frameID: 1), .lost(frameID: 2), .frame(frame3)])
+    #expect(reassembler.ingest(packets1[0], now: now).isEmpty)
+    #expect(Packetizer.packets(for: frame2).flatMap { reassembler.ingest($0, now: now) }.isEmpty)
+    let events = packets1.dropFirst().flatMap { reassembler.ingest($0, now: now) }
+    #expect(events == [.frame(frame1), .frame(frame2)])
+}
+
+@Test func lostHeadReleasesNewerFrames() {
+    let frame2 = makeFrame(id: 2, size: 1_000)
+    var reassembler = Reassembler()
+    let now = ContinuousClock.now
+    _ = reassembler.ingest(Packetizer.packets(for: makeFrame(id: 1, size: 3_000))[0], now: now)
+    _ = Packetizer.packets(for: frame2).flatMap { reassembler.ingest($0, now: now) }
+    let events = reassembler.expire(now: now + .milliseconds(101)).filter { if case .nack = $0 { return false } else { return true } }
+    #expect(events == [.lost(frameID: 1), .frame(frame2)])
     #expect(reassembler.expire(now: now + .seconds(1)).isEmpty)
 }
 
@@ -117,19 +141,49 @@ private func deliveredFrames(_ events: [ReassemblyEvent]) -> [EncodedFrame] {
     let start = ContinuousClock.now
     #expect(reassembler.ingest(packets[0], now: start).isEmpty)
     #expect(reassembler.ingest(packets[1], now: start + .milliseconds(90)).isEmpty)
-    #expect(reassembler.expire(now: start + .milliseconds(100)).isEmpty)
-    #expect(reassembler.expire(now: start + .milliseconds(101)) == [.lost(frameID: 5)])
+    #expect(losses(reassembler.expire(now: start + .milliseconds(100))).isEmpty)
+    #expect(losses(reassembler.expire(now: start + .milliseconds(101))) == [5])
     #expect(reassembler.ingest(packets[2], now: start + .milliseconds(102)) != [.frame(frame)])
 }
 
-@Test func expiryReportsInAscendingOrderAndKeepsFreshFrames() {
+@Test func expiryDropsFramesInOrderIncludingNeverSeenOnes() {
     var reassembler = Reassembler()
     let start = ContinuousClock.now
     _ = reassembler.ingest(Packetizer.packets(for: makeFrame(id: 4, size: 3_000))[0], now: start)
     _ = reassembler.ingest(Packetizer.packets(for: makeFrame(id: 2, size: 3_000))[0], now: start)
     _ = reassembler.ingest(Packetizer.packets(for: makeFrame(id: 6, size: 3_000))[0], now: start + .milliseconds(80))
-    #expect(reassembler.expire(now: start + .milliseconds(150)) == [.lost(frameID: 2), .lost(frameID: 4)])
-    #expect(reassembler.expire(now: start + .milliseconds(200)) == [.lost(frameID: 6)])
+    #expect(losses(reassembler.expire(now: start + .milliseconds(150))) == [2, 3, 4])
+    #expect(losses(reassembler.expire(now: start + .milliseconds(200))) == [5, 6])
+}
+
+@Test func nacksGapsAtOnceAndTailAfterDelay() {
+    let packets = Packetizer.packets(for: makeFrame(id: 10, size: 4_000))
+    var reassembler = Reassembler()
+    let now = ContinuousClock.now
+    _ = reassembler.ingest(packets[0], now: now)
+    _ = reassembler.ingest(packets[2], now: now)
+    #expect(reassembler.expire(now: now) == [.nack(frameID: 10, fragments: [1])])
+    #expect(reassembler.expire(now: now + .milliseconds(10)).isEmpty)
+    #expect(reassembler.expire(now: now + .milliseconds(25)) == [.nack(frameID: 10, fragments: [1, 3])])
+}
+
+@Test func nacksWholeFrameNeverSeen() {
+    var reassembler = Reassembler()
+    let now = ContinuousClock.now
+    _ = Packetizer.packets(for: makeFrame(id: 1, size: 1_000)).flatMap { reassembler.ingest($0, now: now) }
+    _ = reassembler.ingest(Packetizer.packets(for: makeFrame(id: 3, size: 3_000))[0], now: now)
+    #expect(reassembler.expire(now: now) == [.nack(frameID: 2, fragments: [])])
+}
+
+@Test func retransmittedFragmentCompletesFrame() {
+    let frame = makeFrame(id: 1, size: 3_000)
+    let packets = Packetizer.packets(for: frame)
+    var reassembler = Reassembler()
+    let now = ContinuousClock.now
+    _ = reassembler.ingest(packets[0], now: now)
+    _ = reassembler.ingest(packets[2], now: now)
+    #expect(!nacks(reassembler.expire(now: now)).isEmpty)
+    #expect(reassembler.ingest(packets[1], now: now + .milliseconds(12)) == [.frame(frame)])
 }
 
 @Test func ignoresFragmentCountMismatch() {

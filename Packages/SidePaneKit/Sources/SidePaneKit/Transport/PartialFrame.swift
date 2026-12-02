@@ -5,6 +5,9 @@ struct PartialFrame: Sendable {
     let fragmentCount: UInt16
     let isKeyframe: Bool
     let captureTimestamp: UInt64
+    private(set) var lastSeen: ContinuousClock.Instant
+    var lastNackAt: ContinuousClock.Instant?
+    private var highestIndex = -1
     private let maxPayload: Int
     private var buffer: Data
     private var received: FragmentSet
@@ -15,12 +18,13 @@ struct PartialFrame: Sendable {
         self.fragmentCount = header.fragmentCount
         self.isKeyframe = header.isKeyframe
         self.captureTimestamp = header.captureTimestamp
+        lastSeen = firstSeen
         self.maxPayload = maxPayload
         buffer = Data(count: Int(header.fragmentCount) * maxPayload)
         received = FragmentSet(capacity: Int(header.fragmentCount))
     }
 
-    mutating func store(_ header: VideoPacketHeader, payload: UnsafeRawBufferPointer) -> Bool? {
+    mutating func store(_ header: VideoPacketHeader, payload: UnsafeRawBufferPointer, now: ContinuousClock.Instant) -> Bool? {
         let fragmentIndex = header.fragmentIndex
         guard header.fragmentCount == fragmentCount, !received.contains(Int(fragmentIndex)) else { return nil }
         if payload.count > 0 {
@@ -33,7 +37,20 @@ struct PartialFrame: Sendable {
             lastFragmentLength = payload.count
         }
         received.insert(Int(fragmentIndex))
+        lastSeen = now
+        highestIndex = max(highestIndex, Int(fragmentIndex))
         return received.count == Int(fragmentCount)
+    }
+
+    func missingFragments(includingTail: Bool, limit: Int) -> [UInt16] {
+        let end = includingTail ? Int(fragmentCount) : highestIndex
+        guard end > 0 else { return [] }
+        var missing: [UInt16] = []
+        for index in 0..<end where !received.contains(index) {
+            missing.append(UInt16(index))
+            if missing.count == limit { break }
+        }
+        return missing
     }
 
     mutating func takeFrame(frameID: UInt32) -> EncodedFrame {

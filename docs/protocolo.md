@@ -42,7 +42,9 @@ Gravação no Keychain:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
    - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms. O cliente não pede outro enquanto espera o frame-chave pedido, exceto se ele não chegar em 500 ms (`KeyframeRequestGate`).
    - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). A contagem começa no primeiro frame-chave da sessão, e período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%.
-   - `input(InputEvent)` para cada evento de toque (ver [Input](#input)).
+   - `input(InputEvent)` para cada evento de toque ou do trackpad (ver [Input](#input)).
+   - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
+   - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `bye(closing)` para encerrar.
 7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 8. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -93,12 +95,42 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 - No primeiro `input`, o host pede a permissão de Acessibilidade (`AXIsProcessTrustedWithOptions`) sem bloquear. Sem permissão, descarta o evento, loga uma vez e confere de novo a cada 2 s.
 - Quando a sessão ativa fecha com o botão apertado, o host manda `leftMouseUp`.
 
+### Trackpad
+
+O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad chega separado do toque e não passa pelo classificador de gestos. O cursor do iPad fica escondido sobre o vídeo, e o do Mac segue a mesma posição.
+
+- Mover o cursor sem clicar manda `touchMove` com a posição; sem botão apertado, o host injeta `mouseMoved`.
+- Clique primário manda `touchDown`, `touchMove` enquanto arrasta e `touchUp`.
+- Clique secundário (dois dedos ou com control) manda `secondaryClick` no começo do clique.
+- Rolagem com dois dedos manda `scroll` com o deslocamento do gesto, com a mesma inércia do toque.
+
+## Teclado
+
+`key(usage: u16, isDown: bool)` leva o código HID da tecla (página 0x07, `UIKey.keyCode`), não o caractere. O host converte para o virtual key do macOS e o layout configurado no Mac decide o caractere. Código sem correspondência é ignorado.
+
+- Modificadores (control, shift, option, command, nos dois lados) viram `flagsChanged`, e o host aplica as flags dos modificadores apertados em cada tecla.
+- Caps lock alterna no aperto e ignora a soltura.
+- Setas levam `maskNumericPad` e `maskSecondaryFn`; F1–F20, home, end, page up/down, delete para frente e insert levam `maskSecondaryFn`.
+- O host repete a última tecla apertada enquanto ela não solta, com o atraso e o intervalo de repetição do macOS, marcando `keyboardEventAutorepeat`.
+- Quando a sessão ativa fecha ou é substituída, o host solta as teclas apertadas. O cliente manda a soltura de todas as teclas quando a view sai da janela.
+- O iPadOS consome alguns atalhos antes do app (⌘Tab, ⌘Espaço, a tecla Globo), e eles não chegam ao Mac.
+
 ## Vídeo
 
 - O payload do frame vem em Annex B (start code `00 00 00 01`). O frame-chave traz VPS/SPS/PPS (HEVC) ou SPS/PPS (H.264) antes do slice.
 - O cliente detecta o codec pelo tipo de NAL do primeiro frame-chave: HEVC quando existe NAL com `(byte >> 1) & 0x3F == 32` (VPS), H.264 nos outros casos.
 - O cliente converte para AVCC (prefixo de 4 bytes), monta o `CMVideoFormatDescription` a partir dos parameter sets, decodifica com `VTDecompressionSession` e exibe com `AVSampleBufferDisplayLayer` usando `DisplayImmediately`.
 - O host passa ao encoder um `presentationTimeStamp` que avança pelo intervalo real entre capturas, limitado a 100 ms (`PresentationTimeline`). Sem esse limite, o controle de taxa em bit rate constante acumula a banda do tempo parado (sessão pausada ou tela estática) e a gasta nos primeiros frames. O `captureTimestamp` do pacote continua sendo o horário real da captura.
+- Envio espaçado: o host manda cada frame em rajadas de até 16 datagramas, espalhadas por `max(3 ms, bytes × 8 / 200 Mbps)`. Um frame-chave de 800 KB leva ~32 ms em vez de sair de uma vez e estourar o buffer do Wi-Fi. Frames que chegam durante o envio esperam numa fila de até 3; se ela encher, o host descarta a fila e pede frame-chave ao encoder.
+
+### Retransmissão
+
+`nack(frameID: u32, count: u16, fragments: [u16])` pede ao host os pedaços que faltam de um frame. Lista vazia pede o frame inteiro (nenhum pedaço dele chegou). O host guarda os últimos 16 frames enviados e cifra de novo os pedaços pedidos com contador novo; frame fora desse histórico é ignorado.
+
+- O cliente entrega os frames ao decoder em ordem de `frameID`. Um frame completo espera enquanto um mais antigo está incompleto.
+- A cada 5 ms o cliente confere os frames pendentes. Pedaço faltando abaixo do maior índice recebido já entra no `nack`, porque o host manda em ordem. O resto do frame entra quando já chegou pacote de frame mais novo ou quando o frame ficou 8 ms sem receber nada.
+- O mesmo frame só é pedido de novo depois de 25 ms, com no máximo 512 pedaços por `nack`.
+- Frame incompleto há mais de 100 ms (contando do primeiro pacote dele, ou do primeiro pacote de um frame mais novo quando nenhum pedaço dele chegou) vira `.lost`: o cliente marca a referência como quebrada, pede frame-chave e libera os frames seguintes.
 - Política de frame mais novo: se ainda houver um decode em andamento quando chega um frame novo, o novo entra numa vaga única de "próximo" e substitui o que estiver lá. Descartar um P-frame quebra a cadeia de referência, então depois de um descarte o cliente pede frame-chave.
 
 ## Portas e constantes
@@ -110,7 +142,7 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 4 |
+| Versão do protocolo (`protocolVersion`) | 5 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

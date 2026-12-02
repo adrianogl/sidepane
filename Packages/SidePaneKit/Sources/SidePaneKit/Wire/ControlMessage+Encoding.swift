@@ -60,6 +60,17 @@ extension ControlMessage {
             writer.write(ControlMessageType.lossReport.rawValue)
             writer.write(received)
             writer.write(lost)
+        case let .key(usage, isDown):
+            writer.write(ControlMessageType.key.rawValue)
+            writer.write(usage)
+            writer.write(isDown)
+        case let .nack(frameID, fragments):
+            writer.write(ControlMessageType.nack.rawValue)
+            writer.write(frameID)
+            writer.write(UInt16(fragments.count))
+            for fragment in fragments {
+                writer.write(fragment)
+            }
         }
         return writer.data
     }
@@ -112,6 +123,14 @@ extension ControlMessage {
             return .bye(reason)
         case .lossReport:
             return try .lossReport(received: reader.read(), lost: reader.read())
+        case .key:
+            return try .key(usage: reader.read(), isDown: reader.readBool())
+        case .nack:
+            let frameID: UInt32 = try reader.read()
+            let count: UInt16 = try reader.read()
+            guard Int(count) <= WireConstants.maxFragmentsPerFrame else { throw ControlMessageError.tooManyFragments(Int(count)) }
+            let fragments: [UInt16] = try (0..<count).map { _ in try reader.read() }
+            return .nack(frameID: frameID, fragments: fragments)
         }
     }
 

@@ -11,6 +11,7 @@ final class VideoPipeline {
     private var sessionID: ObjectIdentifier?
     private var onKeyframeRequest: (() -> Void)?
     private var onLossReport: ((UInt32, UInt32) -> Void)?
+    private var onNack: ((UInt32, [UInt16]) -> Void)?
     private var lossCounter = LossCounter()
     private var keyframeRequestGate = KeyframeRequestGate()
     private var expiryTimer: DispatchSourceTimer?
@@ -32,13 +33,15 @@ final class VideoPipeline {
         id: ObjectIdentifier,
         opener: VideoDatagramOpener,
         onKeyframeRequest: @escaping () -> Void,
-        onLossReport: @escaping (UInt32, UInt32) -> Void
+        onLossReport: @escaping (UInt32, UInt32) -> Void,
+        onNack: @escaping (UInt32, [UInt16]) -> Void
     ) {
         queue.async { [self] in
             sessionID = id
             self.opener = opener
             self.onKeyframeRequest = onKeyframeRequest
             self.onLossReport = onLossReport
+            self.onNack = onNack
             keyframeRequestGate = KeyframeRequestGate()
             lossCounter = LossCounter()
             decoder.prepareForNewStream()
@@ -95,6 +98,8 @@ final class VideoPipeline {
                 lossCounter.recordLost()
                 decoder.markReferenceBroken()
                 requestKeyframe(.loss)
+            case let .nack(frameID, fragments):
+                onNack?(frameID, fragments)
             }
         }
     }
@@ -125,6 +130,7 @@ final class VideoPipeline {
         opener = nil
         onKeyframeRequest = nil
         onLossReport = nil
+        onNack = nil
         expiryTimer?.cancel()
         expiryTimer = nil
         telemetryTimer?.cancel()

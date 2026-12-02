@@ -12,6 +12,7 @@ final class HostServer: @unchecked Sendable {
     private(set) var display: ClientDisplay?
     private let onEvent: (HostServerEvent) -> Void
     private let pointer = PointerInjector()
+    private lazy var keyboard = KeyboardInjector(queue: queue)
     private let senderLock = NSLock()
     private var activeSender: VideoSender?
     private var listener: NWListener?
@@ -51,6 +52,11 @@ final class HostServer: @unchecked Sendable {
     func injectInput(_ event: InputEvent, from session: ClientSession) {
         guard activeSession === session else { return }
         pointer.inject(event)
+    }
+
+    func injectKey(usage: UInt16, isDown: Bool, from session: ClientSession) {
+        guard activeSession === session else { return }
+        keyboard.handle(usage: usage, isDown: isDown)
     }
 
     func displayUnchanged() {
@@ -113,6 +119,8 @@ final class HostServer: @unchecked Sendable {
         activeSession = session
         senderLock.withLock { activeSender = sender }
         if let previous, previous !== session {
+            pointer.releaseButton()
+            keyboard.releaseAll()
             previous.close(bye: .closing)
         }
         pipeline?.start()
@@ -134,6 +142,7 @@ final class HostServer: @unchecked Sendable {
         guard activeSession === session else { return }
         activeSession = nil
         pointer.releaseButton()
+        keyboard.releaseAll()
         senderLock.withLock { activeSender = nil }
         pipeline?.stop()
         onEvent(.disconnected)

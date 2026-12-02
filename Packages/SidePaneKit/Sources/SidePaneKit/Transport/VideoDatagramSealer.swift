@@ -10,16 +10,21 @@ public struct VideoDatagramSealer: Sendable {
     }
 
     public mutating func datagrams(for frame: EncodedFrame) throws -> [Data] {
+        try datagrams(for: frame, fragments: nil)
+    }
+
+    public mutating func datagrams(for frame: EncodedFrame, fragments: [UInt16]?) throws -> [Data] {
         let frameSize = frame.data.count
         guard frameSize > 0, maxPayload > 0 else { return [] }
         let fragmentCount = (frameSize + maxPayload - 1) / maxPayload
         guard fragmentCount <= WireConstants.maxFragmentsPerFrame else { return [] }
+        let indices = fragments.map { $0.map(Int.init).filter { $0 < fragmentCount } } ?? Array(0..<fragmentCount)
         let headerSize = WireConstants.videoHeaderSize
         var datagrams: [Data] = []
-        datagrams.reserveCapacity(fragmentCount)
+        datagrams.reserveCapacity(indices.count)
         try frame.data.withUnsafeBytes { source in
             try withUnsafeTemporaryAllocation(byteCount: headerSize + maxPayload, alignment: 1) { plaintext in
-                for index in 0..<fragmentCount {
+                for index in indices {
                     let start = index * maxPayload
                     let length = Swift.min(maxPayload, frameSize - start)
                     VideoPacketHeader(

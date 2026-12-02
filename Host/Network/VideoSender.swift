@@ -16,8 +16,11 @@ final class VideoSender: @unchecked Sendable {
     private var isStopped = false
     private var needsKeyframe = true
     private var nextFrameID: UInt32 = 0
-    private var pending: HostEncodedFrame?
-    private var outgoing: [Data] = []
+    private var pending: [HostEncodedFrame] = []
+    private var recentFrames: [EncodedFrame] = []
+    private var retransmittedFragments: [UInt32: Set<UInt16>] = [:]
+    private var outgoingFrame: EncodedFrame?
+    private var outgoingCount = 0
     private var outgoingIndex = 0
     private var burstSize = 0
     private var burstInterval = 0
@@ -25,7 +28,7 @@ final class VideoSender: @unchecked Sendable {
     private var outgoingIsKeyframe = false
     private var stats = VideoSenderStats()
 
-    private var isPacing: Bool { outgoingIndex < outgoing.count }
+    private var isPacing: Bool { outgoingIndex < outgoingCount }
 
     init(
         host: NWEndpoint.Host,
@@ -70,8 +73,11 @@ final class VideoSender: @unchecked Sendable {
             pacingTimer?.cancel()
             statsTimer?.cancel()
             connection.cancel()
-            pending = nil
-            outgoing.removeAll()
+            pending.removeAll()
+            recentFrames.removeAll()
+            retransmittedFragments.removeAll()
+            outgoingFrame = nil
+            outgoingCount = 0
             outgoingIndex = 0
         }
     }
@@ -110,46 +116,57 @@ final class VideoSender: @unchecked Sendable {
             send(frame)
             return
         }
-        guard pending != nil else {
-            pending = frame
+        guard pending.count >= NetworkConstants.maxPendingFrames else {
+            pending.append(frame)
             return
         }
-        pending = nil
-        stats.framesDropped += 1
+        stats.framesDropped += pending.count
+        pending.removeAll()
         guard frame.isKeyframe else {
             stats.framesDropped += 1
             needsKeyframe = true
             requestKeyframe()
             return
         }
-        pending = frame
+        pending.append(frame)
     }
 
     private func send(_ frame: HostEncodedFrame) {
         let encoded = EncodedFrame(frameID: nextFrameID, captureTimestamp: frame.captureTimestamp, isKeyframe: frame.isKeyframe, data: frame.data)
-        do {
-            outgoing = try sealer.datagrams(for: encoded)
-        } catch {
-            NSLog("SidePane: video sealing failed: %@", String(describing: error))
-            outgoing.removeAll()
-            return
+        let fragmentCount = (frame.data.count + WireConstants.maxVideoPayload - 1) / WireConstants.maxVideoPayload
+        guard fragmentCount > 0, fragmentCount <= WireConstants.maxFragmentsPerFrame else { return }
+        recentFrames.append(encoded)
+        if recentFrames.count > NetworkConstants.retransmitHistoryFrames {
+            let evicted = recentFrames.removeFirst()
+            retransmittedFragments[evicted.frameID] = nil
         }
-        guard !outgoing.isEmpty else { return }
+        outgoingFrame = encoded
+        outgoingCount = fragmentCount
         nextFrameID &+= 1
         if frame.isKeyframe { needsKeyframe = false }
         outgoingIndex = 0
         outgoingFrameSize = frame.data.count
         outgoingIsKeyframe = frame.isKeyframe
-        let burstCount = min(NetworkConstants.maxBurstsPerFrame, (outgoing.count + NetworkConstants.singleBurstMaxDatagrams - 1) / NetworkConstants.singleBurstMaxDatagrams)
-        burstSize = (outgoing.count + burstCount - 1) / burstCount
-        burstInterval = burstCount > 1 ? NetworkConstants.pacingWindowNanoseconds / (burstCount - 1) : 0
+        let burstCount = (outgoingCount + NetworkConstants.singleBurstMaxDatagrams - 1) / NetworkConstants.singleBurstMaxDatagrams
+        let sendDuration = frame.data.count * 8 * 1_000_000_000 / NetworkConstants.pacingBitsPerSecond
+        let window = max(NetworkConstants.pacingWindowNanoseconds, sendDuration)
+        burstSize = (outgoingCount + burstCount - 1) / burstCount
+        burstInterval = burstCount > 1 ? window / (burstCount - 1) : 0
         sendNextBurst()
     }
 
     private func sendNextBurst() {
-        guard !isStopped, isPacing else { return }
-        let end = min(outgoingIndex + burstSize, outgoing.count)
-        let burst = outgoing[outgoingIndex..<end]
+        guard !isStopped, isPacing, let outgoingFrame else { return }
+        let end = min(outgoingIndex + burstSize, outgoingCount)
+        let burst: [Data]
+        do {
+            burst = try sealer.datagrams(for: outgoingFrame, fragments: (outgoingIndex..<end).map { UInt16($0) })
+        } catch {
+            NSLog("SidePane: video sealing failed: %@", String(describing: error))
+            outgoingIndex = outgoingCount
+            finishFrame()
+            return
+        }
         connection.batch {
             for datagram in burst {
                 connection.send(content: datagram, completion: .idempotent)
@@ -164,27 +181,54 @@ final class VideoSender: @unchecked Sendable {
         finishFrame()
     }
 
+    func retransmit(frameID: UInt32, fragments: [UInt16]) {
+        queue.async { [self] in
+            guard !isStopped, isReady, let frame = recentFrames.last(where: { $0.frameID == frameID }) else { return }
+            stats.nacks += 1
+            let alreadySent = retransmittedFragments[frameID, default: []]
+            stats.datagramsRetransmittedAgain += fragments.filter(alreadySent.contains).count
+            retransmittedFragments[frameID, default: []].formUnion(fragments)
+            let datagrams: [Data]
+            do {
+                datagrams = try sealer.datagrams(for: frame, fragments: fragments.isEmpty ? nil : fragments)
+            } catch {
+                return
+            }
+            connection.batch {
+                for datagram in datagrams {
+                    connection.send(content: datagram, completion: .idempotent)
+                }
+            }
+            stats.datagramsRetransmitted += datagrams.count
+        }
+    }
+
     private func finishFrame() {
         stats.framesSent += 1
         stats.bytesSent += outgoingFrameSize
         if outgoingIsKeyframe { stats.keyframesSent += 1 }
-        outgoing.removeAll(keepingCapacity: true)
+        outgoingFrame = nil
+        outgoingCount = 0
         outgoingIndex = 0
-        guard let next = pending else { return }
-        pending = nil
-        guard !needsKeyframe || next.isKeyframe else { return }
-        send(next)
+        if needsKeyframe {
+            pending.removeAll { !$0.isKeyframe }
+        }
+        guard !pending.isEmpty else { return }
+        send(pending.removeFirst())
     }
 
     private func logStats() {
         let seconds = NetworkConstants.statsIntervalSeconds
         onFrameRate(Double(stats.framesSent) / seconds)
         NSLog(
-            "SidePane: stream fps=%.1f mbps=%.2f keyframes=%d keyframe_requests=%d encode_p50_us=%llu encode_p95_us=%llu datagrams=%d dropped=%d",
+            "SidePane: stream fps=%.1f mbps=%.2f keyframes=%d keyframe_requests=%d retransmitted=%d nacks=%d again=%d encode_p50_us=%llu encode_p95_us=%llu datagrams=%d dropped=%d",
             Double(stats.framesSent) / seconds,
             Double(stats.bytesSent * 8) / seconds / 1_000_000,
             stats.keyframesSent,
             stats.keyframeRequests,
+            stats.datagramsRetransmitted,
+            stats.nacks,
+            stats.datagramsRetransmittedAgain,
             (stats.encodeDurations.p50 ?? 0) / 1000,
             (stats.encodeDurations.p95 ?? 0) / 1000,
             stats.datagramsSent,

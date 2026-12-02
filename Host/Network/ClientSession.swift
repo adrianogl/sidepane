@@ -183,6 +183,10 @@ final class ClientSession {
             handleKeyframeRequest()
         case let .input(event):
             server.injectInput(event, from: self)
+        case let .key(usage, isDown):
+            server.injectKey(usage: usage, isDown: isDown, from: self)
+        case let .nack(frameID, fragments):
+            videoSender?.retransmit(frameID: frameID, fragments: fragments)
         case let .lossReport(received, lost):
             handleLossReport(received: received, lost: lost)
         case .bye:
@@ -397,7 +401,7 @@ final class ClientSession {
     private func handleLossReport(received: UInt32, lost: UInt32) {
         guard let profile, let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
         let wasDegraded = lossHysteresis.isDegraded
-        let isDegraded = lossHysteresis.record(lossRatio: lossRatio)
+        let isDegraded = lossHysteresis.record(received: received, lost: lost)
         guard isDegraded != wasDegraded else { return }
         server.pipeline?.apply(profile: profile, isDegraded: isDegraded)
         NSLog("SidePane: loss %.1f%% received=%u lost=%u, frame rate now %d fps", lossRatio * 100, received, lost, profile.frameRate(isDegraded: isDegraded))

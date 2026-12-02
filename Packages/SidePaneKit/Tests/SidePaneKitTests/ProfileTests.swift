@@ -22,6 +22,22 @@ struct LossHysteresisTests {
 
     private let stableBeforeRecovery = ProfileConstants.recoverSampleCount - 1
 
+    @Test func waitsForMinimumSampleBeforeDeciding() {
+        var hysteresis = LossHysteresis()
+        hysteresis.record(received: 14, lost: 1)
+        #expect(!hysteresis.isDegraded)
+        hysteresis.record(received: 30, lost: 0)
+        #expect(!hysteresis.isDegraded)
+        hysteresis.record(received: 14, lost: 1)
+        #expect(hysteresis.isDegraded)
+    }
+
+    @Test func singleLostFrameInFullSampleStaysHealthy() {
+        var hysteresis = LossHysteresis()
+        hysteresis.record(received: 59, lost: 1)
+        #expect(!hysteresis.isDegraded)
+    }
+
     @Test func startsHealthy() {
         #expect(!LossHysteresis().isDegraded)
     }

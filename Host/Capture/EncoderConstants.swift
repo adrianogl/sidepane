@@ -7,7 +7,8 @@ enum EncoderConstants {
     static let tailscaleBitRate = 12_000_000
     static let degradedFrameRate: Int32 = 30
     static let keyFrameIntervalFrames = 60 * 60 * 60
-    static let captureQueueDepth = 4
+    static let captureQueueDepth = 5
+    static let maxFramesInFlight = 2
     static let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     static let annexBStartCode: [UInt8] = [0, 0, 0, 1]
     static let avccLengthSize = 4

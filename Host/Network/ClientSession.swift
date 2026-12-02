@@ -16,6 +16,8 @@ final class ClientSession {
     private var isClosed = false
     private var deadlineTimer: DispatchSourceTimer?
     private var lastSealedAt: UInt64 = 0
+    private var profile: BitrateProfile?
+    private var lossHysteresis = LossHysteresis()
     private(set) var deviceName = ""
 
     var isAwaitingHandshake: Bool {
@@ -181,6 +183,8 @@ final class ClientSession {
             handleKeyframeRequest()
         case let .input(event):
             server.injectInput(event, from: self)
+        case let .lossReport(received, lost):
+            handleLossReport(received: received, lost: lost)
         case .bye:
             close(bye: nil)
         default:
@@ -335,7 +339,9 @@ final class ClientSession {
             requestKeyframe: { [weak pipeline] in pipeline?.requestKeyframe() },
             onFailure: { [weak self] in queue.async { self?.videoFailed() } }
         )
-        pipeline.apply(profile: BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)")))
+        let profile = BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)"))
+        pipeline.apply(profile: profile)
+        self.profile = profile
         sender.start()
         videoSender = sender
         phase = .streaming
@@ -380,6 +386,15 @@ final class ClientSession {
             self.isKeyframeRequestDeferred = false
             self.forwardKeyframeRequest()
         }
+    }
+
+    private func handleLossReport(received: UInt32, lost: UInt32) {
+        guard let profile, let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
+        let wasDegraded = lossHysteresis.isDegraded
+        let isDegraded = lossHysteresis.record(lossRatio: lossRatio)
+        guard isDegraded != wasDegraded else { return }
+        server.pipeline?.apply(profile: profile, isDegraded: isDegraded)
+        NSLog("SidePane: loss %.1f%% received=%u lost=%u, frame rate now %d fps", lossRatio * 100, received, lost, profile.frameRate(isDegraded: isDegraded))
     }
 
     private func forwardKeyframeRequest() {

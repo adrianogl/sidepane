@@ -41,6 +41,7 @@ Gravação no Keychain:
 6. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
    - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms.
+   - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). Período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%.
    - `input(InputEvent)` para cada evento de toque (ver [Input](#input)).
    - `bye(closing)` para encerrar.
 7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
@@ -106,8 +107,9 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 | Porta TCP de controle | 52360 |
 | Intervalo de ping | 1 s |
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
+| Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 3 |
+| Versão do protocolo (`protocolVersion`) | 4 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

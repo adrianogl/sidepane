@@ -61,6 +61,13 @@ final class HostConnection {
         }
     }
 
+    func sendLossReport(received: UInt32, lost: UInt32) {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.lossReport(received: received, lost: lost))
+        }
+    }
+
     func sendInput(_ event: InputEvent) {
         queue.async {
             guard self.phase == .established else { return }
@@ -302,7 +309,8 @@ final class HostConnection {
             pipeline.beginSession(
                 id: ObjectIdentifier(self),
                 opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
-                onKeyframeRequest: { [weak self] in self?.requestKeyframe() }
+                onKeyframeRequest: { [weak self] in self?.requestKeyframe() },
+                onLossReport: { [weak self] received, lost in self?.sendLossReport(received: received, lost: lost) }
             )
         } catch {
             fail(.protocolError)

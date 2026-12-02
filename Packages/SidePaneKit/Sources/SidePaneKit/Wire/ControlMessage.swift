@@ -12,4 +12,5 @@ public enum ControlMessage: Sendable, Equatable {
     case keyframeRequest
     case input(InputEvent)
     case bye(ByeReason)
+    case lossReport(received: UInt32, lost: UInt32)
 }

@@ -1,12 +1,14 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import SidePaneKit
 import VideoToolbox
 
 enum VideoConstants {
     static let queueLabel = "dev.aglv.sidepane.video"
     static let expiryInterval: DispatchTimeInterval = .milliseconds(20)
     static let telemetryInterval: DispatchTimeInterval = .seconds(2)
+    static let lossReportInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.lossReportInterval.components.seconds))
     static let snapshotInterval: DispatchTimeInterval = .milliseconds(500)
     static let lossKeyframeRequestInterval: UInt64 = 250_000_000
     static let waitingKeyframeRequestInterval: UInt64 = 1_000_000_000

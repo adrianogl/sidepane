@@ -56,6 +56,10 @@ extension ControlMessage {
         case let .bye(reason):
             writer.write(ControlMessageType.bye.rawValue)
             writer.write(reason.rawValue)
+        case let .lossReport(received, lost):
+            writer.write(ControlMessageType.lossReport.rawValue)
+            writer.write(received)
+            writer.write(lost)
         }
         return writer.data
     }
@@ -106,6 +110,8 @@ extension ControlMessage {
             let rawReason: UInt8 = try reader.read()
             guard let reason = ByeReason(rawValue: rawReason) else { throw ControlMessageError.unknownByeReason(rawReason) }
             return .bye(reason)
+        case .lossReport:
+            return try .lossReport(received: reader.read(), lost: reader.read())
         }
     }
 

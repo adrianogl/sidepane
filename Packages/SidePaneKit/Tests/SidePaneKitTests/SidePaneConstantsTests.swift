@@ -4,7 +4,7 @@ import Testing
 
 @Test func bonjourServiceTypeMatchesInfoPlist() {
     #expect(SidePaneConstants.bonjourServiceType == "_sidepane._tcp")
-    #expect(SidePaneConstants.protocolVersion == 3)
+    #expect(SidePaneConstants.protocolVersion == 4)
 }
 
 @Test func fingerprintIsSixteenLowercaseHexCharacters() {

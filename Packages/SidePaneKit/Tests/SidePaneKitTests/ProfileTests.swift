@@ -65,3 +65,43 @@ struct LossHysteresisTests {
         #expect(!hysteresis.isDegraded)
     }
 }
+
+struct LossCounterTests {
+    @Test func drainsCountsAndResets() {
+        var counter = LossCounter()
+        for _ in 0..<58 { counter.recordReceived() }
+        counter.recordLost()
+        counter.recordLost()
+        let counts = counter.drain()
+        #expect(counts?.received == 58)
+        #expect(counts?.lost == 2)
+        #expect(counter == LossCounter())
+    }
+
+    @Test func emptyCounterDrainsNothing() {
+        var counter = LossCounter()
+        #expect(counter.drain() == nil)
+    }
+
+    @Test func reportsOnlyLoss() {
+        var counter = LossCounter()
+        counter.recordLost()
+        let counts = counter.drain()
+        #expect(counts?.received == 0)
+        #expect(counts?.lost == 1)
+    }
+
+    @Test func lossRatioIsLostOverTotal() {
+        #expect(LossCounter.lossRatio(received: 49, lost: 1) == 0.02)
+        #expect(LossCounter.lossRatio(received: 60, lost: 0) == 0)
+        #expect(LossCounter.lossRatio(received: 0, lost: 4) == 1)
+    }
+
+    @Test func lossRatioOfEmptyReportIsNil() {
+        #expect(LossCounter.lossRatio(received: 0, lost: 0) == nil)
+    }
+
+    @Test func lossRatioDoesNotOverflow() {
+        #expect(LossCounter.lossRatio(received: .max, lost: .max) == 0.5)
+    }
+}

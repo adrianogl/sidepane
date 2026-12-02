@@ -23,6 +23,9 @@ private let sampleMessages: [ControlMessage] = [
     .bye(.unknownDevice),
     .bye(.unsupportedVersion),
     .bye(.displayUnavailable),
+    .lossReport(received: 60, lost: 0),
+    .lossReport(received: 0, lost: 3),
+    .lossReport(received: .max, lost: .max),
 ]
 
 @Suite struct ControlMessageTests {
@@ -94,6 +97,10 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.pairConfirm(accepted: true).encoded() == Data([4, 1]))
         #expect(ControlMessage.bye(.closing).encoded() == Data([11, 0]))
         #expect(ControlMessage.bye(.displayUnavailable).encoded() == Data([11, 3]))
+    }
+
+    @Test func lossReportIsTypeTwelveWithBigEndianCounts() {
+        #expect(ControlMessage.lossReport(received: 0x0102_0304, lost: 0x0506_0708).encoded() == Data([12, 1, 2, 3, 4, 5, 6, 7, 8]))
     }
 
     @Test func helloCarriesDisplayAfterVideoPort() {

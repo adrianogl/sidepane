@@ -10,4 +10,5 @@ enum ControlMessageType: UInt8 {
     case keyframeRequest = 9
     case input = 10
     case bye = 11
+    case lossReport = 12
 }

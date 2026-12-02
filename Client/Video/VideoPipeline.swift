@@ -10,9 +10,12 @@ final class VideoPipeline {
     private var opener: VideoDatagramOpener?
     private var sessionID: ObjectIdentifier?
     private var onKeyframeRequest: (() -> Void)?
+    private var onLossReport: ((UInt32, UInt32) -> Void)?
+    private var lossCounter = LossCounter()
     private var lastKeyframeRequestAt: UInt64 = 0
     private var expiryTimer: DispatchSourceTimer?
     private var telemetryTimer: DispatchSourceTimer?
+    private var lossReportTimer: DispatchSourceTimer?
     private var snapshotTimer: DispatchSourceTimer?
     private var publishesSnapshots = false
     var onSnapshot: (@Sendable (TelemetrySnapshot) -> Void)?
@@ -25,12 +28,19 @@ final class VideoPipeline {
         decoder.onDropped = { [weak self] in self?.telemetry.recordDropped() }
     }
 
-    func beginSession(id: ObjectIdentifier, opener: VideoDatagramOpener, onKeyframeRequest: @escaping () -> Void) {
+    func beginSession(
+        id: ObjectIdentifier,
+        opener: VideoDatagramOpener,
+        onKeyframeRequest: @escaping () -> Void,
+        onLossReport: @escaping (UInt32, UInt32) -> Void
+    ) {
         queue.async { [self] in
             sessionID = id
             self.opener = opener
             self.onKeyframeRequest = onKeyframeRequest
+            self.onLossReport = onLossReport
             lastKeyframeRequestAt = 0
+            lossCounter = LossCounter()
             decoder.prepareForNewStream()
             telemetry.reset()
             startTimers()
@@ -77,9 +87,11 @@ final class VideoPipeline {
         for event in events {
             switch event {
             case let .frame(frame):
+                lossCounter.recordReceived()
                 decoder.submit(frame, receivedAt: receivedAt)
             case .lost:
                 telemetry.recordLost()
+                lossCounter.recordLost()
                 decoder.markReferenceBroken()
                 requestKeyframe(.loss)
             }
@@ -99,6 +111,11 @@ final class VideoPipeline {
         telemetry.record(timing, captureInClientTime: clock.hostToClient(timing.captureTimestamp))
     }
 
+    private func sendLossReport() {
+        guard let counts = lossCounter.drain() else { return }
+        onLossReport?(counts.received, counts.lost)
+    }
+
     private func publishSnapshot() {
         onSnapshot?(telemetry.makeSnapshot())
     }
@@ -107,10 +124,13 @@ final class VideoPipeline {
         sessionID = nil
         opener = nil
         onKeyframeRequest = nil
+        onLossReport = nil
         expiryTimer?.cancel()
         expiryTimer = nil
         telemetryTimer?.cancel()
         telemetryTimer = nil
+        lossReportTimer?.cancel()
+        lossReportTimer = nil
         snapshotTimer?.cancel()
         snapshotTimer = nil
     }
@@ -118,12 +138,16 @@ final class VideoPipeline {
     private func startTimers() {
         expiryTimer?.cancel()
         telemetryTimer?.cancel()
+        lossReportTimer?.cancel()
         snapshotTimer?.cancel()
         expiryTimer = makeTimer(interval: VideoConstants.expiryInterval) { [weak self] in
             self?.expire(now: ContinuousClock.now)
         }
         telemetryTimer = makeTimer(interval: VideoConstants.telemetryInterval) { [weak self] in
             self?.telemetry.logPeriod()
+        }
+        lossReportTimer = makeTimer(interval: VideoConstants.lossReportInterval) { [weak self] in
+            self?.sendLossReport()
         }
         snapshotTimer = makeTimer(interval: VideoConstants.snapshotInterval) { [weak self] in
             guard let self, publishesSnapshots else { return }

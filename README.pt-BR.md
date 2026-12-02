@@ -122,5 +122,5 @@ Os dois apps logam uma linha de stats a cada 2 segundos com o prefixo `SidePane:
 
 ## Problemas conhecidos
 
-- No macOS 27, um `CGVirtualDisplay` pode continuar existindo depois que o processo que o criou termina, e criar outro com o mesmo serial falha. Encerrar a sessão do Mac limpa essas telas.
+- No macOS 27.2, um `CGVirtualDisplay` nunca é removido. A tela continua lá depois de soltar o objeto, de fechar o host, de desligá-la (`SLSConfigureDisplayEnabled`) e de tentar espelhá-la ou movê-la, e a reconfiguração falha com o erro 1014. Encerrar a sessão do Mac limpa essas telas. O host reaproveita a tela que já criou para cada tamanho de iPad, então desligar e ligar a tela extra não cria outra, mas cada vez que o host abre fica uma tela a mais. Criar outra com o mesmo serial falha.
 - `CGVirtualDisplay` é API privada, então o app do Mac não pode ir para a Mac App Store.

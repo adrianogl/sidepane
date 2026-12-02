@@ -18,6 +18,7 @@ final class HostState {
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
     @ObservationIgnored private var displayMode = VirtualDisplayConstants.defaultDisplay
+    @ObservationIgnored private var createdDisplays: [ClientDisplay: VirtualDisplay] = [:]
 
     private var isServingVideo: Bool { isSynthetic || isDisplayOn }
 
@@ -51,7 +52,7 @@ final class HostState {
         guard virtualDisplay == nil else { return }
         let display: VirtualDisplay
         do {
-            display = try VirtualDisplay(mode: displayMode)
+            display = try createdDisplays[displayMode] ?? VirtualDisplay(mode: displayMode)
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
@@ -62,10 +63,11 @@ final class HostState {
             refreshStatus()
             return
         }
+        createdDisplays[displayMode] = display
         virtualDisplay = display
         lastError = nil
         NSLog(
-            "SidePane: virtual display created id=%u size=%dx%d scale=%d",
+            "SidePane: virtual display ready id=%u size=%dx%d scale=%d",
             display.displayID, display.mode.pixelWidth, display.mode.pixelHeight, display.mode.scale
         )
         refreshStatus()

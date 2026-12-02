@@ -122,5 +122,5 @@ Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bit
 
 ## Known issues
 
-- On macOS 27, a `CGVirtualDisplay` can outlive the process that created it, and recreating one with the same serial fails. Logging out clears them.
+- On macOS 27.2, a `CGVirtualDisplay` is never removed: releasing it, quitting the host, disabling it (`SLSConfigureDisplayEnabled`) and mirroring or moving it all leave the screen in place, and reconfiguration fails with error 1014. Logging out clears them. The host reuses the screen it already created for each iPad size, so turning the extra display off and on doesn't add more, but each host launch leaves one behind. Recreating one with the same serial fails.
 - `CGVirtualDisplay` is a private API, so the Mac app can't go to the Mac App Store.

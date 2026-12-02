@@ -1,0 +1,125 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="SidePane: iPad as a second Mac display, over any network" width="100%">
+</p>
+
+# SidePane
+
+[Português](README.pt-BR.md) · [Site](https://sidepane.aglv.dev)
+
+SidePane turns an iPad into a second display for a Mac over the network. It does what Sidecar does without Bluetooth, Handoff or the 10 m range limit. It works on the same network and, through Tailscale, from any other Wi-Fi.
+
+The Mac app creates a virtual display the size of the iPad, captures it with ScreenCaptureKit, encodes it with VideoToolbox and sends it over encrypted UDP. The iPad app decodes it in hardware and shows each frame as soon as it arrives.
+
+<p align="center">
+  <img src="docs/images/ipad-sintetico.png" alt="iPad simulator showing the synthetic test stream: a millisecond clock, a frame counter and a sweeping bar" width="560">
+</p>
+
+> **Status: prototype.** Pairing, the encrypted session and the video path run end to end against the synthetic source. Capturing the real virtual display, touch as mouse and the menu bar flow are still in progress.
+
+## Latency
+
+Latency is the main design goal. The target is **under 35 ms** from the Mac's screen to the iPad's.
+
+Measured on a Mac mini M4 with the synthetic source and the client in the iPad simulator on the same machine (loopback, so no Wi-Fi):
+
+| Stage | p50 |
+| --- | --- |
+| HEVC encode, 2732×2048 | ~14 ms |
+| Seal, packetize, reassemble, open | 0.12 ms |
+| Hardware decode | ~1.5 ms |
+| **Capture → display** | **17.1 ms** (p95 20 ms) |
+
+The encoder is the bottleneck. On a real network, Wi-Fi latency adds on top.
+
+Rules the code follows on the frame path:
+
+- No pixel copies. Capture, encode and decode all work on IOSurface-backed buffers.
+- The newest frame wins. A frame that falls behind is dropped instead of queued.
+- No periodic keyframes. Keyframes go out at the start and on request after loss.
+- Video queues run at `userInteractive` QoS, and large frames are paced in a few bursts so they don't overflow the Wi-Fi buffer.
+- Performance tests run in release builds and fail when a budget is exceeded.
+
+## Architecture
+
+```
+Mac (SidePaneHost)                                    iPad (SidePane)
+CGVirtualDisplay 2732×2048 @ 60 Hz
+  → ScreenCaptureKit (420v, IOSurface)
+  → VideoToolbox HEVC, low-latency rate control
+  → Annex B → packetize (1200 B) → AES-GCM  ── UDP ──→ open → reassemble → VTDecompressionSession
+                                                        → AVSampleBufferDisplayLayer
+TCP :52360  ←── pairing, hello, ping/pong, keyframe requests, input ──→
+Bonjour _sidepane._tcp (TXT pk = host key fingerprint)
+```
+
+| Folder | What's in it |
+| --- | --- |
+| `Host/` | macOS menu bar app: virtual display, capture, encoder, server, pairing, Keychain |
+| `Client/` | iPadOS app: discovery, connection, decoder, stream view, pairing |
+| `Packages/SidePaneKit/` | Shared Swift 6 package: wire format, packetizer, crypto, clock sync, gesture classifier |
+| `docs/protocolo.md` | The session contract between host and client (Portuguese) |
+| `docs/identidade/` | Icon layers, menu bar symbols and the visual identity spec |
+| `site/` | Landing page, deployed to Cloudflare with `wrangler.jsonc` |
+
+## Security
+
+- **Pairing.** Curve25519 key agreement with commit-then-reveal: the iPad commits to its nonce before seeing the Mac's, so a man in the middle can't pick a value that makes both 6-digit codes match. Both sides show the same code and the user confirms on both.
+- **Session.** HKDF derives one key per direction plus a video key. Every control message and video datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video uses a 64-packet replay window.
+- **No video before auth.** The host only starts sending video after it opens the client's first encrypted message.
+- Keys live in the Keychain on both devices. Unpaired devices get a `bye` and are disconnected.
+
+## Building
+
+Requirements: Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen), macOS 15 or later on the Mac, iPadOS 18 or later on the iPad.
+
+```sh
+git clone https://github.com/adrianogl/sidepane.git
+cd sidepane
+echo 'DEVELOPMENT_TEAM = YOURTEAMID' > Config/Signing.local.xcconfig
+xcodegen generate
+open SidePane.xcodeproj
+```
+
+`Config/Signing.local.xcconfig` is gitignored. Any Apple ID works. With a free account, the iPad app stops opening after 7 days; build and install it again from Xcode.
+
+Run the shared package tests:
+
+```sh
+cd Packages/SidePaneKit
+swift test                       # unit tests
+swift test -c release            # includes the performance budgets
+```
+
+## Debugging
+
+Both apps take launch arguments (Xcode › Scheme › Arguments, or after the binary path):
+
+| App | Argument | Effect |
+| --- | --- | --- |
+| Host | `-synthetic YES` | Streams a generated 2732×2048 test pattern instead of the virtual display |
+| Host | `-pairingWindowOpen YES` | Opens the pairing window at launch |
+| Host | `-autoAcceptPairing YES` | Accepts pairing without the confirmation click (testing only) |
+| Client | `-autoConnect <host[:port]>` | Connects to an address at launch, skipping the host list |
+| Client | `-autoAcceptPairing YES` | Accepts the pairing code without the tap (testing only) |
+
+End-to-end on one Mac, with the client in the simulator:
+
+```sh
+"build/…/SidePane Host.app/Contents/MacOS/SidePane Host" -synthetic YES -pairingWindowOpen YES -autoAcceptPairing YES
+xcrun simctl launch --console-pty booted dev.aglv.sidepane -autoConnect 127.0.0.1 -autoAcceptPairing YES
+```
+
+Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bitrate, loss, drops, encode/decode percentiles and capture-to-display latency.
+
+## Permissions
+
+| Permission | App | Why |
+| --- | --- | --- |
+| Screen Recording | Host | Captures the virtual display |
+| Accessibility | Host | Turns iPad touches into mouse events (coming with touch input) |
+| Local Network | Host and client | Bonjour advertising and discovery |
+
+## Known issues
+
+- On macOS 27, a `CGVirtualDisplay` can outlive the process that created it, and recreating one with the same serial fails. Logging out clears them.
+- `CGVirtualDisplay` is a private API, so the Mac app can't go to the Mac App Store.

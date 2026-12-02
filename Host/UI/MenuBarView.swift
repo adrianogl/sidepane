@@ -15,6 +15,10 @@ struct MenuBarView: View {
         } else {
             Button("Ligar tela extra") { state.startDisplay() }
         }
+        Toggle("Desligar monitores com o iPad", isOn: Binding(
+            get: { state.disablesOtherDisplays },
+            set: { state.disablesOtherDisplays = $0 }
+        ))
         Divider()
         Button("Parear iPad…") {
             state.openPairing()

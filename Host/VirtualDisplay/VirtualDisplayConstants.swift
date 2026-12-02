@@ -11,4 +11,7 @@ enum VirtualDisplayConstants {
     static let productID: UInt32 = 0x0001
     static let firstSerialNumber: UInt32 = 0x0001
     static let serialNumberDefaultsKey = "virtualDisplaySerialNumber"
+    static let disabledDisplaysDefaultsKey = "disabledPhysicalDisplays"
+    static let skyLightPath = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+    static let configureEnabledSymbol = "SLSConfigureDisplayEnabled"
 }

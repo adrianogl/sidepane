@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Observation
@@ -11,8 +12,21 @@ final class HostState {
     private(set) var virtualDisplay: VirtualDisplay?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
+    var disablesOtherDisplays: Bool {
+        didSet {
+            UserDefaults.standard.set(disablesOtherDisplays, forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey)
+            guard case .connected = status else { return }
+            if disablesOtherDisplays {
+                takeOverDisplays()
+            } else {
+                PhysicalDisplays.enableDisabled()
+            }
+        }
+    }
 
     @ObservationIgnored private var encodeDump: EncodeDump?
+    @ObservationIgnored private var terminationObserver: NSObjectProtocol?
+    @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
     @ObservationIgnored private var server: HostServer?
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
@@ -24,6 +38,23 @@ final class HostState {
 
     init() {
         let defaults = UserDefaults.standard
+        disablesOtherDisplays = defaults.object(forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey) as? Bool ?? true
+        PhysicalDisplays.enableDisabled()
+        terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            PhysicalDisplays.enableDisabled()
+            MainDisplay.restore()
+        }
+        signalSources = HostUIConstants.restoringSignals.map { signalNumber in
+            signal(signalNumber, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
+            source.setEventHandler {
+                PhysicalDisplays.enableDisabled()
+                MainDisplay.restore()
+                exit(0)
+            }
+            source.resume()
+            return source
+        }
         if let dumpPath = defaults.string(forKey: "dumpPath"), let reportPath = defaults.string(forKey: "dumpReport") {
             let dump = EncodeDump(path: dumpPath)
             encodeDump = dump
@@ -56,6 +87,7 @@ final class HostState {
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
+            releaseDisplays()
             if !isSynthetic {
                 server?.setInputDisplay(nil)
                 server?.setPipeline(nil, display: nil)
@@ -79,10 +111,14 @@ final class HostState {
             pixelHeight: Int(display.mode.pixelHeight)
         )
         installPipeline(source: capturer, display: display.mode)
+        if case .connected = status {
+            takeOverDisplays()
+        }
     }
 
     func stopDisplay() {
         guard virtualDisplay != nil else { return }
+        releaseDisplays()
         if !isSynthetic {
             server?.setInputDisplay(nil)
             server?.setPipeline(nil, display: nil)
@@ -201,16 +237,35 @@ final class HostState {
             closePairing()
         case .connected(let deviceName):
             status = .connected(deviceName: deviceName, framesPerSecond: nil)
+            takeOverDisplays()
         case .frameRate(let framesPerSecond):
             guard case let .connected(deviceName, _) = status else { return }
             status = .connected(deviceName: deviceName, framesPerSecond: Int(framesPerSecond.rounded()))
         case .disconnected:
             status = isServingVideo ? .waiting : .off
+            releaseDisplays()
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
         case .listenerFailed:
             lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
+    }
+
+    private func takeOverDisplays() {
+        guard !isSynthetic, let virtualDisplay else { return }
+        if disablesOtherDisplays {
+            PhysicalDisplays.disableAll(except: virtualDisplay.displayID)
+        }
+        guard MainDisplay.make(virtualDisplay.displayID) else {
+            lastError = "Não deu para usar a tela do iPad como principal."
+            return
+        }
+        lastError = nil
+    }
+
+    private func releaseDisplays() {
+        PhysicalDisplays.enableDisabled()
+        MainDisplay.restore()
     }
 
     private func refreshStatus() {

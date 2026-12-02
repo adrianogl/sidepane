@@ -18,6 +18,7 @@ enum NetworkConstants {
     static let statsInterval = DispatchTimeInterval.seconds(2)
     static let statsIntervalSeconds = 2.0
     static let encodeStatsCapacity = 240
+    static let linkLocalIPv4Prefix = "169.254."
     static let controlQueueLabel = "dev.aglv.sidepane.control"
     static let videoQueueLabel = "dev.aglv.sidepane.video"
 }

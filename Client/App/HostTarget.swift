@@ -6,4 +6,5 @@ struct HostTarget: Identifiable {
     let endpoint: NWEndpoint
     let origin: HostOrigin
     let savedHost: SavedHost?
+    var wiredEndpoint: NWEndpoint? = nil
 }

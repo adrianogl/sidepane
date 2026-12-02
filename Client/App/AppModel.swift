@@ -61,7 +61,11 @@ final class AppModel: ObservableObject {
             startPairing(endpoint: target.endpoint)
             return
         }
-        startSession(ActiveSession(host: savedHost, endpoint: target.endpoint))
+        guard let wiredEndpoint = target.wiredEndpoint else {
+            startSession(ActiveSession(host: savedHost, endpoint: target.endpoint))
+            return
+        }
+        startSession(ActiveSession(host: savedHost, endpoint: wiredEndpoint, fallbackEndpoint: target.endpoint))
     }
 
     func connect(to address: HostAddress) {
@@ -133,6 +137,7 @@ final class AppModel: ObservableObject {
 
     private func startSession(_ session: ActiveSession) {
         activeSession = session
+        NSLog("SidePane: session endpoint %@ fallback %@", "\(session.endpoint)", "\(session.fallbackEndpoint.map { "\($0)" } ?? "none")")
         let connection = makeConnection(endpoint: session.endpoint, mode: .session(session.host))
         self.connection = connection
         connection.start()
@@ -172,6 +177,11 @@ final class AppModel: ObservableObject {
     }
 
     private func handleFailure(_ failure: ConnectionFailure) {
+        if failure == .unreachable, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
+            NSLog("SidePane: wired address unreachable, falling back to Bonjour")
+            startSession(ActiveSession(host: session.host, endpoint: fallbackEndpoint))
+            return
+        }
         let notice = failure == .displayUnavailable ? failure.message : nil
         if case var .stream(status) = screen, failure.allowsReconnect, activeSession != nil {
             status.isReconnecting = true
@@ -215,7 +225,8 @@ final class AppModel: ObservableObject {
                 name: savedHost?.name ?? host.name,
                 endpoint: host.endpoint,
                 origin: .localNetwork,
-                savedHost: savedHost
+                savedHost: savedHost,
+                wiredEndpoint: host.wiredEndpoint
             )
         }
         let discoveredFingerprints = Set(discovered.compactMap(\.fingerprint))

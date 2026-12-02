@@ -10,6 +10,7 @@ Os dois lados medem tempo com `DispatchTime.now().uptimeNanoseconds` (base `mach
 
 - O host anuncia o serviço Bonjour `_sidepane._tcp` (`SidePaneConstants.bonjourServiceType`) com o nome do computador.
 - Registro TXT: `pk` = os 8 primeiros bytes do SHA-256 da chave pública de longo prazo do host, em hex minúsculo. Com isso o cliente casa o anúncio com um Mac já pareado.
+- Registro TXT: `wired` = o IPv4 da interface Ethernet do host, quando existe uma ativa (sem endereço 169.254). O host atualiza o anúncio quando o cabo entra ou sai. Para um Mac já pareado, o cliente abre a sessão nesse IPv4, na porta `52360`, para o vídeo sair pela Ethernet do Mac e não pelo Wi-Fi dele. Se a conexão falhar com `unreachable`, tenta de novo pelo serviço Bonjour. O pareamento usa sempre o serviço Bonjour.
 - O cliente também aceita endereço manual (IP ou nome do Tailscale), na porta TCP padrão `52360`. O host escuta sempre nessa porta, além de anunciá-la.
 
 ## Canal de controle (TCP)

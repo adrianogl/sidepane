@@ -16,6 +16,7 @@ final class HostServer: @unchecked Sendable {
     private let senderLock = NSLock()
     private var activeSender: VideoSender?
     private var listener: NWListener?
+    private let wiredMonitor = NWPathMonitor(requiredInterfaceType: .wiredEthernet)
     private var sessions: [ClientSession] = []
     private var activeSession: ClientSession?
     private var pairingSession: ClientSession?
@@ -29,7 +30,27 @@ final class HostServer: @unchecked Sendable {
     }
 
     func start() {
-        queue.async { [self] in startListener() }
+        queue.async { [self] in
+            startListener()
+            wiredMonitor.pathUpdateHandler = { [weak self] _ in self?.refreshAdvertisement() }
+            wiredMonitor.start(queue: queue)
+        }
+    }
+
+    private func refreshAdvertisement() {
+        guard let listener else { return }
+        let service = makeService()
+        guard listener.service?.txtRecord != service.txtRecord else { return }
+        listener.service = service
+        NSLog("SidePane: advertising wired address %@", WiredAddress.currentIPv4() ?? "none")
+    }
+
+    private func makeService() -> NWListener.Service {
+        var txtRecord = NWTXTRecord([SidePaneConstants.fingerprintTXTKey: identity.fingerprint])
+        if let wiredAddress = WiredAddress.currentIPv4() {
+            txtRecord[SidePaneConstants.wiredAddressTXTKey] = wiredAddress
+        }
+        return NWListener.Service(type: SidePaneConstants.bonjourServiceType, txtRecord: txtRecord)
     }
 
     func setPipeline(_ newPipeline: VideoPipeline?, display newDisplay: ClientDisplay?) {
@@ -169,8 +190,7 @@ final class HostServer: @unchecked Sendable {
             onEvent(.listenerFailed)
             return
         }
-        let txtRecord = NWTXTRecord([SidePaneConstants.fingerprintTXTKey: identity.fingerprint])
-        listener.service = NWListener.Service(type: SidePaneConstants.bonjourServiceType, txtRecord: txtRecord)
+        listener.service = makeService()
         listener.stateUpdateHandler = { [weak self] state in self?.handleListener(state) }
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
         listener.start(queue: queue)

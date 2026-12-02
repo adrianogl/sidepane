@@ -1,0 +1,6 @@
+{
+  "name": "sidepane",
+  "compatibility_date": "2026-12-02",
+  "assets": { "directory": "./site" },
+  "routes": [{ "pattern": "sidepane.aglv.dev", "custom_domain": true }]
+}

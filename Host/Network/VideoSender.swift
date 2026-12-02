@@ -8,6 +8,7 @@ final class VideoSender: @unchecked Sendable {
     private let connection: NWConnection
     private let requestKeyframe: @Sendable () -> Void
     private let onFailure: () -> Void
+    private let onFrameRate: (Double) -> Void
     private var sealer: VideoDatagramSealer
     private var pacingTimer: DispatchSourceTimer?
     private var statsTimer: DispatchSourceTimer?
@@ -31,7 +32,8 @@ final class VideoSender: @unchecked Sendable {
         port: NWEndpoint.Port,
         videoKey: SymmetricKey,
         requestKeyframe: @escaping @Sendable () -> Void,
-        onFailure: @escaping () -> Void
+        onFailure: @escaping () -> Void,
+        onFrameRate: @escaping (Double) -> Void
     ) {
         let parameters = NWParameters.udp
         parameters.serviceClass = .interactiveVideo
@@ -39,6 +41,7 @@ final class VideoSender: @unchecked Sendable {
         sealer = VideoDatagramSealer(cipher: SessionCipher(key: videoKey))
         self.requestKeyframe = requestKeyframe
         self.onFailure = onFailure
+        self.onFrameRate = onFrameRate
     }
 
     func start() {
@@ -175,6 +178,7 @@ final class VideoSender: @unchecked Sendable {
 
     private func logStats() {
         let seconds = NetworkConstants.statsIntervalSeconds
+        onFrameRate(Double(stats.framesSent) / seconds)
         NSLog(
             "SidePane: stream fps=%.1f mbps=%.2f keyframes=%d keyframe_requests=%d encode_p50_us=%llu encode_p95_us=%llu datagrams=%d dropped=%d",
             Double(stats.framesSent) / seconds,

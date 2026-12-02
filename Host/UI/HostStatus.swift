@@ -1,7 +1,7 @@
 enum HostStatus {
     case off
     case waiting
-    case connected(deviceName: String)
+    case connected(deviceName: String, framesPerSecond: Int?)
 
     var menuBarImageName: String {
         switch self {
@@ -15,7 +15,8 @@ enum HostStatus {
         switch self {
         case .off: "Tela extra desligada"
         case .waiting: "Aguardando o iPad"
-        case .connected(let deviceName): "Conectado a \(deviceName)"
+        case let .connected(deviceName, framesPerSecond?): "Conectado a \(deviceName) · \(framesPerSecond) fps"
+        case let .connected(deviceName, nil): "Conectado a \(deviceName)"
         }
     }
 }

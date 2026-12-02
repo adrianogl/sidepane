@@ -198,7 +198,10 @@ final class HostState {
             }
             closePairing()
         case .connected(let deviceName):
-            status = .connected(deviceName: deviceName)
+            status = .connected(deviceName: deviceName, framesPerSecond: nil)
+        case .frameRate(let framesPerSecond):
+            guard case let .connected(deviceName, _) = status else { return }
+            status = .connected(deviceName: deviceName, framesPerSecond: Int(framesPerSecond.rounded()))
         case .disconnected:
             status = isServingVideo ? .waiting : .off
         case .displayRequested(let requested):

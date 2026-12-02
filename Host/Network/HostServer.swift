@@ -120,6 +120,11 @@ final class HostServer: @unchecked Sendable {
         onEvent(.connected(deviceName: session.deviceName))
     }
 
+    func reportFrameRate(_ framesPerSecond: Double, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.frameRate(framesPerSecond))
+    }
+
     func sessionClosed(_ session: ClientSession) {
         sessions.removeAll { $0 === session }
         if pairingSession === session {

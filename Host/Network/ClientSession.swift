@@ -337,7 +337,13 @@ final class ClientSession {
             port: port,
             videoKey: handshake.videoKey,
             requestKeyframe: { [weak pipeline] in pipeline?.requestKeyframe() },
-            onFailure: { [weak self] in queue.async { self?.videoFailed() } }
+            onFailure: { [weak self] in queue.async { self?.videoFailed() } },
+            onFrameRate: { [weak self] framesPerSecond in
+                queue.async {
+                    guard let self else { return }
+                    self.server.reportFrameRate(framesPerSecond, from: self)
+                }
+            }
         )
         let profile = BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)"))
         pipeline.apply(profile: profile)

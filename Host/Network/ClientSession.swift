@@ -335,6 +335,7 @@ final class ClientSession {
             requestKeyframe: { [weak pipeline] in pipeline?.requestKeyframe() },
             onFailure: { [weak self] in queue.async { self?.videoFailed() } }
         )
+        pipeline.apply(profile: BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)")))
         sender.start()
         videoSender = sender
         phase = .streaming

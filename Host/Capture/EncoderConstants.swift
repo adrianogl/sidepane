@@ -4,6 +4,8 @@ import VideoToolbox
 enum EncoderConstants {
     static let frameRate: Int32 = 60
     static let lanBitRate = 40_000_000
+    static let tailscaleBitRate = 12_000_000
+    static let degradedFrameRate: Int32 = 30
     static let keyFrameIntervalFrames = 60 * 60 * 60
     static let captureQueueDepth = 3
     static let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange

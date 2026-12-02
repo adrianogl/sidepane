@@ -63,6 +63,10 @@ final class VideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: codec.bitRateKey, value: bitRate as CFNumber)
     }
 
+    func setFrameRate(_ frameRate: Int32) {
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
+    }
+
     func encode(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, captureTimestamp: UInt64) {
         let forceKeyframe: Bool? = lock.withLock {
             guard inFlight == 0 else { return nil }

@@ -53,6 +53,12 @@ final class SyntheticFrameSource: VideoSource, @unchecked Sendable {
         }
     }
 
+    func setFrameRate(_ frameRate: Int32) async {
+        queue.sync {
+            timer?.schedule(deadline: .now(), repeating: SyntheticSourceConstants.frameInterval(forFrameRate: frameRate), leeway: SyntheticSourceConstants.timerLeeway)
+        }
+    }
+
     private func makePool() throws -> CVPixelBufferPool {
         let bufferAttributes: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: SyntheticSourceConstants.pixelFormat,

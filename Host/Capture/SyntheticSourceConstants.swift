@@ -4,8 +4,12 @@ import CoreVideo
 enum SyntheticSourceConstants {
     static let pixelFormat = kCVPixelFormatType_32BGRA
     static let minimumBufferCount = 4
-    static let frameInterval = DispatchTimeInterval.nanoseconds(1_000_000_000 / Int(EncoderConstants.frameRate))
+    static let nanosecondsPerSecond = 1_000_000_000
+    static let frameInterval = frameInterval(forFrameRate: EncoderConstants.frameRate)
     static let timerLeeway = DispatchTimeInterval.microseconds(200)
+    static func frameInterval(forFrameRate frameRate: Int32) -> DispatchTimeInterval {
+        .nanoseconds(nanosecondsPerSecond / Int(frameRate))
+    }
     static let measuredFrameCount: UInt64 = 120
     static let backgroundColor = CGColor(srgbRed: 0.086, green: 0.094, blue: 0.11, alpha: 1)
     static let textColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)

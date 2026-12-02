@@ -45,6 +45,20 @@ final class VideoPipeline: @unchecked Sendable {
         }
     }
 
+    func apply(profile: BitrateProfile, isDegraded: Bool = false) {
+        let frameRate = profile.frameRate(isDegraded: isDegraded)
+        encoder.setBitRate(profile.bitRate)
+        encoder.setFrameRate(frameRate)
+        let source = source
+        lock.withLock {
+            let previous = lifecycle
+            lifecycle = Task {
+                await previous?.value
+                await source.setFrameRate(frameRate)
+            }
+        }
+    }
+
     func requestKeyframe() {
         encoder.requestKeyframe()
     }

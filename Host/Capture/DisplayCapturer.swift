@@ -12,6 +12,7 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
     private let displayID: CGDirectDisplayID
     private let queue = DispatchQueue(label: "dev.aglv.sidepane.capture", qos: .userInteractive)
     private var stream: SCStream?
+    private var configuration: SCStreamConfiguration?
     private var onFrame: (@Sendable (CVPixelBuffer, UInt64) -> Void)?
 
     init(displayID: CGDirectDisplayID, pixelWidth: Int, pixelHeight: Int) {
@@ -38,6 +39,7 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
         configuration.colorSpaceName = CGColorSpace.sRGB
 
         self.onFrame = onFrame
+        self.configuration = configuration
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
@@ -47,6 +49,17 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
     func stop() async {
         try? await stream?.stopCapture()
         stream = nil
+        configuration = nil
+    }
+
+    func setFrameRate(_ frameRate: Int32) async {
+        guard let stream, let configuration else { return }
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: frameRate)
+        do {
+            try await stream.updateConfiguration(configuration)
+        } catch {
+            NSLog("SidePane: capture frame rate update failed: %@", String(describing: error))
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {

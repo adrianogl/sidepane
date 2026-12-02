@@ -12,6 +12,7 @@ final class AppModel: ObservableObject {
 
     let displayView = VideoDisplayView()
     let touchInputView = TouchInputView()
+    let telemetry = TelemetryModel()
     private let store = HostStore()
     private let browser = HostBrowser()
     private let clock = SharedClock()
@@ -28,6 +29,10 @@ final class AppModel: ObservableObject {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
+        pipeline.onSnapshot = { [weak telemetry] snapshot in
+            Task { @MainActor in telemetry?.update(snapshot) }
+        }
+        telemetry.onVisibilityChange = { [pipeline] visible in pipeline.setPublishesSnapshots(visible) }
         browser.onChange = { [weak self] hosts in
             self?.discovered = hosts
             self?.rebuildTargets()
@@ -39,6 +44,11 @@ final class AppModel: ObservableObject {
         browser.start()
         guard !didHandleLaunchOptions else { return }
         didHandleLaunchOptions = true
+        if LaunchOptions.showTelemetryHUD {
+            telemetry.setVisible(true)
+            screen = .stream(StreamStatus(hostName: AppConstants.debugHostName, isReconnecting: false, notice: nil))
+            return
+        }
         guard let address = LaunchOptions.autoConnectAddress else { return }
         connect(to: address)
     }

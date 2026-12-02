@@ -101,6 +101,7 @@ Both apps take launch arguments (Xcode › Scheme › Arguments, or after the bi
 | Host | `-autoAcceptPairing YES` | Accepts pairing without the confirmation click (testing only) |
 | Client | `-autoConnect <host[:port]>` | Connects to an address at launch, skipping the host list |
 | Client | `-autoAcceptPairing YES` | Accepts the pairing code without the tap (testing only) |
+| Client | `-showTelemetryHUD YES` | Opens the stream screen with the telemetry HUD on and zeroed values, without a host (debug builds only) |
 
 End-to-end on one Mac, with the client in the simulator:
 

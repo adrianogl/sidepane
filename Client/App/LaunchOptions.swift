@@ -12,4 +12,12 @@ enum LaunchOptions {
         false
         #endif
     }
+
+    static var showTelemetryHUD: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: AppConstants.showTelemetryHUDArgument)
+        #else
+        false
+        #endif
+    }
 }

@@ -13,6 +13,9 @@ final class VideoPipeline {
     private var lastKeyframeRequestAt: UInt64 = 0
     private var expiryTimer: DispatchSourceTimer?
     private var telemetryTimer: DispatchSourceTimer?
+    private var snapshotTimer: DispatchSourceTimer?
+    private var publishesSnapshots = false
+    var onSnapshot: (@Sendable (TelemetrySnapshot) -> Void)?
 
     init(renderer: AVSampleBufferVideoRenderer, clock: SharedClock) {
         self.clock = clock
@@ -31,6 +34,13 @@ final class VideoPipeline {
             decoder.prepareForNewStream()
             telemetry.reset()
             startTimers()
+        }
+    }
+
+    func setPublishesSnapshots(_ enabled: Bool) {
+        queue.async { [self] in
+            publishesSnapshots = enabled
+            if enabled { publishSnapshot() }
         }
     }
 
@@ -89,6 +99,10 @@ final class VideoPipeline {
         telemetry.record(timing, captureInClientTime: clock.hostToClient(timing.captureTimestamp))
     }
 
+    private func publishSnapshot() {
+        onSnapshot?(telemetry.makeSnapshot())
+    }
+
     private func clearSession() {
         sessionID = nil
         opener = nil
@@ -97,16 +111,23 @@ final class VideoPipeline {
         expiryTimer = nil
         telemetryTimer?.cancel()
         telemetryTimer = nil
+        snapshotTimer?.cancel()
+        snapshotTimer = nil
     }
 
     private func startTimers() {
         expiryTimer?.cancel()
         telemetryTimer?.cancel()
+        snapshotTimer?.cancel()
         expiryTimer = makeTimer(interval: VideoConstants.expiryInterval) { [weak self] in
             self?.expire(now: ContinuousClock.now)
         }
         telemetryTimer = makeTimer(interval: VideoConstants.telemetryInterval) { [weak self] in
             self?.telemetry.logPeriod()
+        }
+        snapshotTimer = makeTimer(interval: VideoConstants.snapshotInterval) { [weak self] in
+            guard let self, publishesSnapshots else { return }
+            publishSnapshot()
         }
     }
 

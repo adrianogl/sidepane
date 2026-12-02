@@ -4,6 +4,7 @@ struct StreamView: View {
     let status: StreamStatus
     let displayView: VideoDisplayView
     let touchInputView: TouchInputView
+    @ObservedObject var telemetry: TelemetryModel
     let onDisconnect: () -> Void
 
     var body: some View {
@@ -11,6 +12,8 @@ struct StreamView: View {
             Color.black
             DisplayView(view: displayView)
             TouchInputOverlay(view: touchInputView)
+            TelemetryHUD(telemetry: telemetry)
+            ThreeFingerTap { telemetry.toggle() }
             if status.isReconnecting {
                 ReconnectingOverlay(hostName: status.hostName, notice: status.notice, onDisconnect: onDisconnect)
             }

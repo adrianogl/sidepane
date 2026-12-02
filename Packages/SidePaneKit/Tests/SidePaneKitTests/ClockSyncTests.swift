@@ -13,13 +13,35 @@ struct ClockSyncTests {
         #expect(sync.hostToClient(5_000_000) == 4_000_000)
     }
 
-    @Test func minRTTSampleWins() {
+    @Test func offsetIgnoresJitterOutliers() {
         var sync = ClockSync()
-        sync.record(t0: 0, t1: 5_000_000 + 40_000_000, t2: 80_000_000)
-        sync.record(t0: 100, t1: 5_000_000 + 100 + 500, t2: 1_100)
-        sync.record(t0: 0, t1: 5_000_000 + 10_000_000, t2: 30_000_000)
-        #expect(sync.bestRTT == 1_000)
-        #expect(sync.offset == 5_000_000)
+        let trueOffset: Int64 = 5_000_000
+        let jitters: [UInt64] = [0, 2_000_000, 0, 30_000_000, 1_000_000, 0, 40_000_000, 500_000]
+        var t0: UInt64 = 1_000_000_000
+        for (index, jitter) in jitters.enumerated() {
+            let forward: UInt64 = 1_000_000 + (index.isMultiple(of: 2) ? jitter : 0)
+            let backward: UInt64 = 1_000_000 + (index.isMultiple(of: 2) ? 0 : jitter)
+            let t1 = UInt64(Int64(t0 + forward) + trueOffset)
+            sync.record(t0: t0, t1: t1, t2: t0 + forward + backward)
+            t0 += 100_000_000
+        }
+        sync.record(t0: 6_000_000_000, t1: 6_000_000_000 + 1_000_000 + 5_000_000, t2: 6_000_000_000 + 2_000_000)
+        let estimate = sync.offset ?? 0
+        #expect(abs(estimate - trueOffset) <= 2_000_000)
+    }
+
+    @Test func offsetRefreshesOnlyEveryFiveSeconds() {
+        var sync = ClockSync()
+        sync.record(t0: 0, t1: 1_000_000 + 500, t2: 1_000)
+        #expect(sync.offset == 1_000_000)
+        for index in 1...4 {
+            let t0 = UInt64(index) * 1_000_000_000
+            sync.record(t0: t0, t1: t0 + 9_000_000 + 400, t2: t0 + 800)
+        }
+        #expect(sync.offset == 1_000_000)
+        let t0: UInt64 = 5_000_000_200
+        sync.record(t0: t0, t1: t0 + 9_000_000 + 400, t2: t0 + 800)
+        #expect(sync.offset == 9_000_000)
     }
 
     @Test func negativeOffset() {
@@ -33,9 +55,11 @@ struct ClockSyncTests {
         var sync = ClockSync()
         sync.record(t0: 0, t1: 500, t2: 1_000)
         #expect(sync.bestRTT == 1_000)
-        for _ in 0..<ClockConstants.sampleCapacity {
-            sync.record(t0: 0, t1: 7_000 + 1_000, t2: 2_000)
+        for index in 0..<ClockConstants.sampleCapacity {
+            let t0 = 5_000_000_000 + UInt64(index) * 1_000_000_000
+            sync.record(t0: t0, t1: t0 + 7_000 + 1_000, t2: t0 + 2_000)
         }
+        sync.record(t0: 20_000_000_000, t1: 20_000_000_000 + 7_000 + 1_000, t2: 20_000_000_000 + 2_000)
         #expect(sync.bestRTT == 2_000)
         #expect(sync.offset == 7_000)
     }

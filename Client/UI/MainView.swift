@@ -22,6 +22,7 @@ struct MainView: View {
                 status: status,
                 displayView: model.displayView,
                 touchInputView: model.touchInputView,
+                telemetry: model.telemetry,
                 onDisconnect: { model.disconnect() }
             )
         }

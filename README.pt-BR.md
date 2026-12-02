@@ -101,6 +101,7 @@ Os dois apps aceitam launch arguments (Xcode › Scheme › Arguments, ou depois
 | Host | `-autoAcceptPairing YES` | Aceita o pareamento sem o clique de confirmação (só para teste) |
 | Cliente | `-autoConnect <host[:porta]>` | Conecta num endereço no launch, sem passar pela lista de Macs |
 | Cliente | `-autoAcceptPairing YES` | Aceita o código de pareamento sem o toque (só para teste) |
+| Cliente | `-showTelemetryHUD YES` | Abre a tela de stream com a HUD de telemetria ligada e valores zerados, sem host (só em build debug) |
 
 Ponta a ponta num Mac só, com o cliente no simulador:
 

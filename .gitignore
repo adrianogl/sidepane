@@ -1,0 +1,10 @@
+.DS_Store
+*.xcodeproj/
+build/
+.build/
+DerivedData/
+xcuserdata/
+Config/Signing.local.xcconfig
+tasks/
+.omc/
+*.h265

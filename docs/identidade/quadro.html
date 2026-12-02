@@ -1,0 +1,214 @@
+<title>SidePane Identidade</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: direção 1 escolhida; seções empilhadas com variações numeradas, estados da barra e telas do iPad */
+:root {
+  --bg: #eef0f3;
+  --surface: #ffffff;
+  --fg: #1a1f29;
+  --muted: #5d6676;
+  --line: #d9dde4;
+  --num: #1f4fd1;
+  --menubar-light: #e9e9ec;
+  --menubar-dark: #1e1f23;
+  --font-display: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #101318; --surface: #181c23; --fg: #e5e8ee; --muted: #9aa3b2; --line: #2a303b; --num: #7aa2ff; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #101318; --surface: #181c23; --fg: #e5e8ee; --muted: #9aa3b2; --line: #2a303b; --num: #7aa2ff; color-scheme: dark; }
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-display);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 36px 64px;
+}
+main { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+header, section { display: flex; flex-direction: column; gap: 10px; }
+h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { margin: 0; font-size: 1.3rem; text-wrap: balance; }
+p { margin: 0; color: var(--muted); max-width: 66ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.top { display: flex; align-items: baseline; gap: 10px; }
+.n { font: 500 1.3rem var(--font-mono); color: var(--num); }
+.name { font-weight: 600; font-size: 1.05rem; }
+.icons { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.icons svg { display: block; filter: drop-shadow(0 6px 14px rgba(0,0,0,.18)); }
+.idea { font-size: 0.92rem; }
+.modes { display: flex; gap: 20px; flex-wrap: wrap; }
+.mode { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.mode svg { filter: drop-shadow(0 6px 14px rgba(0,0,0,.18)); }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.barrow { display: grid; grid-template-columns: 9rem 1fr 1fr; gap: 10px; align-items: center; }
+.bar { height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding-inline: 12px; font: 500 12.5px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; min-width: 0; }
+.bar.light { background: var(--menubar-light); color: #1d1d1f; }
+.bar.dark { background: var(--menubar-dark); color: #f5f5f7; }
+.bar svg { width: 18px; height: 18px; display: block; flex: none; }
+.state { font-weight: 600; font-size: 0.92rem; }
+.state small { display: block; font-weight: 400; color: var(--muted); }
+.screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.ipad { aspect-ratio: 4 / 3; max-width: 100%; border-radius: 18px; border: 8px solid #2a2c31; background: #f2f2f7; color: #1d1d1f; font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+.ipad.dark { background: #000; color: #f5f5f7; }
+.ipad .in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
+.ipad h3 { margin: 0; font-size: 1.05rem; }
+.ipad .sub { font-size: 0.78rem; opacity: .6; max-width: 30ch; }
+.list { width: 82%; background: #fff; border-radius: 10px; display: flex; flex-direction: column; text-align: left; font-size: 0.82rem; }
+.list div { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-bottom: 1px solid #e5e5ea; gap: 8px; }
+.list div:last-child { border-bottom: none; }
+.list .tag { font-size: 0.7rem; opacity: .55; }
+.code { font: 600 1.9rem ui-monospace, Menlo, monospace; letter-spacing: 0.18em; color: #1f4fd1; }
+.btn { background: #1f4fd1; color: #fff; border-radius: 999px; padding: 6px 16px; font-size: 0.8rem; font-weight: 600; }
+.btn.ghost { background: #e5e5ea; color: #1d1d1f; }
+.row { display: flex; gap: 8px; }
+.caption { font-size: 0.88rem; color: var(--muted); }
+.spin { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.25); border-top-color: #fff; animation: r 1s linear infinite; }
+@keyframes r { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.tone { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.tone div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.92rem; }
+.tone b { display: block; font: 500 0.72rem var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+@media (max-width: 560px) { .barrow { grid-template-columns: 1fr; } }
+</style>
+
+<main>
+  <header>
+    <h1>SidePane: direção Painel lateral</h1>
+    <p>Ícone escolhido: 1E, a mistura da 1A com o brilho forte da 1C. As outras variações ficam abaixo para referência. Falta aprovar a barra de menus, as telas do iPad e o jeito de escrever.</p>
+  </header>
+
+  <section>
+    <h2>Acabamento do ícone</h2>
+    <div class="grid" id="variants"></div>
+  </section>
+
+  <section>
+    <h2>Modos do sistema</h2>
+    <p>O macOS e o iPadOS mostram o ícone em claro, escuro e tingido. O Icon Composer gera os três a partir das mesmas camadas. Exemplo com a 1E, a escolhida.</p>
+    <div class="modes" id="modes"></div>
+  </section>
+
+  <section>
+    <h2>Barra de menus no Mac</h2>
+    <p>O símbolo muda conforme o estado, e o painel da direita mostra o que está acontecendo.</p>
+    <div class="bars" id="bars"></div>
+  </section>
+
+  <section>
+    <h2>Telas no iPad</h2>
+    <p>Fora dessas três, o iPad mostra só a tela do Mac. A interface usa a fonte e os controles do sistema, com o azul do ícone como cor de destaque.</p>
+    <div class="screens">
+      <div>
+        <div class="ipad"><div class="in">
+          <h3>Escolha um Mac</h3>
+          <div class="list">
+            <div><span>Mac mini do Adriano</span><span class="tag">nesta rede</span></div>
+            <div><span>Mac mini do Adriano</span><span class="tag">via Tailscale</span></div>
+            <div><span style="color:#1f4fd1">Adicionar endereço…</span><span></span></div>
+          </div>
+        </div></div>
+        <p class="caption">Abertura do app, com a lista de Macs</p>
+      </div>
+      <div>
+        <div class="ipad"><div class="in">
+          <h3>Confira o código</h3>
+          <div class="code">482 913</div>
+          <span class="sub">O mesmo código aparece no Mac. Se forem iguais, toque em Parear.</span>
+          <div class="row"><span class="btn ghost">Cancelar</span><span class="btn">Parear</span></div>
+        </div></div>
+        <p class="caption">Pareamento, feito uma vez só</p>
+      </div>
+      <div>
+        <div class="ipad dark"><div class="in">
+          <div class="spin" aria-hidden="true"></div>
+          <h3>Reconectando ao Mac mini</h3>
+          <span class="sub">A última imagem fica na tela até a conexão voltar.</span>
+        </div></div>
+        <p class="caption">Quando a rede cai</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Jeito de escrever</h2>
+    <div class="tone">
+      <div><b>Como</b>Frases curtas, em segunda pessoa, dizendo o que fazer: "Confira o código", "Toque em Parear".</div>
+      <div><b>Erro</b>O que aconteceu e o que fazer: "O Mac não respondeu. Veja se o SidePane está aberto nele."</div>
+      <div><b>Nunca</b>Termos de rede na tela, como UDP, porta ou keyframe. Isso fica na tela de telemetria.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const mix = (p, glow, radius) => `<defs><linearGradient id="${p}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3192ef"/><stop offset="1" stop-color="#1a3fb8"/></linearGradient>
+      <radialGradient id="${p}r" cx="0.72" cy="0.54" r="${radius}"><stop offset="0" stop-color="#a8dcff" stop-opacity="${glow}"/><stop offset="1" stop-color="#a8dcff" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100" height="100" rx="22" fill="url(#${p})"/>
+      <rect width="100" height="100" rx="22" fill="url(#${p}r)"/>
+      <rect x="13" y="27" width="47" height="35" rx="5" fill="#fff" fill-opacity=".28"/>
+      <rect x="56" y="33" width="31" height="41" rx="5" fill="#fff"/>
+      <rect x="61" y="39" width="21" height="3" rx="1.5" fill="#1a3fb8" fill-opacity=".3"/>`;
+const variants = [
+  {
+    id: "1A", name: "Original refinado",
+    idea: "A tela do Mac translúcida e o painel aceso por cima. Mantém o rascunho, com proporções acertadas.",
+    icon: p => `<defs><linearGradient id="${p}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3aa8f5"/><stop offset="1" stop-color="#1f4fd1"/></linearGradient></defs>
+      <rect width="100" height="100" rx="22" fill="url(#${p})"/>
+      <rect x="13" y="27" width="47" height="35" rx="5" fill="#fff" fill-opacity=".3"/>
+      <rect x="56" y="33" width="31" height="41" rx="5" fill="#fff"/>
+      <rect x="61" y="39" width="21" height="3" rx="1.5" fill="#1f4fd1" fill-opacity=".3"/>`
+  },
+  {
+    id: "1D", name: "Mistura, brilho suave",
+    idea: "Desenho da 1A com o fundo mais profundo e um brilho discreto saindo do painel. Continua sóbrio na Dock.",
+    icon: p => mix(p, ".45", "0.4")
+  },
+  {
+    id: "1E", name: "Mistura, brilho forte",
+    idea: "Mesmo desenho com o brilho da 1C inteiro. O painel parece aceso de verdade, e o ícone chama mais atenção.",
+    icon: p => mix(p, ".8", "0.5")
+  },
+  {
+    id: "1C", name: "Painel com brilho",
+    idea: "O painel da direita emite luz sobre a tela do Mac. Mais vivo na Dock, um pouco menos sóbrio.",
+    icon: p => `<defs><linearGradient id="${p}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d7fe8"/><stop offset="1" stop-color="#16339e"/></linearGradient>
+      <radialGradient id="${p}r" cx="0.72" cy="0.54" r="0.45"><stop offset="0" stop-color="#9fd8ff" stop-opacity=".75"/><stop offset="1" stop-color="#9fd8ff" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100" height="100" rx="22" fill="url(#${p})"/>
+      <rect width="100" height="100" rx="22" fill="url(#${p}r)"/>
+      <rect x="13" y="27" width="47" height="35" rx="5" fill="#fff" fill-opacity=".22"/>
+      <rect x="56" y="33" width="31" height="41" rx="5" fill="#fff"/>`
+  }
+];
+
+const vEl = document.getElementById("variants");
+variants.forEach(v => {
+  const card = document.createElement("article");
+  card.className = "card";
+  card.innerHTML = `<div class="top"><span class="n">${v.id}</span><span class="name">${v.name}</span></div>
+    <div class="icons"><svg viewBox="0 0 100 100" width="128" height="128" role="img" aria-label="Ícone ${v.id}">${v.icon("b" + v.id)}</svg><svg viewBox="0 0 100 100" width="56" height="56" aria-hidden="true">${v.icon("s" + v.id)}</svg><svg viewBox="0 0 100 100" width="32" height="32" aria-hidden="true">${v.icon("t" + v.id)}</svg></div>
+    <p class="idea">${v.idea}</p>`;
+  vEl.appendChild(card);
+});
+
+const shapes = (bg, back, backOp, front, line) => `<rect width="100" height="100" rx="22" fill="${bg}"/>
+  <rect x="13" y="27" width="47" height="35" rx="5" fill="${back}" fill-opacity="${backOp}"/>
+  <rect x="56" y="33" width="31" height="41" rx="5" fill="${front}"/>
+  <rect x="61" y="39" width="21" height="3" rx="1.5" fill="${line}" fill-opacity=".35"/>`;
+const modes = [
+  ["Claro", mix("m1", ".8", "0.5")],
+  ["Escuro", `<defs><linearGradient id="m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d34"/><stop offset="1" stop-color="#16181c"/></linearGradient></defs>` + shapes("url(#m2)", "#6fb6ff", ".3", "#6fb6ff", "#16181c")],
+  ["Tingido", `<defs><linearGradient id="m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3c"/><stop offset="1" stop-color="#1c1c1e"/></linearGradient></defs>` + shapes("url(#m3)", "#e8e8ea", ".28", "#e8e8ea", "#1c1c1e")]
+];
+document.getElementById("modes").innerHTML = modes.map(([label, svg]) => `<div class="mode"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true">${svg}</svg>${label}</div>`).join("");
+
+const glyphs = [
+  ["Desligado", "tela virtual parada", `<rect x="1.5" y="4.5" width="10" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11.7" y="6.7" width="4.8" height="7.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".5"/>`],
+  ["Aguardando", "pronto, esperando o iPad", `<rect x="1.5" y="4.5" width="10" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11.7" y="6.7" width="4.8" height="7.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.6"/>`],
+  ["Conectado", "iPad mostrando a tela", `<rect x="1.5" y="4.5" width="10" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="6" width="6" height="9" rx="1.2" fill="currentColor"/>`]
+];
+document.getElementById("bars").innerHTML = glyphs.map(([s, d, g]) => {
+  const svg = `<svg viewBox="0 0 18 18" aria-hidden="true">${g}</svg>`;
+  return `<div class="barrow"><div class="state">${s}<small>${d}</small></div><div class="bar light">${svg}<span>12:40</span></div><div class="bar dark">${svg}<span>12:40</span></div></div>`;
+}).join("");
+</script>

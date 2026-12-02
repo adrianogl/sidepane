@@ -41,6 +41,7 @@ targets:
         PRODUCT_NAME: SidePane Host
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Host/VirtualDisplay/CGVirtualDisplay-Bridging.h
   SidePane:
     type: application
     platform: iOS

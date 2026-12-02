@@ -2,13 +2,16 @@ import Foundation
 import Testing
 @testable import SidePaneKit
 
+private let ipadAir13 = ClientDisplay(pixelWidth: 2732, pixelHeight: 2048, scale: 2)
+
 private let sampleMessages: [ControlMessage] = [
     .pairRequest(deviceID: UUID(), deviceName: "iPad da Thaís", publicKey: Data(repeating: 7, count: 32), commitment: Data(repeating: 8, count: 32)),
     .pairResponse(hostName: "Mac mini", publicKey: Data(repeating: 9, count: 32), hostPairNonce: Data(repeating: 10, count: 32)),
     .pairReveal(clientPairNonce: Data(repeating: 11, count: 32)),
     .pairConfirm(accepted: true),
     .pairConfirm(accepted: false),
-    .hello(protocolVersion: 1, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123),
+    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123, display: ipadAir13),
+    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 1, display: ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 2)),
     .helloAck(hostNonce: Data(repeating: 4, count: 32), displayWidth: 2732, displayHeight: 2048),
     .ping(clientTime: 123_456_789_012),
     .pong(clientTime: .max, hostTime: 42),
@@ -16,7 +19,10 @@ private let sampleMessages: [ControlMessage] = [
     .input(InputEvent(kind: .touchDown, x: 0.25, y: 0.75, timestamp: 1)),
     .input(InputEvent(kind: .scroll, x: 0.5, y: 0.5, deltaX: -12.5, deltaY: 33.25, timestamp: 99)),
     .input(InputEvent(kind: .secondaryClick, x: 1, y: 0, timestamp: .max)),
-    .bye,
+    .bye(.closing),
+    .bye(.unknownDevice),
+    .bye(.unsupportedVersion),
+    .bye(.displayUnavailable),
 ]
 
 @Suite struct ControlMessageTests {
@@ -53,6 +59,19 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.unknownInputKind(0x77)) { try ControlMessage(decoding: encoded) }
     }
 
+    @Test(arguments: ByeReason.allCases)
+    func everyByeReasonRoundTrips(_ reason: ByeReason) throws {
+        #expect(try ControlMessage(decoding: ControlMessage.bye(reason).encoded()) == .bye(reason))
+    }
+
+    @Test func unknownByeReasonThrows() {
+        #expect(throws: ControlMessageError.unknownByeReason(0x42)) { try ControlMessage(decoding: Data([11, 0x42])) }
+    }
+
+    @Test func byeWithoutReasonIsTruncated() {
+        #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: Data([11])) }
+    }
+
     @Test func invalidUTF8Throws() {
         let encoded = Data([2, 0, 2, 0xC3, 0x28, 0, 0])
         #expect(throws: ControlMessageError.invalidUTF8) { try ControlMessage(decoding: encoded) }
@@ -63,7 +82,7 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test func trailingBytesThrow() {
-        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.bye.encoded() + Data([0])) }
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.bye(.closing).encoded() + Data([0])) }
     }
 
     @Test func integersAreBigEndian() {
@@ -73,7 +92,41 @@ private let sampleMessages: [ControlMessage] = [
     @Test func pairingTypeBytesFollowFlowOrder() {
         #expect(ControlMessage.pairReveal(clientPairNonce: Data()).encoded() == Data([3, 0, 0]))
         #expect(ControlMessage.pairConfirm(accepted: true).encoded() == Data([4, 1]))
-        #expect(ControlMessage.bye.encoded() == Data([11]))
+        #expect(ControlMessage.bye(.closing).encoded() == Data([11, 0]))
+        #expect(ControlMessage.bye(.displayUnavailable).encoded() == Data([11, 3]))
+    }
+
+    @Test func helloCarriesDisplayAfterVideoPort() {
+        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "", clientNonce: Data(), videoPort: 0x0102, display: ipadAir13).encoded()
+        #expect(encoded.suffix(7) == Data([0x01, 0x02, 0x0A, 0xAC, 0x08, 0x00, 0x02]))
+    }
+
+    @Test(arguments: [
+        ClientDisplay(pixelWidth: 638, pixelHeight: 1640, scale: 2),
+        ClientDisplay(pixelWidth: 8194, pixelHeight: 1640, scale: 2),
+        ClientDisplay(pixelWidth: 2360, pixelHeight: 0, scale: 2),
+        ClientDisplay(pixelWidth: 2360, pixelHeight: .max, scale: 2),
+        ClientDisplay(pixelWidth: 2361, pixelHeight: 1640, scale: 1),
+        ClientDisplay(pixelWidth: 2360, pixelHeight: 1641, scale: 1),
+        ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 0),
+        ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 4),
+        ClientDisplay(pixelWidth: 2732, pixelHeight: 2048, scale: 3),
+    ])
+    func helloWithInvalidDisplayThrows(_ display: ClientDisplay) {
+        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display).encoded()
+        #expect(throws: ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)) {
+            try ControlMessage(decoding: encoded)
+        }
+    }
+
+    @Test(arguments: [
+        ClientDisplay(pixelWidth: 640, pixelHeight: 640, scale: 1),
+        ClientDisplay(pixelWidth: 8192, pixelHeight: 8192, scale: 2),
+        ClientDisplay(pixelWidth: 2208, pixelHeight: 1242, scale: 3),
+    ])
+    func helloAcceptsDisplayLimits(_ display: ClientDisplay) throws {
+        let message = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display)
+        #expect(try ControlMessage(decoding: message.encoded()) == message)
     }
 
     @Test func decodesFromSlicedData() throws {
@@ -88,7 +141,7 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test func deframesSplitFrameByteByByte() throws {
-        let payload = ControlMessage.hello(protocolVersion: 1, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(count: 32), videoPort: 9).encoded()
+        let payload = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(count: 32), videoPort: 9, display: ipadAir13).encoded()
         let framed = ControlFraming.frame(payload)
         var deframer = ControlDeframer()
         var received: [Data] = []

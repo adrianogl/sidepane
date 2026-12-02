@@ -1,0 +1,94 @@
+# Protocolo de sessão do SidePane
+
+Contrato entre o host (Mac) e o cliente (iPad). Os tipos citados estão no `SidePaneKit`.
+
+## Relógio
+
+Os dois lados medem tempo com `DispatchTime.now().uptimeNanoseconds` (base `mach_absolute_time`, em ns). O `captureTimestamp` do vídeo, o `hostTime` do `pong` e o `clientTime` do `ping` usam essa base. A `presentationTimeStamp` do ScreenCaptureKit está na mesma base (host time clock), então vale `UInt64(pts.seconds * 1e9)`.
+
+## Descoberta
+
+- O host anuncia o serviço Bonjour `_sidepane._tcp` (`SidePaneConstants.bonjourServiceType`) com o nome do computador.
+- Registro TXT: `pk` = os 8 primeiros bytes do SHA-256 da chave pública de longo prazo do host, em hex minúsculo. Com isso o cliente casa o anúncio com um Mac já pareado.
+- O cliente também aceita endereço manual (IP ou nome do Tailscale), na porta TCP padrão `52360`. O host escuta sempre nessa porta, além de anunciá-la.
+
+## Canal de controle (TCP)
+
+Conexão aberta pelo cliente. Cada mensagem é um `ControlMessage` codificado e emoldurado por `ControlFraming` (u32 de tamanho). Até o `helloAck`, as mensagens vão em texto aberto. Depois dele, todo frame de controle vai cifrado: o payload emoldurado passa a ser `SessionCipher.seal(message.encoded())`.
+
+### Pareamento (só com a janela de pareamento aberta no host)
+
+1. Cliente → `pairRequest(deviceID, deviceName, publicKey, commitment)`, com `commitment = PairingCommitment.make(clientPublic:clientPairNonce:)`.
+2. Host → `pairResponse(hostName, publicKey, hostPairNonce)`. Só envia depois de receber o `pairRequest`. Se a janela estiver fechada, manda `bye(closing)` e fecha a conexão.
+3. Cliente → `pairReveal(clientPairNonce)`.
+4. O host chama `PairingCommitment.verify`. Se falhar, manda `bye(closing)` e fecha. Os dois calculam `PairingSecret.derive` e `PairingCode.make` e mostram o código.
+5. Cada lado manda `pairConfirm(accepted)` quando a pessoa toca em Parear ou Cancelar. O pareamento só é gravado quando os dois lados aceitaram: quem aceitou espera o `pairConfirm` do outro. Depois disso a conexão fecha, e o cliente reconecta com `hello`.
+
+Gravação no Keychain:
+- **Host:** a própria chave privada Curve25519 e, para cada `deviceID`, o nome do aparelho e a `pairingKey` de 32 bytes.
+- **Cliente:** a própria chave privada, o próprio `deviceID` (UUID gerado uma vez) e, para cada host, o nome, a chave pública, o `pk` e a `pairingKey`. O último endereço usado fica em `UserDefaults`.
+
+### Sessão
+
+1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)`, com `clientNonce = SessionKeys.makeNonce()`. O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do iPad em pixels, em paisagem (`UIScreen.nativeBounds`, largura maior que altura), e a escala nativa arredondada. No fio vão depois do `videoPort`, como u16, u16 e u8.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, displayWidth, displayHeight)`, com o tamanho em pixels da tela que vai de fato para o iPad.
+3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
+   - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
+   - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
+   - `videoHostToClient`: vídeo UDP, com `VideoDatagramSealer` e `VideoDatagramOpener`.
+4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
+5. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
+6. Durante a sessão:
+   - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
+   - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms.
+   - `input(InputEvent)` a partir da T10.
+   - `bye(closing)` para encerrar.
+7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
+8. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
+
+### Tamanho da tela
+
+Se o `display` do `hello` for diferente da tela atual (tamanho ou escala), o host recria a tela virtual, o capturador e o encoder nesse tamanho antes de mandar o `helloAck`. A tela virtual usa modo HiDPI com pontos = pixels / escala, e cada tela nova ganha um número de série novo, porque no macOS 27 a tela liberada pode continuar registrada e criar outra com o mesmo número falha. Com `-synthetic YES`, a fonte sintética é recriada no tamanho pedido. Se a sessão de outro iPad estiver ativa, ela é fechada com `bye(closing)`. Se a recriação falhar, o `hello` recebe `bye(displayUnavailable)`.
+
+O cliente desenha o vídeo em tela cheia com `resizeAspect`, sem proporção fixa.
+
+### Motivo do `bye`
+
+O `bye` leva um byte com o motivo (`ByeReason`). O cliente usa o motivo para decidir o que mostrar e se tenta de novo.
+
+| Valor | Motivo | O que o cliente faz |
+|---|---|---|
+| 0 | `closing` | Fim normal ou erro de protocolo. Durante a sessão, reconecta |
+| 1 | `unknownDevice` | Pede para parear de novo |
+| 2 | `unsupportedVersion` | Pede para atualizar o SidePane |
+| 3 | `displayUnavailable` | Avisa que a tela extra está desligada e tenta de novo a cada 1 s |
+
+Um motivo desconhecido é erro de decodificação (`ControlMessageError.unknownByeReason`).
+
+### Prazos no host
+
+- Conexão que não chega a `streaming` em 5 s é fechada sem `bye`. A exceção é a fase em que as pessoas conferem o código de pareamento: nela o prazo é a janela de pareamento (120 s).
+- Em `streaming`, se o host passar 3 s sem abrir nenhuma mensagem cifrada do cliente, ele fecha a sessão e para o vídeo. O `ping` de 1 s mantém a sessão viva.
+- O host aceita no máximo 4 conexões ainda sem sessão (fora a que está pareando). Quando chega uma quinta, ele fecha a mais antiga.
+- Se o envio UDP falhar, o host fecha a sessão com `bye(closing)`, e o cliente reconecta.
+
+## Vídeo
+
+- O payload do frame vem em Annex B (start code `00 00 00 01`). O frame-chave traz VPS/SPS/PPS (HEVC) ou SPS/PPS (H.264) antes do slice.
+- O cliente detecta o codec pelo tipo de NAL do primeiro frame-chave: HEVC quando existe NAL com `(byte >> 1) & 0x3F == 32` (VPS), H.264 nos outros casos.
+- O cliente converte para AVCC (prefixo de 4 bytes), monta o `CMVideoFormatDescription` a partir dos parameter sets, decodifica com `VTDecompressionSession` e exibe com `AVSampleBufferDisplayLayer` usando `DisplayImmediately`.
+- Política de frame mais novo: se ainda houver um decode em andamento quando chega um frame novo, o novo entra numa vaga única de "próximo" e substitui o que estiver lá. Descartar um P-frame quebra a cadeia de referência, então depois de um descarte o cliente pede frame-chave.
+
+## Portas e constantes
+
+| Constante | Valor |
+|---|---|
+| Porta TCP de controle | 52360 |
+| Intervalo de ping | 1 s |
+| Intervalo mínimo entre frames-chave pedidos | 250 ms |
+| Janela de pareamento | 120 s |
+| Versão do protocolo (`protocolVersion`) | 3 |
+| Prazo do handshake no host | 5 s |
+| Sessão ociosa no host | 3 s |
+| Tamanho aceito no `hello` | 640...8192 px por lado, par |
+| Escala aceita no `hello` | 1...3 |

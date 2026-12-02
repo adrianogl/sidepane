@@ -5,11 +5,11 @@ public enum ControlMessage: Sendable, Equatable {
     case pairResponse(hostName: String, publicKey: Data, hostPairNonce: Data)
     case pairReveal(clientPairNonce: Data)
     case pairConfirm(accepted: Bool)
-    case hello(protocolVersion: UInt16, deviceID: UUID, deviceName: String, clientNonce: Data, videoPort: UInt16)
+    case hello(protocolVersion: UInt16, deviceID: UUID, deviceName: String, clientNonce: Data, videoPort: UInt16, display: ClientDisplay)
     case helloAck(hostNonce: Data, displayWidth: UInt16, displayHeight: UInt16)
     case ping(clientTime: UInt64)
     case pong(clientTime: UInt64, hostTime: UInt64)
     case keyframeRequest
     case input(InputEvent)
-    case bye
+    case bye(ByeReason)
 }

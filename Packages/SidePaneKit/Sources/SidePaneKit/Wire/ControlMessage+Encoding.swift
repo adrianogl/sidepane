@@ -21,13 +21,16 @@ extension ControlMessage {
         case let .pairConfirm(accepted):
             writer.write(ControlMessageType.pairConfirm.rawValue)
             writer.write(accepted)
-        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort):
+        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display):
             writer.write(ControlMessageType.hello.rawValue)
             writer.write(protocolVersion)
             writer.write(deviceID)
             writer.write(deviceName)
             writer.write(clientNonce)
             writer.write(videoPort)
+            writer.write(display.pixelWidth)
+            writer.write(display.pixelHeight)
+            writer.write(display.scale)
         case let .helloAck(hostNonce, displayWidth, displayHeight):
             writer.write(ControlMessageType.helloAck.rawValue)
             writer.write(hostNonce)
@@ -50,8 +53,9 @@ extension ControlMessage {
             writer.write(event.deltaX)
             writer.write(event.deltaY)
             writer.write(event.timestamp)
-        case .bye:
+        case let .bye(reason):
             writer.write(ControlMessageType.bye.rawValue)
+            writer.write(reason.rawValue)
         }
         return writer.data
     }
@@ -85,7 +89,8 @@ extension ControlMessage {
                 deviceID: reader.readUUID(),
                 deviceName: reader.readString(),
                 clientNonce: reader.readData(),
-                videoPort: reader.read()
+                videoPort: reader.read(),
+                display: decodeClientDisplay(from: &reader)
             )
         case .helloAck:
             return try .helloAck(hostNonce: reader.readData(), displayWidth: reader.read(), displayHeight: reader.read())
@@ -98,8 +103,18 @@ extension ControlMessage {
         case .input:
             return try .input(decodeInputEvent(from: &reader))
         case .bye:
-            return .bye
+            let rawReason: UInt8 = try reader.read()
+            guard let reason = ByeReason(rawValue: rawReason) else { throw ControlMessageError.unknownByeReason(rawReason) }
+            return .bye(reason)
         }
+    }
+
+    private static func decodeClientDisplay(from reader: inout ControlMessageReader) throws -> ClientDisplay {
+        let display = try ClientDisplay(pixelWidth: reader.read(), pixelHeight: reader.read(), scale: reader.read())
+        guard display.isValid else {
+            throw ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)
+        }
+        return display
     }
 
     private static func decodeInputEvent(from reader: inout ControlMessageReader) throws -> InputEvent {

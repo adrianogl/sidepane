@@ -24,10 +24,10 @@ Medido num Mac mini M4 com a fonte sintética e o cliente no simulador do iPad n
 
 | Etapa | p50 |
 | --- | --- |
-| Encode HEVC, 2732×2048 | ~14 ms |
+| Encode HEVC, 2732×2048, 40 Mbps constantes | ~9,4 ms |
 | Cifra, pacotes, remontagem e abertura | 0,12 ms |
-| Decode em hardware | ~1,5 ms |
-| **Captura → exibição** | **17,1 ms** (p95 20 ms) |
+| Decode em hardware | ~1,7 ms |
+| **Captura → exibição** | **16,6 ms** (p95 17,8 ms) |
 
 O encoder é o gargalo. Numa rede de verdade, a latência do Wi-Fi soma a esses números.
 
@@ -45,7 +45,7 @@ Regras que o código segue no caminho de cada frame:
 Mac (SidePaneHost)                                    iPad (SidePane)
 CGVirtualDisplay 2732×2048 @ 60 Hz
   → ScreenCaptureKit (420v, IOSurface)
-  → VideoToolbox HEVC, low-latency rate control
+  → VideoToolbox HEVC, constant bit rate
   → Annex B → pacotes (1200 B) → AES-GCM  ── UDP ──→ abre → remonta → VTDecompressionSession
                                                      → AVSampleBufferDisplayLayer
 TCP :52360  ←── pareamento, hello, ping/pong, pedido de keyframe, input ──→

@@ -24,10 +24,10 @@ Measured on a Mac mini M4 with the synthetic source and the client in the iPad s
 
 | Stage | p50 |
 | --- | --- |
-| HEVC encode, 2732×2048 | ~14 ms |
+| HEVC encode, 2732×2048, 40 Mbps CBR | ~9.4 ms |
 | Seal, packetize, reassemble, open | 0.12 ms |
-| Hardware decode | ~1.5 ms |
-| **Capture → display** | **17.1 ms** (p95 20 ms) |
+| Hardware decode | ~1.7 ms |
+| **Capture → display** | **16.6 ms** (p95 17.8 ms) |
 
 The encoder is the bottleneck. On a real network, Wi-Fi latency adds on top.
 
@@ -45,7 +45,7 @@ Rules the code follows on the frame path:
 Mac (SidePaneHost)                                    iPad (SidePane)
 CGVirtualDisplay 2732×2048 @ 60 Hz
   → ScreenCaptureKit (420v, IOSurface)
-  → VideoToolbox HEVC, low-latency rate control
+  → VideoToolbox HEVC, constant bit rate
   → Annex B → packetize (1200 B) → AES-GCM  ── UDP ──→ open → reassemble → VTDecompressionSession
                                                         → AVSampleBufferDisplayLayer
 TCP :52360  ←── pairing, hello, ping/pong, keyframe requests, input ──→

@@ -36,6 +36,7 @@ final class VideoPipeline: @unchecked Sendable {
 
     func stop() {
         let source = source
+        encoder.forgetLastFrame()
         enqueue(running: false) {
             await source.stop()
         }

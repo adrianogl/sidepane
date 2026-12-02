@@ -15,6 +15,9 @@ final class VideoEncoder: @unchecked Sendable {
     private var keyframeRequested = true
     private var inFlight = 0
     private var timeline = PresentationTimeline()
+    private var lastPixelBuffer: CVPixelBuffer?
+    private var keyframeRequestGeneration = 0
+    private let refreshQueue = DispatchQueue(label: EncoderConstants.keyframeRefreshQueueLabel, qos: .userInteractive)
 
     init(width: Int32, height: Int32, bitRate: Int, onFrame: @escaping @Sendable (HostEncodedFrame) -> Void) throws {
         self.onFrame = onFrame
@@ -58,7 +61,33 @@ final class VideoEncoder: @unchecked Sendable {
     }
 
     func requestKeyframe() {
-        lock.withLock { keyframeRequested = true }
+        let generation = lock.withLock {
+            keyframeRequested = true
+            keyframeRequestGeneration += 1
+            return keyframeRequestGeneration
+        }
+        scheduleKeyframeRefresh(generation: generation, attempt: 1)
+    }
+
+    func forgetLastFrame() {
+        lock.withLock { lastPixelBuffer = nil }
+    }
+
+    private func scheduleKeyframeRefresh(generation: Int, attempt: Int) {
+        refreshQueue.asyncAfter(deadline: .now() + EncoderConstants.keyframeRefreshDelay) { [weak self] in
+            self?.refreshKeyframeIfIdle(generation: generation, attempt: attempt)
+        }
+    }
+
+    private func refreshKeyframeIfIdle(generation: Int, attempt: Int) {
+        let pixelBuffer: CVPixelBuffer? = lock.withLock {
+            guard keyframeRequested, generation == keyframeRequestGeneration else { return nil }
+            return lastPixelBuffer
+        }
+        guard let pixelBuffer else { return }
+        guard !encode(pixelBuffer, captureTimestamp: DispatchTime.now().uptimeNanoseconds),
+              attempt < EncoderConstants.keyframeRefreshAttempts else { return }
+        scheduleKeyframeRefresh(generation: generation, attempt: attempt + 1)
     }
 
     func setBitRate(_ bitRate: Int) {
@@ -69,15 +98,17 @@ final class VideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
     }
 
-    func encode(_ pixelBuffer: CVPixelBuffer, captureTimestamp: UInt64) {
+    @discardableResult
+    func encode(_ pixelBuffer: CVPixelBuffer, captureTimestamp: UInt64) -> Bool {
         let accepted: (forceKeyframe: Bool, presentationTime: CMTime)? = lock.withLock {
             guard inFlight == 0 else { return nil }
             inFlight += 1
+            lastPixelBuffer = pixelBuffer
             defer { keyframeRequested = false }
             let presentation = timeline.presentationTime(forCapture: captureTimestamp)
             return (keyframeRequested, CMTime(value: CMTimeValue(presentation), timescale: EncoderConstants.presentationTimescale))
         }
-        guard let (forceKeyframe, presentationTime) = accepted else { return }
+        guard let (forceKeyframe, presentationTime) = accepted else { return false }
 
         let options: CFDictionary? = forceKeyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         let startedAt = DispatchTime.now().uptimeNanoseconds
@@ -108,6 +139,7 @@ final class VideoEncoder: @unchecked Sendable {
         if status != noErr {
             lock.withLock { inFlight -= 1 }
         }
+        return status == noErr
     }
 
     private func configure(bitRate: Int) {

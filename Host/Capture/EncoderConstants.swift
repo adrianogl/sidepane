@@ -7,9 +7,12 @@ enum EncoderConstants {
     static let tailscaleBitRate = 12_000_000
     static let degradedFrameRate: Int32 = 30
     static let keyFrameIntervalFrames = 60 * 60 * 60
-    static let captureQueueDepth = 3
+    static let captureQueueDepth = 4
     static let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     static let annexBStartCode: [UInt8] = [0, 0, 0, 1]
     static let avccLengthSize = 4
+    static let keyframeRefreshDelay = DispatchTimeInterval.milliseconds(50)
+    static let keyframeRefreshAttempts = 5
+    static let keyframeRefreshQueueLabel = "dev.aglv.sidepane.keyframe-refresh"
     static let presentationTimescale: CMTimeScale = 1_000_000_000
 }

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SidePane · o iPad como segunda tela do Mac</title>
+<meta name="description" content="O SidePane estende a tela do Mac para o iPad pela rede. Funciona sem Bluetooth na mesma rede e em qualquer Wi-Fi pelo Tailscale.">
+<meta property="og:title" content="SidePane">
+<meta property="og:description" content="O iPad como segunda tela do Mac, sem Bluetooth e em qualquer rede.">
+<meta name="theme-color" content="#1a3fb8">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <nav class="nav">
+      <a class="brand" href="#"><img src="icon.svg" alt="">SidePane</a>
+      <div class="nav-links">
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#instalar">Instalar</a>
+        <a href="https://github.com/adrianogl/sidepane">GitHub</a>
+      </div>
+    </nav>
+    <div class="hero-body">
+      <div class="hero-text">
+        <h1>Arraste para a direita.<br>O iPad continua a tela.</h1>
+        <p class="lede">O SidePane transforma o iPad numa segunda tela do Mac pela rede. Sem Bluetooth e sem precisar ficar perto. Na mesma rede ou em qualquer Wi-Fi pelo Tailscale.</p>
+        <div class="ctas">
+          <a class="btn primary" href="#como-funciona">Ver como funciona</a>
+          <a class="btn ghost" href="#instalar">Instalar</a>
+        </div>
+        <div class="specs"><span>2732 × 2048</span><span>60 fps</span><span>HEVC</span><span>cifrado</span></div>
+      </div>
+      <div class="desk" aria-hidden="true">
+        <div class="monitor">
+          <div class="screen">
+            <div class="window" style="left:8%;top:12%;width:46%;height:58%"></div>
+            <div class="window" style="left:40%;top:30%;width:50%;height:56%"></div>
+          </div>
+        </div>
+        <div class="ipad" data-ipad>
+          <div class="screen">
+            <span class="ipad-label">tela do Mac, agora</span>
+            <span class="clock" data-clock>00:00.000</span>
+          </div>
+        </div>
+        <svg class="cursor" data-cursor viewBox="0 0 22 30"><path d="M2 2 L2 24 L8 18.5 L12 27.5 L16 25.8 L12 17 L19.5 17 Z" fill="#ffffff" stroke="#0b1530" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="section">
+    <div class="wrap">
+      <span class="eyebrow">Por que existe</span>
+      <h2>O Sidecar só funciona com o iPad do lado.</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Sidecar</h3>
+          <ul><li>Precisa de Bluetooth e Handoff ligados</li><li>iPad a menos de uns 10 m do Mac</li><li>Só na mesma rede</li></ul>
+        </div>
+        <div class="card accent">
+          <h3>SidePane</h3>
+          <ul><li>Só precisa de rede</li><li>Funciona de qualquer cômodo da casa</li><li>Outro Wi-Fi pelo Tailscale</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="como-funciona">
+    <div class="wrap">
+      <span class="eyebrow">Como funciona</span>
+      <h2>Do Mac ao iPad em poucos milissegundos.</h2>
+      <div class="pipeline">
+        <div class="stage"><b>Tela virtual</b><small>O Mac ganha um monitor do tamanho do iPad</small><span class="value">2732 × 2048</span></div>
+        <div class="stage"><b>Captura</b><small>Sem copiar nenhum pixel</small><span class="value">60 fps</span></div>
+        <div class="stage"><b>Compressão</b><small>HEVC no chip de vídeo do Mac</small><span class="value">baixa latência</span></div>
+        <div class="stage"><b>Rede cifrada</b><small>AES-GCM em hardware</small><span class="value">0,12 ms por frame</span></div>
+        <div class="stage"><b>iPad</b><small>Decodifica e mostra na hora</small><span class="value">meta &lt; 35 ms</span></div>
+      </div>
+      <p>A cifra, a divisão em pacotes e a remontagem levam 0,12 ms por frame no Mac mini M4. O tempo total, da tela do Mac até o iPad, entra aqui depois do teste no aparelho.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <span class="eyebrow">Onde funciona</span>
+      <h2>Em casa e fora de casa, do mesmo jeito.</h2>
+      <div class="grid-2">
+        <div class="card soft"><h3>Nesta rede</h3><p>O iPad encontra o Mac sozinho. Não importa o cômodo nem se o Bluetooth está ligado.</p></div>
+        <div class="card soft"><h3>Via Tailscale</h3><p>No café, no trabalho ou no hotel, o iPad conecta no Mac de casa pela sua rede privada do Tailscale.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <span class="eyebrow">Seguro</span>
+      <h2>Só o seu iPad vê a sua tela.</h2>
+      <span class="code" aria-label="Exemplo de código: 482 913">482 913</span>
+      <p>No primeiro uso, o mesmo código aparece no Mac e no iPad, e você confirma nos dois. Depois disso, imagem e toque vão cifrados. Um aparelho que não foi pareado não vê a tela nem mexe no mouse.</p>
+    </div>
+  </section>
+
+  <section class="section" id="instalar">
+    <div class="wrap">
+      <span class="eyebrow">Instalar</span>
+      <h2>Código aberto. O Mac baixa, o iPad compila.</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>No Mac</h3>
+          <ol><li>Baixe o SidePane para Mac.</li><li>Abra e permita Gravação de Tela e Acessibilidade.</li><li>Clique no ícone da barra de menus e em Parear iPad.</li></ol>
+        </div>
+        <div class="card">
+          <h3>No iPad</h3>
+          <ol><li>Clone o repositório e abra <code>SidePane.xcodeproj</code> no Xcode.</li><li>Entre com o seu Apple ID e instale no iPad.</li><li>Abra o SidePane e escolha o Mac.</li></ol>
+          <span class="note">Com a conta gratuita da Apple, o app do iPad para de abrir depois de 7 dias. É só instalar de novo pelo Xcode.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap"><span>SidePane · código aberto</span><a href="https://github.com/adrianogl/sidepane">GitHub</a></div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

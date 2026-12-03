@@ -6,8 +6,10 @@ struct StreamView: View {
     let touchInputView: TouchInputView
     @ObservedObject var telemetry: TelemetryModel
     let isCameraOn: Bool
-    let cameraNotice: String?
+    let isAudioOn: Bool
+    let notice: String?
     let onToggleCamera: () -> Void
+    let onToggleAudio: () -> Void
     let onDisconnect: () -> Void
 
     var body: some View {
@@ -17,11 +19,13 @@ struct StreamView: View {
             TouchInputOverlay(view: touchInputView)
             TelemetryHUD(telemetry: telemetry)
             ThreeFingerTap { telemetry.toggle() }
-            CameraOverlay(
-                showsButton: telemetry.isVisible && !status.isReconnecting,
+            StreamOverlay(
+                showsButtons: telemetry.isVisible && !status.isReconnecting,
                 isCameraOn: isCameraOn,
-                notice: cameraNotice,
-                onToggle: onToggleCamera
+                isAudioOn: isAudioOn,
+                notice: notice,
+                onToggleCamera: onToggleCamera,
+                onToggleAudio: onToggleAudio
             )
             if status.isReconnecting {
                 ReconnectingOverlay(hostName: status.hostName, notice: status.notice, onDisconnect: onDisconnect)

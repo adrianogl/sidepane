@@ -20,4 +20,7 @@ public enum ControlMessage: Sendable, Equatable {
     case cameraOff
     case cameraStatus(CameraStatus)
     case cameraKeyframeRequest
+    case audioRequest(enabled: Bool)
+    case audioStatus(enabled: Bool, port: UInt16)
+    case audioUnavailable
 }

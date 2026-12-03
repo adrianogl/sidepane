@@ -1,10 +1,12 @@
 import SwiftUI
 
-struct CameraOverlay: View {
-    let showsButton: Bool
+struct StreamOverlay: View {
+    let showsButtons: Bool
     let isCameraOn: Bool
+    let isAudioOn: Bool
     let notice: String?
-    let onToggle: () -> Void
+    let onToggleCamera: () -> Void
+    let onToggleAudio: () -> Void
 
     var body: some View {
         ZStack {
@@ -19,15 +21,23 @@ struct CameraOverlay: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .allowsHitTesting(false)
             }
-            if showsButton {
-                Button(
-                    isCameraOn ? "Desligar câmera" : "Ligar câmera",
-                    systemImage: isCameraOn ? "video.slash.fill" : "video.fill",
-                    action: onToggle
-                )
+            if showsButtons {
+                HStack(spacing: UIConstants.streamButtonSpacing) {
+                    Button(
+                        isAudioOn ? "Desligar som" : "Ligar som",
+                        systemImage: isAudioOn ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        action: onToggleAudio
+                    )
+                    .tint(isAudioOn ? .red : .accentColor)
+                    Button(
+                        isCameraOn ? "Desligar câmera" : "Ligar câmera",
+                        systemImage: isCameraOn ? "video.slash.fill" : "video.fill",
+                        action: onToggleCamera
+                    )
+                    .tint(isCameraOn ? .red : .accentColor)
+                }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
-                .tint(isCameraOn ? .red : .accentColor)
                 .padding(UIConstants.cameraButtonMargin)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }

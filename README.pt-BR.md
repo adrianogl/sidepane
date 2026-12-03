@@ -86,10 +86,18 @@ A câmera frontal do iPad pode virar a webcam do Mac pelo OBS. Ligue em "Ligar c
 
 Na primeira vez, o iPad pede permissão de câmera. Se ela for negada, o iPad avisa na tela e o menu do Mac mostra o erro; para liberar, vá em Ajustes › Privacidade e Segurança › Câmera no iPad. A câmera só funciona com o SidePane aberto no iPad e não volta sozinha depois de uma reconexão.
 
+## Som do Mac no iPad
+
+O som do Mac toca no iPad, junto com a imagem. Ele liga sozinho quando o vídeo começa e pode ser desligado no item "Som no iPad" do menu do Mac ou, no iPad, com o toque de três dedos e o botão "Desligar som". O iPad lembra a escolha e a aplica nas próximas conexões.
+
+O host captura o som do sistema pelo ScreenCaptureKit, comprime em Opus a 128 kbps em pacotes de 10 ms e manda cifrado por UDP. O iPad guarda uns 40 ms de som antes de tocar, para absorver a variação da rede, e ajusta essa folga sozinho. Pacote perdido vira um trecho curto que some aos poucos, sem estalo.
+
+Enquanto o som vai para o iPad, o Mac fica mudo: o host liga o mudo da saída de som padrão, ou zera o volume se ela não tiver mudo. O som volta ao que era quando o som do iPad desliga, quando o iPad desconecta ou quando o host fecha. Se o host cair sem restaurar, ele restaura ao abrir de novo. Algumas saídas não aceitam nem mudo nem volume, como monitor ligado por HDMI ou DisplayPort; nesse caso o som vai para o iPad assim mesmo, toca também no Mac, e o menu mostra um aviso.
+
 ## Segurança
 
 - **Pareamento.** Troca de chaves Curve25519 com commit-then-reveal: o iPad se compromete com o nonce dele antes de ver o do Mac, então um intermediário não consegue escolher um valor que faça os dois códigos de 6 dígitos baterem. Os dois lados mostram o mesmo código e você confirma nos dois.
-- **Sessão.** O HKDF gera uma chave por sentido no controle e uma por sentido no vídeo (a tela do Mac desce com uma, a câmera do iPad sobe com a outra). Toda mensagem de controle e todo datagrama de vídeo vão selados com AES-GCM, com nonce de contador de 64 bits. No controle, o contador precisa ser estritamente crescente; no vídeo, há uma replay window de 64 pacotes.
+- **Sessão.** O HKDF gera uma chave por sentido no controle e uma por sentido no vídeo (a tela do Mac desce com uma, a câmera do iPad sobe com a outra), além de uma para o som do Mac. Toda mensagem de controle e todo datagrama de vídeo e de som vão selados com AES-GCM, com nonce de contador de 64 bits. No controle, o contador precisa ser estritamente crescente; no vídeo e no som, há uma replay window de 64 pacotes.
 - **Sem vídeo antes da autenticação.** O host só começa a mandar vídeo depois de abrir a primeira mensagem cifrada do cliente.
 - As chaves ficam no Keychain dos dois aparelhos. Aparelho não pareado recebe `bye` e é desconectado.
 
@@ -151,7 +159,7 @@ Com `-networkProbe YES`, o host troca o vídeo de cada sessão por um teste de r
 
 | Permissão | App | Para quê |
 | --- | --- | --- |
-| Gravação de Tela | Host | Captura a tela virtual |
+| Gravação de Tela | Host | Captura a tela virtual e o som do Mac |
 | Acessibilidade | Host | Transforma toque no iPad em evento de mouse. O host pede no primeiro toque; sem ela, o toque é ignorado |
 | Rede Local | Host e cliente | Anúncio e descoberta pelo Bonjour |
 | Câmera | Cliente | Manda a câmera frontal do iPad para o Mac. O iPad pede quando a câmera liga pela primeira vez |

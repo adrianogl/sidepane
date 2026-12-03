@@ -87,6 +87,15 @@ extension ControlMessage {
             writer.write(status.rawValue)
         case .cameraKeyframeRequest:
             writer.write(ControlMessageType.cameraKeyframeRequest.rawValue)
+        case let .audioRequest(enabled):
+            writer.write(ControlMessageType.audioRequest.rawValue)
+            writer.write(enabled)
+        case let .audioStatus(enabled, port):
+            writer.write(ControlMessageType.audioStatus.rawValue)
+            writer.write(enabled)
+            writer.write(port)
+        case .audioUnavailable:
+            writer.write(ControlMessageType.audioUnavailable.rawValue)
         }
         return writer.data
     }
@@ -159,6 +168,12 @@ extension ControlMessage {
             return .cameraStatus(status)
         case .cameraKeyframeRequest:
             return .cameraKeyframeRequest
+        case .audioRequest:
+            return try .audioRequest(enabled: reader.readBool())
+        case .audioStatus:
+            return try .audioStatus(enabled: reader.readBool(), port: reader.read())
+        case .audioUnavailable:
+            return .audioUnavailable
         }
     }
 

@@ -86,10 +86,18 @@ The iPad's front camera can become the Mac's webcam through OBS. Turn it on with
 
 The first time, the iPad asks for camera permission. If it's denied, the iPad shows a notice and the Mac menu shows the error; to allow it, go to Settings › Privacy & Security › Camera on the iPad. The camera only works with SidePane open on the iPad and doesn't come back on its own after a reconnect.
 
+## Mac sound on the iPad
+
+The Mac's sound plays on the iPad, in step with the picture. It turns on by itself when the video starts and can be turned off with "Som no iPad" in the Mac menu or, on the iPad, with the three-finger tap and the "Desligar som" button. The iPad remembers the choice and applies it on the next connections.
+
+The host captures system audio with ScreenCaptureKit, compresses it to Opus at 128 kbps in 10 ms packets and sends it encrypted over UDP. The iPad holds about 40 ms of audio before playing, to absorb network jitter, and adjusts that margin on its own. A lost packet becomes a short fade-out instead of a click.
+
+While the sound goes to the iPad, the Mac stays silent: the host mutes the default output, or sets its volume to zero if it has no mute. The previous state comes back when the iPad sound turns off, when the iPad disconnects or when the host quits. If the host crashes without restoring, it restores on the next launch. Some outputs accept neither mute nor volume, such as a monitor on HDMI or DisplayPort; in that case the sound still goes to the iPad, also plays on the Mac, and the menu shows a warning.
+
 ## Security
 
 - **Pairing.** Curve25519 key agreement with commit-then-reveal: the iPad commits to its nonce before seeing the Mac's, so a man in the middle can't pick a value that makes both 6-digit codes match. Both sides show the same code and the user confirms on both.
-- **Session.** HKDF derives one control key per direction and one video key per direction (the Mac screen goes down with one, the iPad camera goes up with the other). Every control message and video datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video uses a 64-packet replay window.
+- **Session.** HKDF derives one control key per direction and one video key per direction (the Mac screen goes down with one, the iPad camera goes up with the other), plus one for the Mac sound. Every control message and every video and audio datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video and audio use a 64-packet replay window.
 - **No video before auth.** The host only starts sending video after it opens the client's first encrypted message.
 - Keys live in the Keychain on both devices. Unpaired devices get a `bye` and are disconnected.
 
@@ -151,7 +159,7 @@ With `-networkProbe YES`, the host replaces each session's video with a network 
 
 | Permission | App | Why |
 | --- | --- | --- |
-| Screen Recording | Host | Captures the virtual display |
+| Screen Recording | Host | Captures the virtual display and the Mac sound |
 | Accessibility | Host | Turns iPad touches into mouse events. The host asks on the first touch; without it, touches are ignored |
 | Local Network | Host and client | Bonjour advertising and discovery |
 | Camera | Client | Sends the iPad's front camera to the Mac. The iPad asks the first time the camera turns on |

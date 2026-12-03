@@ -5,6 +5,7 @@ enum AppConstants {
     static let mockHostListArgument = "mockHostList"
     static let mockHostCountArgument = "mockHostCount"
     static let swapsCommandAndOptionKey = "swapsCommandAndOption"
+    static let audioEnabledKey = "audioEnabled"
     static let eventLogFileName = "events.log"
     static let debugHostName = "SidePane"
 }

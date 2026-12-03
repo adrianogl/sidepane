@@ -41,6 +41,11 @@ private let sampleMessages: [ControlMessage] = [
     .cameraStatus(.denied),
     .cameraStatus(.unavailable),
     .cameraKeyframeRequest,
+    .audioRequest(enabled: true),
+    .audioRequest(enabled: false),
+    .audioStatus(enabled: true, port: 50_125),
+    .audioStatus(enabled: false, port: 0),
+    .audioUnavailable,
 ]
 
 @Suite struct ControlMessageTests {
@@ -100,6 +105,17 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.cameraOff.encoded() == Data([17]))
         #expect(ControlMessage.cameraStatus(.denied).encoded() == Data([18, 3]))
         #expect(ControlMessage.cameraKeyframeRequest.encoded() == Data([19]))
+    }
+
+    @Test func audioMessagesUseTypesTwentyToTwentyTwo() {
+        #expect(ControlMessage.audioRequest(enabled: true).encoded() == Data([20, 1]))
+        #expect(ControlMessage.audioStatus(enabled: true, port: 0x0102).encoded() == Data([21, 1, 1, 2]))
+        #expect(ControlMessage.audioStatus(enabled: false, port: 0).encoded() == Data([21, 0, 0, 0]))
+        #expect(ControlMessage.audioUnavailable.encoded() == Data([22]))
+    }
+
+    @Test func audioStatusWithInvalidBoolThrows() {
+        #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: Data([21, 2, 0, 0])) }
     }
 
     @Test func byeWithoutReasonIsTruncated() {

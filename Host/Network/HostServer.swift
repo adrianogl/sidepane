@@ -13,10 +13,13 @@ final class HostServer: @unchecked Sendable {
     private(set) var pipeline: VideoPipeline?
     private(set) var display: ClientDisplay?
     private(set) var machineDetails = MachineDetails.empty
+    var audioDisplayID: CGDirectDisplayID? { audioDisplayLock.withLock { inputDisplayID } }
     private let onEvent: (HostServerEvent) -> Void
     private let pointer = PointerInjector()
     private lazy var keyboard = KeyboardInjector(queue: queue)
     private let senderLock = NSLock()
+    private let audioDisplayLock = NSLock()
+    private var inputDisplayID: CGDirectDisplayID?
     private var activeSender: VideoSender?
     private var listener: NWListener?
     private let wiredMonitor = NWPathMonitor(requiredInterfaceType: .wiredEthernet)
@@ -93,6 +96,7 @@ final class HostServer: @unchecked Sendable {
     }
 
     func setInputDisplay(_ displayID: CGDirectDisplayID?) {
+        audioDisplayLock.withLock { inputDisplayID = displayID }
         queue.async { [self] in pointer.setDisplay(displayID) }
     }
 
@@ -114,6 +118,15 @@ final class HostServer: @unchecked Sendable {
                 activeSession?.stopCamera()
             }
         }
+    }
+
+    func setAudioEnabled(_ enabled: Bool) {
+        queue.async { [self] in activeSession?.requestAudio(enabled) }
+    }
+
+    func audioChanged(_ state: HostAudioState, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.audio(state))
     }
 
     func cameraChanged(_ status: CameraStatus, from session: ClientSession) {

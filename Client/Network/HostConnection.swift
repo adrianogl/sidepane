@@ -8,6 +8,7 @@ final class HostConnection: @unchecked Sendable {
     private var mode: HostConnectionMode
     var knownHosts: [SavedHost] = []
     var connectTimeout = NetworkConstants.connectTimeout
+    var wantsAudio = true
     private var pendingStream: PendingStream?
 
     private var pongTimeoutNanoseconds: UInt64 {
@@ -36,6 +37,8 @@ final class HostConnection: @unchecked Sendable {
     private var acceptedRemotely = false
     private var cameraKey: SymmetricKey?
     private var camera: CameraStreamer?
+    private var audioKey: SymmetricKey?
+    private var audio: AudioReceiver?
 
     init(
         endpoint: NWEndpoint,
@@ -116,6 +119,14 @@ final class HostConnection: @unchecked Sendable {
                     self.send(.cameraStatus(.requested))
                 }
             }
+        }
+    }
+
+    func setAudioEnabled(_ enabled: Bool) {
+        queue.async {
+            self.wantsAudio = enabled
+            guard self.phase == .established else { return }
+            self.applyAudio()
         }
     }
 
@@ -290,6 +301,14 @@ final class HostConnection: @unchecked Sendable {
             emit(.camera(.off))
         case (.established, .cameraKeyframeRequest):
             camera?.requestKeyframe()
+        case let (.established, .audioRequest(enabled)):
+            wantsAudio = enabled
+            emit(.audioChoice(enabled))
+            applyAudio()
+        case (.established, .audioUnavailable):
+            guard audio != nil else { return }
+            stopAudio()
+            emit(.audio(isOn: false, notice: "Não deu para capturar o som do Mac."))
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
@@ -380,6 +399,7 @@ final class HostConnection: @unchecked Sendable {
             cipher = SessionCipher(key: keys.clientToHost)
             opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
             cameraKey = keys.videoClientToHost
+            audioKey = keys.audioHostToClient
             pipeline.beginSession(
                 id: ObjectIdentifier(self),
                 opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
@@ -397,6 +417,9 @@ final class HostConnection: @unchecked Sendable {
         lastPongAt = DispatchTime.now().uptimeNanoseconds
         sendPing()
         startPingTimer()
+        if wantsAudio {
+            applyAudio()
+        }
         pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize)
     }
 
@@ -453,6 +476,48 @@ final class HostConnection: @unchecked Sendable {
     private func reportCamera(_ status: CameraStatus) {
         send(.cameraStatus(status))
         emit(.camera(status))
+    }
+
+    private func applyAudio() {
+        guard wantsAudio else {
+            let wasOn = audio != nil
+            stopAudio()
+            send(.audioStatus(enabled: false, port: 0))
+            if wasOn {
+                emit(.audio(isOn: false, notice: nil))
+            }
+            return
+        }
+        guard audio == nil else { return }
+        guard let audioKey, case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint else {
+            audioUnavailableOnIPad()
+            return
+        }
+        let receiver = AudioReceiver(audioKey: audioKey, allowedHost: host, clock: clock)
+        audio = receiver
+        receiver.start { [weak self, weak receiver] port in
+            self?.queue.async {
+                guard let self, let receiver, self.audio === receiver, self.phase == .established else { return }
+                guard let port, port != 0 else {
+                    self.audioUnavailableOnIPad()
+                    return
+                }
+                EventLog.write("audio listening on port \(port)")
+                self.send(.audioStatus(enabled: true, port: port))
+                self.emit(.audio(isOn: true, notice: nil))
+            }
+        }
+    }
+
+    private func audioUnavailableOnIPad() {
+        stopAudio()
+        send(.audioStatus(enabled: false, port: 0))
+        emit(.audio(isOn: false, notice: "Não deu para tocar o som no iPad."))
+    }
+
+    private func stopAudio() {
+        audio?.stop()
+        audio = nil
     }
 
     private func byeReceived(_ reason: ByeReason) {
@@ -528,6 +593,7 @@ final class HostConnection: @unchecked Sendable {
         pingTimer?.cancel()
         pingTimer = nil
         stopCamera()
+        stopAudio()
         receiver?.stop()
         receiver = nil
         pipeline.endSession(id: ObjectIdentifier(self))

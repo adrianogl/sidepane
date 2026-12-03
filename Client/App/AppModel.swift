@@ -10,7 +10,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var connectingTargetID: String?
     @Published var alertMessage: String?
     @Published private(set) var isCameraOn = false
-    @Published private(set) var cameraNotice: String?
+    @Published private(set) var isAudioOn = false
+    @Published private(set) var streamNotice: String?
     @Published var swapsCommandAndOption = UserDefaults.standard.bool(forKey: AppConstants.swapsCommandAndOptionKey) {
         didSet {
             UserDefaults.standard.set(swapsCommandAndOption, forKey: AppConstants.swapsCommandAndOptionKey)
@@ -38,7 +39,10 @@ final class AppModel: ObservableObject {
     private var lastAttempt: ConnectionAttempt?
     private var pairingFallback: HostAddress?
     private var reconnectingSince: ContinuousClock.Instant?
-    private var cameraNoticeTask: Task<Void, Never>?
+    private var streamNoticeTask: Task<Void, Never>?
+    private var isAudioEnabled = UserDefaults.standard.object(forKey: AppConstants.audioEnabledKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(isAudioEnabled, forKey: AppConstants.audioEnabledKey) }
+    }
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
@@ -146,12 +150,18 @@ final class AppModel: ObservableObject {
         activeSession = nil
         connectingTargetID = nil
         isCameraOn = false
+        isAudioOn = false
         pipeline.stop()
         screen = .hosts
     }
 
     func toggleCamera() {
         connection?.setCameraEnabled(!isCameraOn)
+    }
+
+    func toggleAudio() {
+        isAudioEnabled = !isAudioOn
+        connection?.setAudioEnabled(isAudioEnabled)
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -165,6 +175,7 @@ final class AppModel: ObservableObject {
             connection?.leave()
             connection = nil
             isCameraOn = false
+            isAudioOn = false
             status.isReconnecting = true
             screen = .stream(status)
         case .active:
@@ -200,6 +211,7 @@ final class AppModel: ObservableObject {
             self?.handle(event, from: sender)
         }
         connection.knownHosts = store.hosts
+        connection.wantsAudio = isAudioEnabled
         return connection
     }
 
@@ -241,9 +253,18 @@ final class AppModel: ObservableObject {
             rebuildTargets()
         case let .camera(status):
             cameraChanged(status)
+        case let .audio(isOn, notice):
+            EventLog.write("audio \(isOn ? "on" : "off")")
+            isAudioOn = isOn
+            if let notice {
+                showNotice(notice)
+            }
+        case let .audioChoice(enabled):
+            isAudioEnabled = enabled
         case let .failed(failure):
             connection = nil
             isCameraOn = false
+            isAudioOn = false
             handleFailure(failure)
         }
     }
@@ -258,17 +279,17 @@ final class AppModel: ObservableObject {
         case .off, .denied, .unavailable:
             isCameraOn = false
         }
-        showCameraNotice(status.notice)
+        showNotice(status.notice)
     }
 
-    private func showCameraNotice(_ notice: String?) {
-        cameraNoticeTask?.cancel()
-        cameraNotice = notice
+    private func showNotice(_ notice: String?) {
+        streamNoticeTask?.cancel()
+        streamNotice = notice
         guard notice != nil else { return }
-        cameraNoticeTask = Task { [weak self] in
+        streamNoticeTask = Task { [weak self] in
             try? await Task.sleep(for: CameraConstants.noticeDuration)
             guard !Task.isCancelled else { return }
-            self?.cameraNotice = nil
+            self?.streamNotice = nil
         }
     }
 

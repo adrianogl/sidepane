@@ -39,6 +39,7 @@ Gravação no Keychain:
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
    - `videoHostToClient`: vídeo UDP do Mac para o iPad, com `VideoDatagramSealer` e `VideoDatagramOpener`.
    - `videoClientToHost`: vídeo UDP da câmera do iPad para o Mac (ver [Câmera do iPad](#câmera-do-ipad)), com os mesmos tipos.
+   - `audioHostToClient`: som UDP do Mac para o iPad (ver [Som do Mac](#som-do-mac)), com `AudioDatagramSealer` e `AudioDatagramOpener`.
 4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
 5. Logo depois de autenticar, o host manda `hostDetails(modelName, tailscaleName, artwork)` cifrado: o nome do modelo, o nome do Mac no Tailscale (`DNSName` de `tailscale status --json`, vazio sem Tailscale) e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs. O `tailscaleName` vira o endereço do Tailscale desse Mac, e o iPad passa a alcançá-lo fora de casa sem digitar nada.
 6. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
@@ -50,6 +51,7 @@ Gravação no Keychain:
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
+   - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
    - `bye(closing)` para encerrar.
 8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -183,6 +185,63 @@ Vídeo da câmera:
 - Não há retransmissão: o Mac ignora os `nack` do `Reassembler`. Frame incompleto há mais de 100 ms vira `.lost`, e o Mac manda `cameraKeyframeRequest`, no máximo um a cada 250 ms (`KeyframeRequestGate`). Falha no decoder também pede frame-chave. Frame que não é chave enquanto o decoder espera um pede outro a cada 1 s.
 - A janela abre com 640×360 pontos, centralizada, mantém a proporção 16:9 ao redimensionar e guarda tamanho e posição entre aberturas. O OBS captura no tamanho em que ela está. A barra de título fica transparente e o vídeo ocupa a janela inteira. Arrastada para além da borda direita livre da tela, a janela se recolhe e deixa 28 pontos à mostra; um clique a traz de volta. Ao abrir fora de qualquer tela, ela volta para o centro. Ela fecha quando a câmera desliga ou a sessão cai.
 
+## Som do Mac
+
+O som do sistema do Mac toca no iPad. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `audioRequest(enabled)` | 20 | Mac → iPad | ligar ou desligar (bool) |
+| `audioStatus(enabled, port)` | 21 | iPad → Mac | ligado (bool) e porta UDP do iPad para o som (u16, 0 quando desligado) |
+| `audioUnavailable` | 22 | Mac → iPad | nenhum |
+
+Fluxo:
+
+1. O iPad guarda a escolha em `UserDefaults` (padrão ligado). Logo depois do `helloAck`, se a escolha for ligado, abre um `NWListener` UDP numa porta qualquer, prepara o player e manda `audioStatus(true, port)`.
+2. Com `audioStatus(true, port)`, o Mac começa a capturar o som do sistema e manda os datagramas para o IP remoto da conexão TCP, nessa porta. Um `audioStatus(true)` com outra porta só troca o destino.
+3. Ligar ou desligar pelo botão do iPad muda a escolha guardada e manda `audioStatus` com o estado novo. Desligado, a porta vai como 0 e o iPad fecha o listener.
+4. Ligar ou desligar pelo menu do Mac ("Som no iPad") manda `audioRequest(enabled)`. O iPad guarda a escolha e responde com `audioStatus`, como no passo 3. O menu mostra o estado do último `audioStatus`.
+5. Se a captura ou o envio falhar no Mac, o Mac para o som e manda `audioUnavailable`. O iPad fecha o listener e avisa na tela, sem mudar a escolha guardada. Se o player ou o listener falhar no iPad, ele manda `audioStatus(false, 0)` e avisa na tela.
+6. Quando a sessão cai ou é substituída, o Mac para o som. Na reconexão, o iPad repete o passo 1 com a escolha guardada.
+
+Captura e compressão no Mac:
+
+- Um `SCStream` só para o som, separado do stream da tela, com `capturesAudio`, `excludesCurrentProcessAudio`, 48 kHz e 2 canais. O filtro é a tela virtual (ou a primeira tela, sem tela virtual), mas o som de um filtro de tela inclui todos os apps, inclusive processos sem janela. O stream separado liga e desliga sem mexer na captura da tela e funciona também com `-synthetic YES`.
+- O ScreenCaptureKit entrega blocos de 20 ms em float não intercalado. O host corta em frames de 10 ms (480 amostras) e comprime em Opus a 128 kbps com `AVAudioConverter`, um pacote Opus por frame.
+- Se o stream parar com erro, o host tenta de novo a cada 500 ms, até 5 vezes seguidas, antes de mandar `audioUnavailable`.
+
+Datagrama de som, cifrado com `SessionCipher` e a chave `audioHostToClient` (o contador continua entre ligar e desligar na mesma sessão):
+
+| Campo | Tamanho |
+|---|---|
+| versão (`wireVersion`) | u8 |
+| número de sequência | u32, começa em 0 e aumenta 1 por frame na sessão |
+| `captureTimestamp` | u64, ns na base de relógio do host, do primeiro sample do frame |
+| payload Opus | até `maxAudioPayload` (1159 bytes); na prática ~160 bytes |
+
+O iPad abre com `AudioDatagramOpener` (replay window de 64 pacotes) e só aceita datagramas do IP da conexão TCP, de um fluxo por vez.
+
+Reprodução no iPad:
+
+- Cada pacote é decodificado com `AVAudioConverter` ao chegar e entra num jitter buffer indexado pela sequência. A reprodução começa com 4 frames (40 ms) no buffer.
+- Pacote que chega depois da vez dele é descartado. Frame que falta com pacotes mais novos no buffer é perda: toca o último frame com fade até zero, e silêncio se faltar mais de um em seguida. Buffer vazio na hora de tocar é falta de folga: o alvo sobe 10 ms, até 100 ms. Depois de 5 s sem falta de folga, o alvo desce 10 ms, até 20 ms. Se o buffer passar 1 s com mais de 3 frames acima do alvo, um frame é descartado para recuperar o atraso. Mais de 5 frames seguidos sem pacote voltam ao estado inicial, esperando o buffer encher de novo.
+- O som toca por `AVAudioEngine` com `AVAudioSourceNode`, na sessão de áudio `.playback` com `.mixWithOthers` e buffer de I/O de 5 ms. A categoria não tem entrada de áudio, então não interfere na captura da câmera.
+
+Silêncio no Mac:
+
+- Enquanto o som vai para o iPad, o host liga `kAudioDevicePropertyMute` na saída padrão. Sem mute ajustável, zera `kAudioDevicePropertyVolumeScalar` (no elemento principal ou nos canais 1 e 2). Antes de mexer, grava em `UserDefaults` (`silencedOutput`) o UID do dispositivo e o valor anterior.
+- O host restaura o valor gravado quando o som desliga, quando a sessão cai, ao fechar (`willTerminate`) e nos sinais SIGTERM, SIGINT e SIGHUP. Ao abrir, restaura o que tiver ficado gravado de uma execução que caiu.
+- Se a saída padrão mudar com o som ligado, o host restaura a anterior e silencia a nova.
+- Saída sem mute e sem volume ajustável (monitor por HDMI ou DisplayPort, por exemplo): o som vai para o iPad assim mesmo, o host registra no log e o menu mostra "O Mac não deixa silenciar esta saída de som, então ele também toca."
+
+Perfis de taxa:
+
+| Perfil | Vídeo | Som |
+|---|---|---|
+| Rede local | 40 Mbps, 60 fps | Opus 128 kbps, frames de 10 ms |
+| Tailscale | 12 Mbps, 60 fps | Opus 128 kbps, frames de 10 ms |
+| Reduzido (perda ou reenvio) | metade da taxa do perfil, 30 fps | sem mudança |
+
 ## Portas e constantes
 
 | Constante | Valor |
@@ -192,10 +251,13 @@ Vídeo da câmera:
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 8 |
+| Versão do protocolo (`protocolVersion`) | 9 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |
 | Escala aceita no `hello` | 1...3 |
 | Porta UDP da câmera no Mac | qualquer, informada no `cameraOn` |
 | Câmera do iPad | HEVC 1920×1080, 30 fps, 8 Mbps |
+| Porta UDP do som no iPad | qualquer, informada no `audioStatus` |
+| Som do Mac | Opus 48 kHz estéreo, 128 kbps, frames de 10 ms |
+| Jitter buffer do som | começa em 40 ms, entre 20 e 100 ms |

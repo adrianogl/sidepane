@@ -28,6 +28,14 @@ struct MenuBarView: View {
             }
         }
         .disabled(!state.status.isConnected)
+        Toggle("Som no iPad", isOn: Binding(
+            get: { state.isAudioOn },
+            set: { state.setAudioEnabled($0) }
+        ))
+        .disabled(!state.status.isConnected)
+        if let audioWarning = state.audioWarning {
+            Text(audioWarning)
+        }
         Divider()
         Button("Parear iPad…") {
             state.openPairing()

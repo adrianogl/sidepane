@@ -24,8 +24,10 @@ struct MainView: View {
                 touchInputView: model.touchInputView,
                 telemetry: model.telemetry,
                 isCameraOn: model.isCameraOn,
-                cameraNotice: model.cameraNotice,
+                isAudioOn: model.isAudioOn,
+                notice: model.streamNotice,
                 onToggleCamera: { model.toggleCamera() },
+                onToggleAudio: { model.toggleAudio() },
                 onDisconnect: { model.disconnect() }
             )
         }

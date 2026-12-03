@@ -185,8 +185,8 @@ private func makeCipherPair(strict: Bool = false) -> (SessionCipher, SessionOpen
 @Suite struct SessionKeysTests {
     @Test func keysDifferPerDirectionAndChannel() throws {
         let keys = try SessionKeys.derive(pairingKey: SymmetricKey(size: .bits256), hostNonce: SessionKeys.makeNonce(), clientNonce: SessionKeys.makeNonce())
-        let all = [keys.hostToClient, keys.clientToHost, keys.videoHostToClient, keys.videoClientToHost].map(rawBytes)
-        #expect(Set(all).count == 4)
+        let all = [keys.hostToClient, keys.clientToHost, keys.videoHostToClient, keys.videoClientToHost, keys.audioHostToClient].map(rawBytes)
+        #expect(Set(all).count == 5)
     }
 
     @Test func keysDifferPerNonce() throws {
@@ -208,6 +208,22 @@ private func makeCipherPair(strict: Bool = false) -> (SessionCipher, SessionOpen
         #expect(rawBytes(host.clientToHost) == rawBytes(client.clientToHost))
         #expect(rawBytes(host.videoHostToClient) == rawBytes(client.videoHostToClient))
         #expect(rawBytes(host.videoClientToHost) == rawBytes(client.videoClientToHost))
+        #expect(rawBytes(host.audioHostToClient) == rawBytes(client.audioHostToClient))
+    }
+
+    @Test func audioKeyCarriesSoundFromHostToClient() throws {
+        let pairingKey = SymmetricKey(size: .bits256)
+        let hostNonce = SessionKeys.makeNonce()
+        let clientNonce = SessionKeys.makeNonce()
+        let host = try SessionKeys.derive(pairingKey: pairingKey, hostNonce: hostNonce, clientNonce: clientNonce)
+        let client = try SessionKeys.derive(pairingKey: pairingKey, hostNonce: hostNonce, clientNonce: clientNonce)
+        var sealer = AudioDatagramSealer(cipher: SessionCipher(key: host.audioHostToClient))
+        let packet = AudioPacket(sequence: 7, captureTimestamp: 42, payload: Data(repeating: 3, count: 160))
+        let datagram = try #require(try sealer.datagram(for: packet))
+        var opener = AudioDatagramOpener(opener: SessionOpener(key: client.audioHostToClient))
+        #expect(try opener.open(datagram) == packet)
+        var wrongOpener = AudioDatagramOpener(opener: SessionOpener(key: client.videoHostToClient))
+        #expect(throws: (any Error).self) { try wrongOpener.open(datagram) }
     }
 
     @Test func cameraKeyCarriesVideoBothWays() throws {

@@ -11,6 +11,8 @@ final class HostState {
     private(set) var pairing: PairingPrompt?
     private(set) var virtualDisplay: VirtualDisplay?
     private(set) var isCameraOn = false
+    private(set) var isAudioOn = false
+    private(set) var audioWarning: String?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
@@ -31,6 +33,7 @@ final class HostState {
     @ObservationIgnored private var server: HostServer?
     @ObservationIgnored private let displayWake = DisplayWake()
     @ObservationIgnored private let cameraWindow = CameraWindow()
+    @ObservationIgnored private let outputSilencer = OutputSilencer()
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
@@ -45,9 +48,13 @@ final class HostState {
         disablesOtherDisplays = defaults.object(forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey) as? Bool ?? true
         displayMode = Self.storedDisplayMode(defaults) ?? VirtualDisplayConstants.defaultDisplay
         PhysicalDisplays.enableDisabled()
+        let outputSilencer = outputSilencer
+        outputSilencer.restore()
+        outputSilencer.onDefaultOutputChange = { [weak self] result in self?.showSilenceResult(result) }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             PhysicalDisplays.enableDisabled()
             MainDisplay.restore()
+            outputSilencer.restore()
         }
         signalSources = HostUIConstants.restoringSignals.map { signalNumber in
             signal(signalNumber, SIG_IGN)
@@ -55,6 +62,7 @@ final class HostState {
             source.setEventHandler {
                 PhysicalDisplays.enableDisabled()
                 MainDisplay.restore()
+                outputSilencer.restore()
                 exit(0)
             }
             source.resume()
@@ -166,6 +174,10 @@ final class HostState {
     func stopCamera() {
         server?.setCameraEnabled(false)
         closeCamera()
+    }
+
+    func setAudioEnabled(_ enabled: Bool) {
+        server?.setAudioEnabled(enabled)
     }
 
     private func closePairing() {
@@ -284,6 +296,7 @@ final class HostState {
         case .connected(let deviceName):
             status = .connected(deviceName: deviceName, framesPerSecond: nil)
             closeCamera()
+            stopAudio()
             takeOverDisplays()
         case .frameRate(let framesPerSecond):
             guard case let .connected(deviceName, _) = status else { return }
@@ -292,10 +305,13 @@ final class HostState {
             status = isServingVideo ? .waiting : .off
             releaseDisplays()
             closeCamera()
+            stopAudio()
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
         case .camera(let cameraStatus):
             handleCamera(cameraStatus)
+        case .audio(let audioState):
+            handleAudio(audioState)
         case .listenerFailed:
             lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
@@ -318,6 +334,34 @@ final class HostState {
             closeCamera()
             lastError = "Não deu para ligar a câmera do iPad."
         }
+    }
+
+    private func handleAudio(_ audioState: HostAudioState) {
+        switch audioState {
+        case .on:
+            isAudioOn = true
+            showSilenceResult(outputSilencer.silence())
+        case .off:
+            stopAudio()
+        case .failed:
+            stopAudio()
+            lastError = "Não deu para capturar o som do Mac."
+        }
+    }
+
+    private func showSilenceResult(_ result: OutputSilenceResult) {
+        switch result {
+        case .silenced:
+            audioWarning = nil
+        case .unsupported:
+            audioWarning = "O Mac não deixa silenciar esta saída de som, então ele também toca."
+        }
+    }
+
+    private func stopAudio() {
+        isAudioOn = false
+        audioWarning = nil
+        outputSilencer.restore()
     }
 
     private func closeCamera() {

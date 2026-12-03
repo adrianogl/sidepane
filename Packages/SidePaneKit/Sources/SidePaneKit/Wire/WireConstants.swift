@@ -12,4 +12,9 @@ public enum WireConstants {
     public static let maxNackFragments = 512
     public static let keyframeResponseTimeoutNanoseconds: UInt64 = 500_000_000
     public static let maxFragmentsPerFrame = 2048
+    public static let audioHeaderSize = 13
+    public static let maxAudioPayload = maxDatagramSize - sealedOverhead - audioHeaderSize
+    public static let audioSampleRate = 48_000
+    public static let audioChannelCount = 2
+    public static let audioFrameSamples = 480
 }

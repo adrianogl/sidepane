@@ -9,4 +9,5 @@ enum HostServerEvent: Sendable {
     case listenerFailed
     case displayRequested(ClientDisplay)
     case camera(CameraStatus)
+    case audio(HostAudioState)
 }

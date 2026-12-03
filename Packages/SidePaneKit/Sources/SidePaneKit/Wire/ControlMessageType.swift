@@ -18,4 +18,7 @@ enum ControlMessageType: UInt8 {
     case cameraOff = 17
     case cameraStatus = 18
     case cameraKeyframeRequest = 19
+    case audioRequest = 20
+    case audioStatus = 21
+    case audioUnavailable = 22
 }

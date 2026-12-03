@@ -13,6 +13,9 @@ final class ClientSession {
     private var videoSender: VideoSender?
     private var cameraKey: SymmetricKey?
     private var cameraReceiver: CameraReceiver?
+    private var audioKey: SymmetricKey?
+    private var audioStreamer: AudioStreamer?
+    private var audioPort: UInt16 = 0
     private var lastKeyframeRequest: DispatchTime?
     private var isKeyframeRequestDeferred = false
     private var isClosed = false
@@ -106,6 +109,7 @@ final class ClientSession {
         videoSender?.stop()
         videoSender = nil
         tearDownCamera()
+        stopAudio()
         server.sessionClosed(self)
     }
 
@@ -197,6 +201,8 @@ final class ClientSession {
             handleLossReport(received: received, lost: lost)
         case let .cameraStatus(status):
             handleCameraStatus(status)
+        case let .audioStatus(enabled, port):
+            handleAudioStatus(enabled: enabled, port: port)
         case .bye:
             close(bye: nil)
         default:
@@ -329,7 +335,7 @@ final class ClientSession {
         send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
-        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost))
+        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient))
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
@@ -371,6 +377,7 @@ final class ClientSession {
         }
         videoSender = sender
         cameraKey = handshake.cameraKey
+        audioKey = handshake.audioKey
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
         NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
@@ -495,6 +502,65 @@ final class ClientSession {
             tearDownCamera()
             server.cameraChanged(status, from: self)
         }
+    }
+
+    func requestAudio(_ enabled: Bool) {
+        guard !isClosed, case .streaming = phase else { return }
+        send(.audioRequest(enabled: enabled))
+    }
+
+    private func handleAudioStatus(enabled: Bool, port: UInt16) {
+        guard case .streaming = phase else { return }
+        NSLog("SidePane: audio status enabled=%d port=%d", enabled ? 1 : 0, port)
+        guard enabled else {
+            guard audioPort != 0 else { return }
+            stopAudio()
+            server.audioChanged(.off, from: self)
+            return
+        }
+        guard let endpointPort = NWEndpoint.Port(rawValue: port), port != 0,
+              let streamer = audioStreamer ?? makeAudioStreamer()
+        else {
+            audioFailed()
+            return
+        }
+        let wasOff = audioPort == 0
+        audioPort = port
+        streamer.start(port: endpointPort)
+        if wasOff {
+            server.audioChanged(.on, from: self)
+        }
+    }
+
+    private func makeAudioStreamer() -> AudioStreamer? {
+        guard let audioKey, case let .hostPort(host, _) = connection.endpoint else { return nil }
+        let queue = server.queue
+        let server = server
+        do {
+            let streamer = try AudioStreamer(
+                host: host,
+                audioKey: audioKey,
+                preferredDisplayID: { [weak server] in server?.audioDisplayID },
+                onFailure: { [weak self] in queue.async { self?.audioFailed() } }
+            )
+            audioStreamer = streamer
+            return streamer
+        } catch {
+            NSLog("SidePane: audio encoder unavailable: %@", String(describing: error))
+            return nil
+        }
+    }
+
+    private func audioFailed() {
+        guard !isClosed else { return }
+        stopAudio()
+        send(.audioUnavailable)
+        server.audioChanged(.failed, from: self)
+    }
+
+    private func stopAudio() {
+        audioStreamer?.stop()
+        audioPort = 0
     }
 
     private func tearDownCamera() {

@@ -31,9 +31,10 @@ extension ControlMessage {
             writer.write(display.pixelWidth)
             writer.write(display.pixelHeight)
             writer.write(display.scale)
-        case let .helloAck(hostNonce, displayWidth, displayHeight):
+        case let .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight):
             writer.write(ControlMessageType.helloAck.rawValue)
             writer.write(hostNonce)
+            writer.write(hostFingerprint)
             writer.write(displayWidth)
             writer.write(displayHeight)
         case let .ping(clientTime):
@@ -71,9 +72,10 @@ extension ControlMessage {
             for fragment in fragments {
                 writer.write(fragment)
             }
-        case let .hostDetails(modelName, artwork):
+        case let .hostDetails(modelName, tailscaleName, artwork):
             writer.write(ControlMessageType.hostDetails.rawValue)
             writer.write(modelName)
+            writer.write(tailscaleName)
             writer.write(artwork)
         }
         return writer.data
@@ -112,7 +114,7 @@ extension ControlMessage {
                 display: decodeClientDisplay(from: &reader)
             )
         case .helloAck:
-            return try .helloAck(hostNonce: reader.readData(), displayWidth: reader.read(), displayHeight: reader.read())
+            return try .helloAck(hostNonce: reader.readData(), hostFingerprint: reader.readString(), displayWidth: reader.read(), displayHeight: reader.read())
         case .ping:
             return try .ping(clientTime: reader.read())
         case .pong:
@@ -136,7 +138,7 @@ extension ControlMessage {
             let fragments: [UInt16] = try (0..<count).map { _ in try reader.read() }
             return .nack(frameID: frameID, fragments: fragments)
         case .hostDetails:
-            return try .hostDetails(modelName: reader.readString(), artwork: reader.readData())
+            return try .hostDetails(modelName: reader.readString(), tailscaleName: reader.readString(), artwork: reader.readData())
         }
     }
 

@@ -7,6 +7,7 @@ enum NetworkConstants {
     static let deviceIDAccount = "deviceID"
     static let hostsAccount = "hosts"
     static let lastAddressKeyPrefix = "lastAddress."
+    static let tailscaleAddressKeyPrefix = "tailscaleAddress."
     static let controlQueueLabel = "dev.aglv.sidepane.control"
     static let controlReceiveChunk = 64 * 1024
     static let probeLogFileName = "probe.log"

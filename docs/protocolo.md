@@ -28,18 +28,18 @@ Conexão aberta pelo cliente. Cada mensagem é um `ControlMessage` codificado e 
 
 Gravação no Keychain:
 - **Host:** a própria chave privada Curve25519 e, para cada `deviceID`, o nome do aparelho e a `pairingKey` de 32 bytes.
-- **Cliente:** a própria chave privada, o próprio `deviceID` (UUID gerado uma vez) e, para cada host, o nome, a chave pública, o `pk` e a `pairingKey`. O último endereço usado fica em `UserDefaults`.
+- **Cliente:** a própria chave privada, o próprio `deviceID` (UUID gerado uma vez) e, para cada host, o nome, a chave pública, o `pk` e a `pairingKey`. O último endereço na rede local e o último endereço do Tailscale ficam separados em `UserDefaults`, para que uma sessão em casa não apague o caminho de fora. Um endereço digitado que não é de nenhum Mac salvo é tentado primeiro como sessão: o `pk` do `helloAck` diz qual Mac salvo atendeu. O cliente só pede pareamento quando o Mac não conhece o iPad ou o iPad não conhece o Mac.
 
 ### Sessão
 
 1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)`, com `clientNonce = SessionKeys.makeNonce()`. O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do iPad em pixels, em paisagem (`UIScreen.nativeBounds`, largura maior que altura), e a escala nativa arredondada. No fio vão depois do `videoPort`, como u16, u16 e u8.
-2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, displayWidth, displayHeight)`, com o tamanho em pixels da tela que vai de fato para o iPad.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels da tela que vai de fato para o iPad. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
    - `videoHostToClient`: vídeo UDP, com `VideoDatagramSealer` e `VideoDatagramOpener`.
 4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
-5. Logo depois de autenticar, o host manda `hostDetails(modelName, artwork)` cifrado: o nome do modelo e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs.
+5. Logo depois de autenticar, o host manda `hostDetails(modelName, tailscaleName, artwork)` cifrado: o nome do modelo, o nome do Mac no Tailscale (`DNSName` de `tailscale status --json`, vazio sem Tailscale) e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs. O `tailscaleName` vira o endereço do Tailscale desse Mac, e o iPad passa a alcançá-lo fora de casa sem digitar nada.
 6. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
 7. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
@@ -149,7 +149,7 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 6 |
+| Versão do protocolo (`protocolVersion`) | 7 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

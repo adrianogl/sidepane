@@ -12,7 +12,7 @@ private let sampleMessages: [ControlMessage] = [
     .pairConfirm(accepted: false),
     .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123, display: ipadAir13),
     .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 1, display: ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 2)),
-    .helloAck(hostNonce: Data(repeating: 4, count: 32), displayWidth: 2732, displayHeight: 2048),
+    .helloAck(hostNonce: Data(repeating: 4, count: 32), hostFingerprint: "633a0d387f11b26c", displayWidth: 2732, displayHeight: 2048),
     .ping(clientTime: 123_456_789_012),
     .pong(clientTime: .max, hostTime: 42),
     .keyframeRequest,
@@ -30,8 +30,8 @@ private let sampleMessages: [ControlMessage] = [
     .key(usage: 0xE3, isDown: false),
     .nack(frameID: 7, fragments: []),
     .nack(frameID: .max, fragments: [0, 3, 675]),
-    .hostDetails(modelName: "Mac mini", artwork: Data(repeating: 5, count: 60_000)),
-    .hostDetails(modelName: "", artwork: Data()),
+    .hostDetails(modelName: "Mac mini", tailscaleName: "mac-mini.tail0000.ts.net", artwork: Data(repeating: 5, count: 60_000)),
+    .hostDetails(modelName: "", tailscaleName: "", artwork: Data()),
 ]
 
 @Suite struct ControlMessageTests {

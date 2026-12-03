@@ -21,7 +21,9 @@ enum NetworkConstants {
     static let congestionStartupWindows = 2
     static let systemProfilerPath = "/usr/sbin/system_profiler"
     static let systemProfilerArguments = ["SPHardwareDataType", "-json"]
-    static let systemProfilerTimeout: DispatchTimeInterval = .seconds(5)
+    static let tailscalePaths = ["/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+    static let tailscaleStatusArguments = ["status", "--json"]
+    static let processTimeout: DispatchTimeInterval = .seconds(5)
     static let artworkSides = [256, 192, 128]
     static let singleBurstMaxDatagrams = 16
     static let pacingLeeway = DispatchTimeInterval.microseconds(100)

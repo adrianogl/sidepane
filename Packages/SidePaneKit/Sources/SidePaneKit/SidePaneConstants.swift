@@ -1,5 +1,5 @@
 public enum SidePaneConstants {
-    public static let protocolVersion: UInt16 = 6
+    public static let protocolVersion: UInt16 = 7
     public static let bonjourServiceType = "_sidepane._tcp"
     public static let controlPort: UInt16 = 52360
     public static let fingerprintTXTKey = "pk"

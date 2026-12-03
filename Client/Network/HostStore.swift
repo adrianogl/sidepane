@@ -14,6 +14,11 @@ final class HostStore {
         privateKey = Self.loadPrivateKey()
         deviceID = Self.loadDeviceID()
         hosts = Self.read(NetworkConstants.hostsAccount).flatMap { try? JSONDecoder().decode([SavedHost].self, from: $0) } ?? []
+        for host in hosts {
+            guard let address = lastAddress(for: host.fingerprint), address.isTailscale else { continue }
+            setLastAddress(address, for: host.fingerprint)
+            defaults.removeObject(forKey: NetworkConstants.lastAddressKeyPrefix + host.fingerprint)
+        }
     }
 
     func save(_ host: SavedHost, address: HostAddress?) {
@@ -28,6 +33,7 @@ final class HostStore {
         hosts.removeAll { $0.fingerprint == fingerprint }
         persistHosts()
         defaults.removeObject(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+        defaults.removeObject(forKey: NetworkConstants.tailscaleAddressKeyPrefix + fingerprint)
         defaults.removeObject(forKey: NetworkConstants.modelNameKeyPrefix + fingerprint)
         artworkCache[fingerprint] = nil
         if let url = artworkURL(for: fingerprint) {
@@ -73,17 +79,26 @@ final class HostStore {
     }
 
     func host(at address: HostAddress) -> SavedHost? {
-        hosts.first { lastAddress(for: $0.fingerprint) == address }
+        hosts.first { lastAddress(for: $0.fingerprint) == address || tailscaleAddress(for: $0.fingerprint) == address }
     }
 
     func lastAddress(for fingerprint: String) -> HostAddress? {
-        guard let data = defaults.data(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint) else { return nil }
-        return try? JSONDecoder().decode(HostAddress.self, from: data)
+        address(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+    }
+
+    func tailscaleAddress(for fingerprint: String) -> HostAddress? {
+        address(forKey: NetworkConstants.tailscaleAddressKeyPrefix + fingerprint)
     }
 
     func setLastAddress(_ address: HostAddress, for fingerprint: String) {
         guard let data = try? JSONEncoder().encode(address) else { return }
-        defaults.set(data, forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+        let prefix = address.isTailscale ? NetworkConstants.tailscaleAddressKeyPrefix : NetworkConstants.lastAddressKeyPrefix
+        defaults.set(data, forKey: prefix + fingerprint)
+    }
+
+    private func address(forKey key: String) -> HostAddress? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(HostAddress.self, from: data)
     }
 
     private func persistHosts() {

@@ -320,7 +320,7 @@ final class ClientSession {
             return
         }
         NSLog("SidePane: helloAck display=%dx%d", display.pixelWidth, display.pixelHeight)
-        send(.helloAck(hostNonce: hostNonce, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
+        send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
         phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient))
@@ -367,8 +367,8 @@ final class ClientSession {
         NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
         server.sessionAuthenticated(self, sender: sender)
         let details = server.machineDetails
-        send(.hostDetails(modelName: details.modelName ?? "", artwork: details.artwork))
-        NSLog("SidePane: host details sent model=%@ artwork=%d bytes", details.modelName ?? "none", details.artwork.count)
+        send(.hostDetails(modelName: details.modelName ?? "", tailscaleName: details.tailscaleName ?? "", artwork: details.artwork))
+        NSLog("SidePane: host details sent model=%@ tailscale=%@ artwork=%d bytes", details.modelName ?? "none", details.tailscaleName ?? "none", details.artwork.count)
     }
 
     private func deadlineReached() {

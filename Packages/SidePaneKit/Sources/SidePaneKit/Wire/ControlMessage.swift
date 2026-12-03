@@ -6,7 +6,7 @@ public enum ControlMessage: Sendable, Equatable {
     case pairReveal(clientPairNonce: Data)
     case pairConfirm(accepted: Bool)
     case hello(protocolVersion: UInt16, deviceID: UUID, deviceName: String, clientNonce: Data, videoPort: UInt16, display: ClientDisplay)
-    case helloAck(hostNonce: Data, displayWidth: UInt16, displayHeight: UInt16)
+    case helloAck(hostNonce: Data, hostFingerprint: String, displayWidth: UInt16, displayHeight: UInt16)
     case ping(clientTime: UInt64)
     case pong(clientTime: UInt64, hostTime: UInt64)
     case keyframeRequest
@@ -15,5 +15,5 @@ public enum ControlMessage: Sendable, Equatable {
     case lossReport(received: UInt32, lost: UInt32)
     case key(usage: UInt16, isDown: Bool)
     case nack(frameID: UInt32, fragments: [UInt16])
-    case hostDetails(modelName: String, artwork: Data)
+    case hostDetails(modelName: String, tailscaleName: String, artwork: Data)
 }

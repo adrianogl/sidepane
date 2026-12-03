@@ -56,7 +56,7 @@ final class HostServer: @unchecked Sendable {
         let service = makeService()
         guard listener.service?.txtRecordObject != service.txtRecordObject else { return }
         listener.service = service
-        NSLog("SidePane: advertising wired=%@ model=%@", WiredAddress.currentIPv4() ?? "none", machineDetails.modelName ?? "none")
+        NSLog("SidePane: advertising wired=%@ model=%@ tailscale=%@", WiredAddress.currentIPv4() ?? "none", machineDetails.modelName ?? "none", machineDetails.tailscaleName ?? "none")
     }
 
     private func makeService() -> NWListener.Service {

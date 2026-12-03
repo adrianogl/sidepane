@@ -5,7 +5,8 @@ import SidePaneKit
 
 final class HostConnection {
     let endpoint: NWEndpoint
-    private let mode: HostConnectionMode
+    private var mode: HostConnectionMode
+    var knownHosts: [SavedHost] = []
     private let identity: ClientIdentity
     private let display: ClientDisplay
     private let pipeline: VideoPipeline
@@ -236,15 +237,15 @@ final class HostConnection {
             pairResponseReceived(hostName: hostName, publicKey: publicKey, hostPairNonce: hostPairNonce)
         case let (.confirmingCode, .pairConfirm(accepted)):
             remoteConfirmed(accepted)
-        case let (.awaitingHelloAck, .helloAck(hostNonce, displayWidth, displayHeight)):
-            helloAckReceived(hostNonce: hostNonce, videoSize: CGSize(width: Int(displayWidth), height: Int(displayHeight)))
+        case let (.awaitingHelloAck, .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)):
+            helloAckReceived(hostNonce: hostNonce, hostFingerprint: hostFingerprint, videoSize: CGSize(width: Int(displayWidth), height: Int(displayHeight)))
         case let (.established, .pong(clientTime, hostTime)):
             let now = DispatchTime.now().uptimeNanoseconds
             clock.record(t0: clientTime, t1: hostTime, t2: now)
             lastPongAt = now
-        case let (.established, .hostDetails(modelName, artwork)):
+        case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
-            emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, artwork: artwork))
+            emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
         case let (_, .bye(reason)):
             byeReceived(reason)
         default:
@@ -315,8 +316,14 @@ final class HostConnection {
         emit(.paired(pendingHost, address))
     }
 
-    private func helloAckReceived(hostNonce: Data, videoSize: CGSize) {
-        guard case let .session(host) = mode else { return }
+    private func helloAckReceived(hostNonce: Data, hostFingerprint: String, videoSize: CGSize) {
+        guard case let .session(expected) = mode else { return }
+        guard let host = expected.fingerprint == hostFingerprint ? expected : knownHosts.first(where: { $0.fingerprint == hostFingerprint }) else {
+            EventLog.write("host \(hostFingerprint) is not paired with this iPad")
+            fail(.notRecognized)
+            return
+        }
+        mode = .session(host)
         do {
             let keys = try SessionKeys.derive(
                 pairingKey: SymmetricKey(data: host.pairingKey),

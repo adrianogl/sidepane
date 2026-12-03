@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
     private var lastAttempt: ConnectionAttempt?
+    private var pairingFallback: HostAddress?
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
@@ -90,11 +91,17 @@ final class AppModel: ObservableObject {
         lastAttempt = .address(address)
         failuresSinceStreaming = 0
         connectingTargetID = address.host
-        guard let savedHost = store.host(at: address) else {
+        if let savedHost = store.host(at: address) {
+            startSession(ActiveSession(host: savedHost, endpoint: address.endpoint))
+            return
+        }
+        guard let anyHost = store.hosts.first else {
             startPairing(endpoint: address.endpoint)
             return
         }
-        startSession(ActiveSession(host: savedHost, endpoint: address.endpoint))
+        EventLog.write("new address \(address.host), trying paired hosts before pairing")
+        pairingFallback = address
+        startSession(ActiveSession(host: anyHost, endpoint: address.endpoint))
     }
 
     func retryLastConnection() {
@@ -129,6 +136,7 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() {
+        pairingFallback = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         connection?.leave()
@@ -175,9 +183,11 @@ final class AppModel: ObservableObject {
     }
 
     private func makeConnection(endpoint: NWEndpoint, mode: HostConnectionMode) -> HostConnection {
-        HostConnection(endpoint: endpoint, mode: mode, identity: identity, display: display, pipeline: pipeline, clock: clock) { [weak self] sender, event in
+        let connection = HostConnection(endpoint: endpoint, mode: mode, identity: identity, display: display, pipeline: pipeline, clock: clock) { [weak self] sender, event in
             self?.handle(event, from: sender)
         }
+        connection.knownHosts = store.hosts
+        return connection
     }
 
     private func handle(_ event: HostConnectionEvent, from sender: HostConnection) {
@@ -195,16 +205,23 @@ final class AppModel: ObservableObject {
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
         case let .streaming(host, address, videoSize):
             EventLog.write("streaming from \(sender.endpoint)")
+            pairingFallback = nil
+            if activeSession?.host != host, let endpoint = activeSession?.endpoint {
+                activeSession = ActiveSession(host: host, endpoint: endpoint)
+            }
             connectingTargetID = nil
             failuresSinceStreaming = 0
             touchInputView.videoSize = videoSize
-            if let address {
+            if let address, !address.isTailscale || store.tailscaleAddress(for: host.fingerprint) == nil {
                 store.setLastAddress(address, for: host.fingerprint)
                 rebuildTargets()
             }
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
-        case let .hostDetails(fingerprint, modelName, artwork):
+        case let .hostDetails(fingerprint, modelName, tailscaleName, artwork):
             store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)
+            if !tailscaleName.isEmpty {
+                store.setLastAddress(HostAddress(host: tailscaleName), for: fingerprint)
+            }
             rebuildTargets()
         case let .failed(failure):
             connection = nil
@@ -214,6 +231,14 @@ final class AppModel: ObservableObject {
 
     private func handleFailure(_ failure: ConnectionFailure) {
         EventLog.write("connection failed: \(failure)")
+        if let address = pairingFallback {
+            pairingFallback = nil
+            if failure == .notRecognized {
+                activeSession = nil
+                startPairing(endpoint: address.endpoint)
+                return
+            }
+        }
         failuresSinceStreaming += 1
         let wiredKeepsFailing = failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback
         if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
@@ -290,7 +315,7 @@ final class AppModel: ObservableObject {
         let savedTargets = store.hosts
             .filter { !discoveredFingerprints.contains($0.fingerprint) }
             .compactMap { host -> HostTarget? in
-                guard let address = store.lastAddress(for: host.fingerprint) else { return nil }
+                guard let address = store.tailscaleAddress(for: host.fingerprint) ?? store.lastAddress(for: host.fingerprint) else { return nil }
                 return HostTarget(
                     id: "saved:\(host.fingerprint)",
                     name: host.name,

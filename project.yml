@@ -73,3 +73,25 @@ targets:
         PRODUCT_NAME: SidePane
         TARGETED_DEVICE_FAMILY: "2"
         SUPPORTS_MACCATALYST: NO
+  SidePaneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ClientTests
+    dependencies:
+      - target: SidePane
+      - package: SidePaneKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aglv.sidepane.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SidePane.app/SidePane
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SidePane:
+    build:
+      targets:
+        SidePane: all
+    test:
+      targets:
+        - SidePaneTests

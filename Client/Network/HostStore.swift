@@ -7,10 +7,11 @@ final class HostStore {
     let privateKey: Curve25519.KeyAgreement.PrivateKey
     let deviceID: UUID
     private(set) var hosts: [SavedHost]
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private var artworkCache: [String: UIImage] = [:]
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         privateKey = Self.loadPrivateKey()
         deviceID = Self.loadDeviceID()
         hosts = Self.read(NetworkConstants.hostsAccount).flatMap { try? JSONDecoder().decode([SavedHost].self, from: $0) } ?? []

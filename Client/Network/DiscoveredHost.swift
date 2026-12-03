@@ -8,6 +8,14 @@ struct DiscoveredHost: Hashable {
     let wiredAddress: IPv4Address?
     let modelName: String?
 
+    init(name: String, fingerprint: String?, endpoint: NWEndpoint, wiredAddress: IPv4Address?, modelName: String?) {
+        self.name = name
+        self.fingerprint = fingerprint
+        self.endpoint = endpoint
+        self.wiredAddress = wiredAddress
+        self.modelName = modelName
+    }
+
     init?(result: NWBrowser.Result) {
         guard case let .service(name, _, _, _) = result.endpoint else { return nil }
         self.name = name

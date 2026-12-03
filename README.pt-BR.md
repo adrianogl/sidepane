@@ -109,6 +109,12 @@ swift test                       # testes unitários
 swift test -c release            # inclui os orçamentos de desempenho
 ```
 
+Testes do app do iPad, no simulador:
+
+```sh
+xcodebuild test -scheme SidePane -destination 'platform=iOS Simulator,name=iPad Air 13-inch (M4)'
+```
+
 ## Debug
 
 Os dois apps aceitam launch arguments (Xcode › Scheme › Arguments, ou depois do caminho do binário):

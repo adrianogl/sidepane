@@ -8,6 +8,7 @@ final class HostConnection {
     private var mode: HostConnectionMode
     var knownHosts: [SavedHost] = []
     var connectTimeout = NetworkConstants.connectTimeout
+    private var pendingStream: PendingStream?
 
     private var pongTimeoutNanoseconds: UInt64 {
         HostAddress(endpoint: endpoint)?.isTailscale == true ? NetworkConstants.tailscalePongTimeoutNanoseconds : NetworkConstants.pongTimeoutNanoseconds
@@ -224,8 +225,17 @@ final class HostConnection {
         for frame in frames {
             guard phase != .closed else { return }
             guard let message = decode(frame) else {
+                guard pendingStream == nil else {
+                    EventLog.write("first sealed message from host failed to open")
+                    fail(.notRecognized)
+                    return
+                }
                 fail(phase == .established ? .dropped : .protocolError)
                 return
+            }
+            if phase == .established, let pending = pendingStream {
+                pendingStream = nil
+                emit(.streaming(pending.host, pending.address, videoSize: pending.videoSize))
             }
             handle(message)
         }
@@ -355,7 +365,7 @@ final class HostConnection {
         lastPongAt = DispatchTime.now().uptimeNanoseconds
         sendPing()
         startPingTimer()
-        emit(.streaming(host, HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize))
+        pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize)
     }
 
     private func byeReceived(_ reason: ByeReason) {

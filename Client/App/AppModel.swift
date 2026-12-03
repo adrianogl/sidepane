@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     private var didHandleLaunchOptions = false
     private var lastAttempt: ConnectionAttempt?
     private var pairingFallback: HostAddress?
+    private var reconnectingSince: ContinuousClock.Instant?
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
@@ -134,6 +135,7 @@ final class AppModel: ObservableObject {
 
     func disconnect() {
         pairingFallback = nil
+        reconnectingSince = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         connection?.leave()
@@ -149,6 +151,7 @@ final class AppModel: ObservableObject {
         switch phase {
         case .background:
             EventLog.write("app went to background, leaving session")
+            reconnectingSince = nil
             reconnectTask?.cancel()
             reconnectTask = nil
             connection?.leave()
@@ -157,6 +160,7 @@ final class AppModel: ObservableObject {
             screen = .stream(status)
         case .active:
             guard connection == nil else { return }
+            reconnectingSince = nil
             status.isReconnecting = true
             screen = .stream(status)
             reconnect()
@@ -206,6 +210,7 @@ final class AppModel: ObservableObject {
         case let .streaming(host, address, videoSize):
             EventLog.write("streaming from \(sender.endpoint)")
             pairingFallback = nil
+            reconnectingSince = nil
             if let session = activeSession {
                 activeSession = session.route.first.map {
                     ActiveSession(host: host, endpoint: $0, fallbackEndpoints: Array(session.route.dropFirst()), route: session.route)
@@ -250,6 +255,18 @@ final class AppModel: ObservableObject {
             return
         }
         let notice = failure == .displayUnavailable ? failure.message : nil
+        if case .stream = screen, failure.allowsReconnect, failure != .displayUnavailable, activeSession != nil, reconnectGaveUp() {
+            EventLog.write("giving up reconnecting after \(NetworkConstants.reconnectGiveUpAfter)")
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            reconnectingSince = nil
+            connectingTargetID = nil
+            activeSession = nil
+            pipeline.stop()
+            screen = .hosts
+            alertMessage = failure.message
+            return
+        }
         if case var .stream(status) = screen, failure.allowsReconnect, activeSession != nil {
             status.isReconnecting = true
             status.notice = notice
@@ -268,6 +285,15 @@ final class AppModel: ObservableObject {
         activeSession = nil
         screen = .hosts
         alertMessage = failure.message
+    }
+
+    private func reconnectGaveUp() -> Bool {
+        let now = ContinuousClock.now
+        guard let since = reconnectingSince else {
+            reconnectingSince = now
+            return false
+        }
+        return now - since >= NetworkConstants.reconnectGiveUpAfter
     }
 
     private func scheduleReconnect() {

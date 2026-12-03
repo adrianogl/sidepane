@@ -21,6 +21,7 @@ enum NetworkConstants {
     static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000
     static let tailscalePongTimeoutNanoseconds: UInt64 = 8_000_000_000
     static let reconnectDelay: Duration = .seconds(1)
+    static let reconnectGiveUpAfter: Duration = .seconds(60)
     static let failuresBeforeBonjourFallback = 3
     static let tailscaleSuffix = ".ts.net"
     static let tailscaleIPv6Prefix = "fd7a:115c:a1e0:"

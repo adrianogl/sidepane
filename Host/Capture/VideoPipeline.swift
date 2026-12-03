@@ -44,7 +44,7 @@ final class VideoPipeline: @unchecked Sendable {
 
     func apply(profile: BitrateProfile, isDegraded: Bool = false) {
         let frameRate = profile.frameRate(isDegraded: isDegraded)
-        encoder.setBitRate(profile.bitRate)
+        encoder.setBitRate(profile.bitRate(isDegraded: isDegraded))
         encoder.setFrameRate(frameRate)
         let source = source
         lock.withLock {

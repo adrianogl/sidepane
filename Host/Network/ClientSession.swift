@@ -18,6 +18,8 @@ final class ClientSession {
     private var lastSealedAt: UInt64 = 0
     private var profile: BitrateProfile?
     private var lossHysteresis = LossHysteresis()
+    private var congestion = CongestionMonitor()
+    private var isDegraded = false
     private(set) var deviceName = ""
 
     var isAwaitingHandshake: Bool {
@@ -347,6 +349,9 @@ final class ClientSession {
                     guard let self else { return }
                     self.server.reportFrameRate(framesPerSecond, from: self)
                 }
+            },
+            onRetransmitStats: { [weak self] sent, retransmitted in
+                queue.async { self?.handleRetransmitStats(sent: sent, retransmitted: retransmitted) }
             }
         )
         let profile = BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)"))
@@ -399,12 +404,29 @@ final class ClientSession {
     }
 
     private func handleLossReport(received: UInt32, lost: UInt32) {
-        guard let profile, let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
-        let wasDegraded = lossHysteresis.isDegraded
-        let isDegraded = lossHysteresis.record(received: received, lost: lost)
-        guard isDegraded != wasDegraded else { return }
-        server.pipeline?.apply(profile: profile, isDegraded: isDegraded)
-        NSLog("SidePane: loss %.1f%% received=%u lost=%u, frame rate now %d fps", lossRatio * 100, received, lost, profile.frameRate(isDegraded: isDegraded))
+        guard let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
+        lossHysteresis.record(received: received, lost: lost)
+        updateDegradation(reason: String(format: "loss %.1f%% received=%u lost=%u", lossRatio * 100, received, lost))
+    }
+
+    private func handleRetransmitStats(sent: Int, retransmitted: Int) {
+        guard !isClosed else { return }
+        congestion.record(datagramsSent: sent, retransmitted: retransmitted)
+        updateDegradation(reason: "retransmitted \(retransmitted) of \(sent) datagrams")
+    }
+
+    private func updateDegradation(reason: String) {
+        guard let profile else { return }
+        let shouldDegrade = lossHysteresis.isDegraded || congestion.isCongested
+        guard shouldDegrade != isDegraded else { return }
+        isDegraded = shouldDegrade
+        server.pipeline?.apply(profile: profile, isDegraded: shouldDegrade)
+        NSLog(
+            "SidePane: %@, now %d fps at %d Mbps",
+            reason,
+            profile.frameRate(isDegraded: shouldDegrade),
+            profile.bitRate(isDegraded: shouldDegrade) / 1_000_000
+        )
     }
 
     private func forwardKeyframeRequest() {

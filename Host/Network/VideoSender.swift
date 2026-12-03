@@ -9,6 +9,7 @@ final class VideoSender: @unchecked Sendable {
     private let requestKeyframe: @Sendable () -> Void
     private let onFailure: () -> Void
     private let onFrameRate: (Double) -> Void
+    private let onRetransmitStats: (Int, Int) -> Void
     private var sealer: VideoDatagramSealer
     private var pacingTimer: DispatchSourceTimer?
     private var statsTimer: DispatchSourceTimer?
@@ -36,7 +37,8 @@ final class VideoSender: @unchecked Sendable {
         videoKey: SymmetricKey,
         requestKeyframe: @escaping @Sendable () -> Void,
         onFailure: @escaping () -> Void,
-        onFrameRate: @escaping (Double) -> Void
+        onFrameRate: @escaping (Double) -> Void,
+        onRetransmitStats: @escaping (Int, Int) -> Void
     ) {
         let parameters = NWParameters.udp
         parameters.serviceClass = .interactiveVideo
@@ -45,6 +47,7 @@ final class VideoSender: @unchecked Sendable {
         self.requestKeyframe = requestKeyframe
         self.onFailure = onFailure
         self.onFrameRate = onFrameRate
+        self.onRetransmitStats = onRetransmitStats
     }
 
     func start() {
@@ -220,6 +223,7 @@ final class VideoSender: @unchecked Sendable {
     private func logStats() {
         let seconds = NetworkConstants.statsIntervalSeconds
         onFrameRate(Double(stats.framesSent) / seconds)
+        onRetransmitStats(stats.datagramsSent + stats.datagramsRetransmitted, stats.datagramsRetransmitted)
         NSLog(
             "SidePane: stream fps=%.1f mbps=%.2f keyframes=%d keyframe_requests=%d retransmitted=%d nacks=%d again=%d encode_p50_us=%llu encode_p95_us=%llu datagrams=%d dropped=%d",
             Double(stats.framesSent) / seconds,

@@ -34,7 +34,7 @@ O encoder é o gargalo. Numa rede de verdade, a latência do Wi-Fi soma a esses 
 Regras que o código segue no caminho de cada frame:
 
 - Nenhuma cópia de pixel. Captura, encode e decode trabalham sobre buffers com IOSurface.
-- O frame mais novo vence. Frame atrasado é descartado, não entra em fila.
+- Frames são decodificados em ordem, numa fila curta. Fila cheia descarta tudo e pede keyframe.
 - Sem keyframe periódico. Keyframe só no início e sob demanda depois de perda.
 - As filas de vídeo rodam com QoS `userInteractive`, e frames grandes saem em poucas rajadas espaçadas para não estourar o buffer do Wi-Fi.
 - Os testes de desempenho rodam em build release e falham quando um orçamento é ultrapassado.

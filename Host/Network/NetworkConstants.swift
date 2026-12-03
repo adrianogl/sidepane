@@ -13,6 +13,10 @@ enum NetworkConstants {
     static let pacingBitsPerSecond = 200_000_000
     static let maxPendingFrames = 3
     static let retransmitHistoryFrames = 16
+    static let congestionMinDatagrams = 500
+    static let congestionRetransmitRatio = 0.10
+    static let congestionRecoverRatio = 0.03
+    static let congestionRecoverWindows = 3
     static let singleBurstMaxDatagrams = 16
     static let pacingLeeway = DispatchTimeInterval.microseconds(100)
     static let advertisementRefreshInterval = DispatchTimeInterval.seconds(5)

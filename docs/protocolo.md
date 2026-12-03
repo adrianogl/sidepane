@@ -42,7 +42,7 @@ Gravação no Keychain:
 6. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
    - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms. O cliente não pede outro enquanto espera o frame-chave pedido, exceto se ele não chegar em 500 ms (`KeyframeRequestGate`).
-   - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). A contagem começa no primeiro frame-chave da sessão, e período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%.
+   - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). A contagem começa no primeiro frame-chave da sessão, e período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%. O host também olha os próprios reenvios a cada 2 s: com pelo menos 500 datagramas na janela e mais de 10% reenviados, baixa para 30 fps e metade da taxa do perfil, e só volta depois de 3 janelas seguidas com no máximo 3% de reenvio. Basta um dos dois sinais para o perfil ficar reduzido.
    - `input(InputEvent)` para cada evento de toque ou do trackpad (ver [Input](#input)).
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
@@ -132,7 +132,7 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - A cada 5 ms o cliente confere os frames pendentes. Pedaço faltando abaixo do maior índice recebido já entra no `nack`, porque o host manda em ordem. O resto do frame entra quando já chegou pacote de frame mais novo ou quando o frame ficou 8 ms sem receber nada.
 - O mesmo frame só é pedido de novo depois de 25 ms, com no máximo 512 pedaços por `nack`.
 - Frame incompleto há mais de 100 ms (contando do primeiro pacote dele, ou do primeiro pacote de um frame mais novo quando nenhum pedaço dele chegou) vira `.lost`: o cliente marca a referência como quebrada, pede frame-chave e libera os frames seguintes.
-- Política de frame mais novo: se ainda houver um decode em andamento quando chega um frame novo, o novo entra numa vaga única de "próximo" e substitui o que estiver lá. Descartar um P-frame quebra a cadeia de referência, então depois de um descarte o cliente pede frame-chave.
+- Fila em ordem: se ainda houver um decode em andamento quando chega um frame novo, ele entra numa fila de até 30 frames, decodificados na ordem de chegada. Frame-chave esvazia a fila. Fila cheia descarta tudo e pede frame-chave, porque descartar um P-frame quebra a cadeia de referência.
 
 ## Portas e constantes
 

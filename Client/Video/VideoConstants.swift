@@ -6,6 +6,7 @@ import VideoToolbox
 
 enum VideoConstants {
     static let queueLabel = "dev.aglv.sidepane.video"
+    static let maxQueuedFrames = 30
     static let expiryInterval: DispatchTimeInterval = .milliseconds(5)
     static let telemetryInterval: DispatchTimeInterval = .seconds(2)
     static let lossReportInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.lossReportInterval.components.seconds))

@@ -34,7 +34,7 @@ The encoder is the bottleneck. On a real network, Wi-Fi latency adds on top.
 Rules the code follows on the frame path:
 
 - No pixel copies. Capture, encode and decode all work on IOSurface-backed buffers.
-- The newest frame wins. A frame that falls behind is dropped instead of queued.
+- Frames are decoded in order from a short queue. A full queue is flushed and a keyframe is requested.
 - No periodic keyframes. Keyframes go out at the start and on request after loss.
 - Video queues run at `userInteractive` QoS, and large frames are paced in a few bursts so they don't overflow the Wi-Fi buffer.
 - Performance tests run in release builds and fail when a budget is exceeded.

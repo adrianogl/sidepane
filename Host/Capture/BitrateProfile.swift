@@ -14,6 +14,10 @@ struct BitrateProfile: Equatable {
         frameRate = EncoderConstants.frameRate
     }
 
+    func bitRate(isDegraded: Bool) -> Int {
+        isDegraded ? bitRate / EncoderConstants.degradedBitRateDivisor : bitRate
+    }
+
     func frameRate(isDegraded: Bool) -> Int32 {
         isDegraded ? min(frameRate, EncoderConstants.degradedFrameRate) : frameRate
     }

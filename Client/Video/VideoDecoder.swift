@@ -19,7 +19,7 @@ final class VideoDecoder {
     private var needsKeyframe = true
     private var isDecoding = false
     private var decodeSequence = 0
-    private var pending: PendingFrame?
+    private var pending: [PendingFrame] = []
 
     init(queue: DispatchQueue, renderer: AVSampleBufferVideoRenderer) {
         self.queue = queue
@@ -33,7 +33,7 @@ final class VideoDecoder {
 
     func prepareForNewStream() {
         needsKeyframe = true
-        pending = nil
+        pending.removeAll()
     }
 
     func markReferenceBroken() {
@@ -61,19 +61,21 @@ final class VideoDecoder {
             decode(incoming)
             return
         }
-        guard pending != nil else {
-            pending = incoming
+        if frame.isKeyframe {
+            pending.forEach { _ in onDropped?() }
+            pending = [incoming]
             return
         }
-        onDropped?()
-        guard !frame.isKeyframe else {
-            pending = incoming
+        guard pending.count < VideoConstants.maxQueuedFrames else {
+            for _ in 0...pending.count {
+                onDropped?()
+            }
+            pending.removeAll()
+            needsKeyframe = true
+            onKeyframeNeeded?(.loss)
             return
         }
-        onDropped?()
-        pending = nil
-        needsKeyframe = true
-        onKeyframeNeeded?(.loss)
+        pending.append(incoming)
     }
 
     private func decode(_ item: PendingFrame) {
@@ -127,9 +129,8 @@ final class VideoDecoder {
                     enqueuedAt: enqueuedAt
                 ))
             }
-            guard let next = self.pending else { return }
-            self.pending = nil
-            self.decode(next)
+            guard !self.pending.isEmpty else { return }
+            self.decode(self.pending.removeFirst())
         }
     }
 
@@ -223,8 +224,11 @@ final class VideoDecoder {
     }
 
     private func keepPendingOnlyIfKeyframe() {
-        guard pending?.frame.isKeyframe != true else { return }
-        pending = nil
+        guard let keyframeIndex = pending.lastIndex(where: { $0.frame.isKeyframe }) else {
+            pending.removeAll()
+            return
+        }
+        pending.removeFirst(keyframeIndex)
     }
 
     private static func markDisplayImmediately(_ sampleBuffer: CMSampleBuffer) {

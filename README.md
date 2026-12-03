@@ -14,13 +14,26 @@ The Mac app creates a virtual display the size of the iPad, captures it with Scr
   <img src="docs/images/ipad-sintetico.png" alt="iPad simulator showing the synthetic test stream: a millisecond clock, a frame counter and a sweeping bar" width="560">
 </p>
 
-> **Status: prototype.** Pairing, the encrypted session and the video path run end to end against the synthetic source. Capturing the real virtual display, touch as mouse and the menu bar flow are still in progress.
+> **Status: prototype in daily use.** Virtual display, touch, the keyboard and trackpad cover, the menu bar and reconnection work on a real iPad. Use away from home over a phone hotspot is still being validated.
 
 ## Latency
 
 Latency is the main design goal. The target is **under 35 ms** from the Mac's screen to the iPad's.
 
-Measured on a Mac mini M4 with the synthetic source and the client in the iPad simulator on the same machine (loopback, so no Wi-Fi):
+Measured on a Mac mini M4 with a 13" iPad over home Wi-Fi, with continuous animation on screen (testufo.com), for 1 minute:
+
+| Metric | Value |
+| --- | --- |
+| Virtual display | 3180×2384, HEVC at 40 Mbps |
+| fps on the iPad | 60.0 |
+| Encode | p50 ~12 ms, p95 ~14 ms |
+| Hardware decode | p50 ~3.8 ms |
+| **Capture → display** | **p50 13.9 ms, p95 16.0 ms** |
+| Loss | 0 |
+
+These numbers depend on AWDL being off (see [Known issues](#known-issues)).
+
+Measured with the synthetic source and the client in the iPad simulator on the same machine (loopback, so no Wi-Fi):
 
 | Stage | p50 |
 | --- | --- |
@@ -29,7 +42,7 @@ Measured on a Mac mini M4 with the synthetic source and the client in the iPad s
 | Hardware decode | ~1.7 ms |
 | **Capture → display** | **16.6 ms** (p95 17.8 ms) |
 
-The encoder is the bottleneck. On a real network, Wi-Fi latency adds on top.
+The encoder is the slowest stage.
 
 Rules the code follows on the frame path:
 
@@ -43,13 +56,13 @@ Rules the code follows on the frame path:
 
 ```
 Mac (SidePaneHost)                                    iPad (SidePane)
-CGVirtualDisplay 2732×2048 @ 60 Hz
+CGVirtualDisplay at the iPad's native size @ 60 Hz
   → ScreenCaptureKit (420v, IOSurface)
   → VideoToolbox HEVC, constant bit rate
   → Annex B → packetize (1200 B) → AES-GCM  ── UDP ──→ open → reassemble → VTDecompressionSession
                                                         → AVSampleBufferDisplayLayer
 TCP :52360  ←── pairing, hello, ping/pong, keyframe requests, input ──→
-Bonjour _sidepane._tcp (TXT pk = host key fingerprint)
+Bonjour _sidepane._tcp (TXT pk = host key fingerprint, wired = Ethernet IP, model)
 ```
 
 | Folder | What's in it |
@@ -60,6 +73,12 @@ Bonjour _sidepane._tcp (TXT pk = host key fingerprint)
 | `docs/protocolo.md` | The session contract between host and client (Portuguese) |
 | `docs/identidade/` | Icon layers, menu bar symbols and the visual identity spec |
 | `site/` | Landing page, deployed to Cloudflare with `wrangler.jsonc` |
+
+## Connecting
+
+On the same network, the iPad finds the Mac over Bonjour. If the Mac is on Ethernet and its IP is in the same subnet as the iPad's Wi-Fi, the iPad connects straight to that IP and falls back to the Bonjour address if it can't.
+
+Away from home, the connection goes over [Tailscale](https://tailscale.com), which has to be installed and on in both devices. On every session the Mac sends the iPad its Tailscale name (`<mac>.<tailnet>.ts.net`). After one connection at home, the Mac's card shows "via Tailscale" on any other network, with no address to type. Over Tailscale, video runs at 12 Mbps. To connect away from home without having connected at home first, use "Adicionar endereço" with the Mac's name or `100.x` IP. If the iPad is already paired with that Mac, it recognizes the Mac by its key and doesn't ask to pair again.
 
 ## Security
 
@@ -102,6 +121,8 @@ Both apps take launch arguments (Xcode › Scheme › Arguments, or after the bi
 | Client | `-autoConnect <host[:port]>` | Connects to an address at launch, skipping the host list |
 | Client | `-autoAcceptPairing YES` | Accepts the pairing code without the tap (testing only) |
 | Client | `-showTelemetryHUD YES` | Opens the stream screen with the telemetry HUD on and zeroed values, without a host (debug builds only) |
+| Client | `-mockHostList <folder>` | Shows four sample Macs in the list, with the PNG images from the folder, no network (debug builds only) |
+| Client | `-mockHostCount <n>` | With `-mockHostList`, shows only the first `n` Macs; `0` shows the empty list |
 
 End-to-end on one Mac, with the client in the simulator:
 
@@ -110,7 +131,7 @@ End-to-end on one Mac, with the client in the simulator:
 xcrun simctl launch --console-pty booted dev.aglv.sidepane -autoConnect 127.0.0.1 -autoAcceptPairing YES
 ```
 
-Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bitrate, loss, drops, encode/decode percentiles and capture-to-display latency.
+Every 2 seconds, the host logs a stats line with the `SidePane:` prefix (fps, bitrate, retransmissions, encode percentiles) and the client writes its own to `Documents/events.log` (fps, bitrate, loss, drops, decode and capture-to-display latency).
 
 With `-networkProbe YES`, the host replaces each session's video with a network test of about 60 seconds: it sends packets at 5, 20, 50, 100 and 200 Mbps, in bursts of 16 and of 2, then goes back to video. The client counts what arrived in each phase and writes the loss to `Documents/probe.log`. The reason for every dropped connection goes to `Documents/events.log`. Both files live in the app container and come out with `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier dev.aglv.sidepane`.
 
@@ -125,6 +146,6 @@ With `-networkProbe YES`, the host replaces each session's video with a network 
 ## Known issues
 
 - On macOS 27.2, a `CGVirtualDisplay` is never removed: releasing it, quitting the host, disabling it (`SLSConfigureDisplayEnabled`) and mirroring or moving it all leave the screen in place, and reconfiguration fails with error 1014. Logging out clears them. The host reuses the screen it already created for each iPad size, so turning the extra display off and on doesn't add more, but each host launch leaves one behind. Recreating one with the same serial fails. The host turns off virtual screens it isn't using and remembers the last iPad size, so it starts with the right screen.
-- With Cursor and Keyboard (Universal Control), AirDrop or AirPlay Receiver on, the iPad's Wi-Fi leaves the router's channel for AWDL and loses about 25% of packets at any rate. Handoff alone doesn't affect it.
+- With Cursor and Keyboard (Universal Control), AirDrop or AirPlay Receiver on, the iPad's Wi-Fi leaves the router's channel for AWDL and loses about 25% of packets at any rate. Turn off Cursor and Keyboard on the iPad (Settings › General › AirPlay & Continuity) and on the Mac, AirDrop on both and AirPlay Receiver on the Mac. Handoff alone doesn't affect it.
 - With "Desligar monitores com o iPad" on in the menu (the default), the host turns the other monitors off when the iPad connects and makes the iPad screen the main display. It turns them back on when the iPad disconnects, on quit, and on SIGTERM, SIGINT or SIGHUP. If the host crashes or gets SIGKILL while the iPad is connected, the monitors stay off: open SidePane Host again (it turns them on at launch) or unplug and replug the monitor cable.
 - `CGVirtualDisplay` is a private API, so the Mac app can't go to the Mac App Store.

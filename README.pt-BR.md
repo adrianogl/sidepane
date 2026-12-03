@@ -14,13 +14,26 @@ O app do Mac cria uma tela virtual do tamanho do iPad, captura com ScreenCapture
   <img src="docs/images/ipad-sintetico.png" alt="Simulador do iPad mostrando o vídeo de teste sintético: um cronômetro em milissegundos, um contador de frames e uma barra que varre a tela" width="560">
 </p>
 
-> **Status: protótipo.** Pareamento, sessão cifrada e vídeo já rodam de ponta a ponta com a fonte sintética. Captura da tela virtual de verdade, toque como mouse e o fluxo da barra de menus ainda estão em andamento.
+> **Status: protótipo em uso.** Tela virtual, toque, teclado e trackpad da capa, barra de menus e reconexão funcionam num iPad real. Falta validar o uso fora de casa pelo hotspot do celular.
 
 ## Latência
 
 Latência é a prioridade do projeto. A meta é ficar **abaixo de 35 ms** da tela do Mac até a tela do iPad.
 
-Medido num Mac mini M4 com a fonte sintética e o cliente no simulador do iPad na mesma máquina (loopback, sem Wi-Fi no meio):
+Medido num Mac mini M4 com um iPad de 13" pelo Wi-Fi de casa, com uma animação contínua na tela (testufo.com), por 1 minuto:
+
+| Medida | Valor |
+| --- | --- |
+| Tela virtual | 3180×2384, HEVC a 40 Mbps |
+| fps no iPad | 60,0 |
+| Encode | p50 ~12 ms, p95 ~14 ms |
+| Decode em hardware | p50 ~3,8 ms |
+| **Captura → exibição** | **p50 13,9 ms, p95 16,0 ms** |
+| Perda | 0 |
+
+Esses números dependem de desligar o AWDL (ver [Problemas conhecidos](#problemas-conhecidos)).
+
+Medido com a fonte sintética e o cliente no simulador do iPad na mesma máquina (loopback, sem Wi-Fi no meio):
 
 | Etapa | p50 |
 | --- | --- |
@@ -29,7 +42,7 @@ Medido num Mac mini M4 com a fonte sintética e o cliente no simulador do iPad n
 | Decode em hardware | ~1,7 ms |
 | **Captura → exibição** | **16,6 ms** (p95 17,8 ms) |
 
-O encoder é o gargalo. Numa rede de verdade, a latência do Wi-Fi soma a esses números.
+O encoder é a etapa mais lenta.
 
 Regras que o código segue no caminho de cada frame:
 
@@ -43,13 +56,13 @@ Regras que o código segue no caminho de cada frame:
 
 ```
 Mac (SidePaneHost)                                    iPad (SidePane)
-CGVirtualDisplay 2732×2048 @ 60 Hz
+CGVirtualDisplay no tamanho nativo do iPad @ 60 Hz
   → ScreenCaptureKit (420v, IOSurface)
   → VideoToolbox HEVC, constant bit rate
   → Annex B → pacotes (1200 B) → AES-GCM  ── UDP ──→ abre → remonta → VTDecompressionSession
                                                      → AVSampleBufferDisplayLayer
 TCP :52360  ←── pareamento, hello, ping/pong, pedido de keyframe, input ──→
-Bonjour _sidepane._tcp (TXT pk = fingerprint da chave do host)
+Bonjour _sidepane._tcp (TXT pk = fingerprint da chave do host, wired = IP da Ethernet, model)
 ```
 
 | Pasta | Conteúdo |
@@ -60,6 +73,12 @@ Bonjour _sidepane._tcp (TXT pk = fingerprint da chave do host)
 | `docs/protocolo.md` | O contrato de sessão entre host e cliente |
 | `docs/identidade/` | Camadas do ícone, símbolos da barra de menus e a spec da identidade visual |
 | `site/` | Landing page, publicada na Cloudflare pelo `wrangler.jsonc` |
+
+## Conexão
+
+Na mesma rede, o iPad acha o Mac pelo Bonjour. Se o Mac estiver no cabo de rede e o IP dele estiver na mesma sub-rede do Wi-Fi do iPad, o iPad conecta direto nesse IP; se não der, usa o endereço do Bonjour.
+
+Fora de casa, a conexão vai pelo [Tailscale](https://tailscale.com), que precisa estar instalado e ligado nos dois aparelhos. A cada sessão o Mac manda ao iPad o próprio nome no Tailscale (`<mac>.<rede>.ts.net`). Depois de uma conexão em casa, o cartão do Mac aparece como "via Tailscale" em qualquer outra rede, sem digitar endereço. Pelo Tailscale o vídeo vai a 12 Mbps. Para conectar fora de casa sem ter conectado em casa antes, use "Adicionar endereço" com o nome ou o IP `100.x` do Mac. Se o iPad já for pareado com esse Mac, ele reconhece o Mac pela chave e não pede pareamento de novo.
 
 ## Segurança
 
@@ -102,6 +121,8 @@ Os dois apps aceitam launch arguments (Xcode › Scheme › Arguments, ou depois
 | Cliente | `-autoConnect <host[:porta]>` | Conecta num endereço no launch, sem passar pela lista de Macs |
 | Cliente | `-autoAcceptPairing YES` | Aceita o código de pareamento sem o toque (só para teste) |
 | Cliente | `-showTelemetryHUD YES` | Abre a tela de stream com a HUD de telemetria ligada e valores zerados, sem host (só em build debug) |
+| Cliente | `-mockHostList <pasta>` | Mostra quatro Macs de exemplo na lista, com as imagens PNG da pasta, sem rede (só em build debug) |
+| Cliente | `-mockHostCount <n>` | Com `-mockHostList`, mostra só os primeiros `n` Macs; `0` mostra a lista vazia |
 
 Ponta a ponta num Mac só, com o cliente no simulador:
 
@@ -110,7 +131,7 @@ Ponta a ponta num Mac só, com o cliente no simulador:
 xcrun simctl launch --console-pty booted dev.aglv.sidepane -autoConnect 127.0.0.1 -autoAcceptPairing YES
 ```
 
-Os dois apps logam uma linha de stats a cada 2 segundos com o prefixo `SidePane:`: fps, bitrate, perda, descartes, percentis de encode e decode e a latência da captura até a exibição.
+A cada 2 segundos, o host loga uma linha de stats com o prefixo `SidePane:` (fps, bitrate, reenvios, percentis de encode) e o cliente grava a dele em `Documents/events.log` (fps, bitrate, perda, descartes, decode e a latência da captura até a exibição).
 
 Com `-networkProbe YES`, o host troca o vídeo de cada sessão por um teste de rede de uns 60 segundos: manda pacotes a 5, 20, 50, 100 e 200 Mbps, em rajadas de 16 e de 2, e depois volta ao vídeo. O cliente conta o que chegou em cada fase e grava a perda em `Documents/probe.log`. O motivo de cada queda de conexão vai para `Documents/events.log`. Os dois arquivos ficam no container do app e saem com `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier dev.aglv.sidepane`.
 
@@ -125,6 +146,6 @@ Com `-networkProbe YES`, o host troca o vídeo de cada sessão por um teste de r
 ## Problemas conhecidos
 
 - No macOS 27.2, um `CGVirtualDisplay` nunca é removido. A tela continua lá depois de soltar o objeto, de fechar o host, de desligá-la (`SLSConfigureDisplayEnabled`) e de tentar espelhá-la ou movê-la, e a reconfiguração falha com o erro 1014. Encerrar a sessão do Mac limpa essas telas. O host reaproveita a tela que já criou para cada tamanho de iPad, então desligar e ligar a tela extra não cria outra, mas cada vez que o host abre fica uma tela a mais. Criar outra com o mesmo serial falha. O host desliga as telas virtuais que não estão em uso e guarda o tamanho do último iPad, para abrir já com a tela certa.
-- Com Cursor e Teclado (Controle Universal), AirDrop ou Receptor AirPlay ligados, o Wi-Fi do iPad sai do canal do roteador para o AWDL e perde cerca de 25% dos pacotes, a qualquer taxa. O Handoff sozinho não afeta.
+- Com Cursor e Teclado (Controle Universal), AirDrop ou Receptor AirPlay ligados, o Wi-Fi do iPad sai do canal do roteador para o AWDL e perde cerca de 25% dos pacotes, a qualquer taxa. Desligue o Cursor e Teclado no iPad (Ajustes › Geral › AirPlay e Continuidade) e no Mac, o AirDrop nos dois e o Receptor AirPlay no Mac. O Handoff sozinho não afeta.
 - Com "Desligar monitores com o iPad" ligado no menu (padrão), o host desliga os outros monitores quando o iPad conecta e torna a tela do iPad a principal. Ele religa os monitores quando o iPad desconecta, ao sair do app e ao receber SIGTERM, SIGINT ou SIGHUP. Se o host travar ou levar SIGKILL com o iPad conectado, os monitores ficam desligados: abra o SidePane Host de novo (ele religa ao abrir) ou desconecte e reconecte o cabo do monitor.
 - `CGVirtualDisplay` é API privada, então o app do Mac não pode ir para a Mac App Store.

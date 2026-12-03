@@ -124,6 +124,10 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - O host passa ao encoder um `presentationTimeStamp` que avança pelo intervalo real entre capturas, limitado a 100 ms (`PresentationTimeline`). Sem esse limite, o controle de taxa em bit rate constante acumula a banda do tempo parado (sessão pausada ou tela estática) e a gasta nos primeiros frames. O `captureTimestamp` do pacote continua sendo o horário real da captura.
 - Envio espaçado: o host manda cada frame em rajadas de até 16 datagramas, espalhadas por `max(3 ms, bytes × 8 / 200 Mbps)`. Um frame-chave de 800 KB leva ~32 ms em vez de sair de uma vez e estourar o buffer do Wi-Fi. Frames que chegam durante o envio esperam numa fila de até 3; se ela encher, o host descarta a fila e pede frame-chave ao encoder.
 
+### Teste de rede
+
+Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquanto o teste roda. O host manda pelo mesmo fluxo UDP datagramas de 1200 bytes, sem criptografia: `SPPB` (4 bytes), índice da fase (u8) e número de sequência (u32), e o resto zerado. São 10 fases de 5 s, com 1 s de intervalo: 5, 20, 50, 100 e 200 Mbps em rajadas de 16 datagramas e depois as mesmas taxas em rajadas de 2. No fim vêm 20 datagramas com fase `0xFF`, o host pede frame-chave e o vídeo volta. O cliente reconhece o prefixo antes de abrir o datagrama e, a cada troca de fase, registra recebidos, esperados (maior sequência + 1) e fora de ordem.
+
 ### Retransmissão
 
 `nack(frameID: u32, count: u16, fragments: [u16])` pede ao host os pedaços que faltam de um frame. Lista vazia pede o frame inteiro (nenhum pedaço dele chegou). O host guarda os últimos 16 frames enviados e cifra de novo os pedaços pedidos com contador novo; frame fora desse histórico é ignorado.

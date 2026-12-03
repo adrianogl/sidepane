@@ -150,7 +150,9 @@ final class HostConnection {
     private func connectionStateChanged(_ state: NWConnection.State) {
         switch state {
         case .ready: controlReady()
-        case .waiting, .failed: connectionLost()
+        case .waiting, .failed:
+            EventLog.write("control connection \(state) in phase \(phase)")
+            connectionLost()
         default: break
         }
     }
@@ -341,6 +343,7 @@ final class HostConnection {
     }
 
     private func byeReceived(_ reason: ByeReason) {
+        EventLog.write("bye \(reason) in phase \(phase)")
         switch (phase, reason) {
         case (.awaitingPairResponse, _): fail(.pairingUnavailable)
         case (.confirmingCode, _): fail(.pairingRejected)
@@ -362,6 +365,7 @@ final class HostConnection {
     private func pingTick() {
         guard phase == .established else { return }
         guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= NetworkConstants.pongTimeoutNanoseconds else {
+            EventLog.write("pong timeout after \((DispatchTime.now().uptimeNanoseconds - lastPongAt) / 1_000_000) ms")
             fail(.dropped)
             return
         }

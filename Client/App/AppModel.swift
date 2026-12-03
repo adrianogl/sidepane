@@ -123,6 +123,7 @@ final class AppModel: ObservableObject {
         guard case var .stream(status) = screen, activeSession != nil else { return }
         switch phase {
         case .background:
+            EventLog.write("app went to background, leaving session")
             reconnectTask?.cancel()
             reconnectTask = nil
             connection?.leave()
@@ -147,7 +148,7 @@ final class AppModel: ObservableObject {
 
     private func startSession(_ session: ActiveSession) {
         activeSession = session
-        NSLog("SidePane: session endpoint %@ fallback %@", "\(session.endpoint)", "\(session.fallbackEndpoint.map { "\($0)" } ?? "none")")
+        EventLog.write("session endpoint \(session.endpoint) fallback \(session.fallbackEndpoint.map { "\($0)" } ?? "none")")
         let connection = makeConnection(endpoint: session.endpoint, mode: .session(session.host))
         self.connection = connection
         connection.start()
@@ -173,6 +174,7 @@ final class AppModel: ObservableObject {
             screen = .hosts
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
         case let .streaming(host, address, videoSize):
+            EventLog.write("streaming from \(sender.endpoint)")
             connectingTargetID = nil
             failuresSinceStreaming = 0
             touchInputView.videoSize = videoSize
@@ -188,10 +190,11 @@ final class AppModel: ObservableObject {
     }
 
     private func handleFailure(_ failure: ConnectionFailure) {
+        EventLog.write("connection failed: \(failure)")
         failuresSinceStreaming += 1
         let wiredKeepsFailing = failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback
         if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
-            NSLog("SidePane: wired address failing (%@), falling back to Bonjour", "\(failure)")
+            EventLog.write("\(session.endpoint) failing (\(failure)), falling back to \(fallbackEndpoint)")
             startSession(ActiveSession(host: session.host, endpoint: fallbackEndpoint))
             return
         }

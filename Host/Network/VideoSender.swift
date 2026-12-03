@@ -28,6 +28,8 @@ final class VideoSender: @unchecked Sendable {
     private var outgoingFrameSize = 0
     private var outgoingIsKeyframe = false
     private var stats = VideoSenderStats()
+    private var probe: NetworkProbe?
+    private var isProbeRequested = false
 
     private var isPacing: Bool { outgoingIndex < outgoingCount }
 
@@ -75,6 +77,7 @@ final class VideoSender: @unchecked Sendable {
             isStopped = true
             pacingTimer?.cancel()
             statsTimer?.cancel()
+            probe?.cancel()
             connection.cancel()
             pending.removeAll()
             recentFrames.removeAll()
@@ -89,6 +92,27 @@ final class VideoSender: @unchecked Sendable {
         queue.async { [self] in accept(frame) }
     }
 
+    func startProbe() {
+        queue.async { [self] in
+            isProbeRequested = true
+            guard isReady else { return }
+            runProbe()
+        }
+    }
+
+    private func runProbe() {
+        guard isProbeRequested, probe == nil else { return }
+        let probe = NetworkProbe(connection: connection, queue: queue) { [weak self] in
+            guard let self else { return }
+            isProbeRequested = false
+            self.probe = nil
+            needsKeyframe = true
+            requestKeyframe()
+        }
+        self.probe = probe
+        probe.start()
+    }
+
     func noteKeyframeRequest() {
         queue.async { [self] in stats.keyframeRequests += 1 }
     }
@@ -99,6 +123,10 @@ final class VideoSender: @unchecked Sendable {
             guard !isReady else { return }
             isReady = true
             needsKeyframe = true
+            guard !isProbeRequested else {
+                runProbe()
+                return
+            }
             requestKeyframe()
         case .failed(let error):
             NSLog("SidePane: video connection failed: %@", String(describing: error))
@@ -113,7 +141,7 @@ final class VideoSender: @unchecked Sendable {
     private func accept(_ frame: HostEncodedFrame) {
         guard !isStopped else { return }
         stats.encodeDurations.record(frame.encodeDuration)
-        guard isReady else { return }
+        guard isReady, !isProbeRequested else { return }
         guard !needsKeyframe || frame.isKeyframe else { return }
         guard isPacing else {
             send(frame)

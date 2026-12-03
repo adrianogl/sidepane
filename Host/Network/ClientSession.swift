@@ -358,6 +358,9 @@ final class ClientSession {
         pipeline.apply(profile: profile)
         self.profile = profile
         sender.start()
+        if UserDefaults.standard.bool(forKey: NetworkConstants.networkProbeArgument) {
+            sender.startProbe()
+        }
         videoSender = sender
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)

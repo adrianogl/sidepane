@@ -112,6 +112,8 @@ xcrun simctl launch --console-pty booted dev.aglv.sidepane -autoConnect 127.0.0.
 
 Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bitrate, loss, drops, encode/decode percentiles and capture-to-display latency.
 
+With `-networkProbe YES`, the host replaces each session's video with a network test of about 60 seconds: it sends packets at 5, 20, 50, 100 and 200 Mbps, in bursts of 16 and of 2, then goes back to video. The client counts what arrived in each phase and writes the loss to `Documents/probe.log`. The reason for every dropped connection goes to `Documents/events.log`. Both files live in the app container and come out with `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier dev.aglv.sidepane`.
+
 ## Permissions
 
 | Permission | App | Why |
@@ -123,5 +125,6 @@ Both apps log a stats line every 2 seconds with the `SidePane:` prefix: fps, bit
 ## Known issues
 
 - On macOS 27.2, a `CGVirtualDisplay` is never removed: releasing it, quitting the host, disabling it (`SLSConfigureDisplayEnabled`) and mirroring or moving it all leave the screen in place, and reconfiguration fails with error 1014. Logging out clears them. The host reuses the screen it already created for each iPad size, so turning the extra display off and on doesn't add more, but each host launch leaves one behind. Recreating one with the same serial fails. The host turns off virtual screens it isn't using and remembers the last iPad size, so it starts with the right screen.
+- With Cursor and Keyboard (Universal Control), AirDrop or AirPlay Receiver on, the iPad's Wi-Fi leaves the router's channel for AWDL and loses about 25% of packets at any rate. Handoff alone doesn't affect it.
 - With "Desligar monitores com o iPad" on in the menu (the default), the host turns the other monitors off when the iPad connects and makes the iPad screen the main display. It turns them back on when the iPad disconnects, on quit, and on SIGTERM, SIGINT or SIGHUP. If the host crashes or gets SIGKILL while the iPad is connected, the monitors stay off: open SidePane Host again (it turns them on at launch) or unplug and replug the monitor cable.
 - `CGVirtualDisplay` is a private API, so the Mac app can't go to the Mac App Store.

@@ -1,11 +1,13 @@
 import Foundation
 import Network
+import SidePaneKit
 
 final class VideoReceiver {
     private let pipeline: VideoPipeline
     private var listener: NWListener?
     private var flow: NWConnection?
     private var allowedAddress: Data?
+    private var probeTally = ProbeTally()
 
     init(pipeline: VideoPipeline) {
         self.pipeline = pipeline
@@ -66,7 +68,7 @@ final class VideoReceiver {
     private func receive(on flow: NWConnection) {
         flow.receiveMessage { [weak self] data, _, _, error in
             guard let self, self.flow === flow else { return }
-            if let data { self.pipeline.ingest(data) }
+            if let data, !self.consumeProbe(data) { self.pipeline.ingest(data) }
             guard error == nil else {
                 flow.cancel()
                 self.flow = nil
@@ -74,6 +76,29 @@ final class VideoReceiver {
             }
             self.receive(on: flow)
         }
+    }
+
+    private func consumeProbe(_ data: Data) -> Bool {
+        let result = probeTally.record(data)
+        if let report = result.finished {
+            let line = String(format: "probe phase=%d received=%d expected=%d loss=%.2f%% reordered=%d", report.phaseIndex, report.received, report.expected, report.lossPercent, report.reordered)
+            NSLog("SidePane: %@", line)
+            Self.appendToProbeLog(line)
+        }
+        return result.isProbe
+    }
+
+    private static func appendToProbeLog(_ line: String) {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = directory.appendingPathComponent(NetworkConstants.probeLogFileName)
+        let entry = Data("\(Date()) \(line)\n".utf8)
+        guard let handle = try? FileHandle(forWritingTo: url) else {
+            try? entry.write(to: url)
+            return
+        }
+        handle.seekToEndOfFile()
+        handle.write(entry)
+        try? handle.close()
     }
 
     private static func address(of host: NWEndpoint.Host) -> Data? {

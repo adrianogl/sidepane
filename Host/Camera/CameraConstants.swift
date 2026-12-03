@@ -4,7 +4,13 @@ import Foundation
 
 enum CameraConstants {
     static let windowTitle = "Câmera do iPad"
-    static let windowPixelSize = CGSize(width: 1920, height: 1080)
+    static let windowDefaultSize = CGSize(width: 640, height: 360)
+    static let windowAspectRatio = CGSize(width: 16, height: 9)
+    static let windowAutosaveName = "SidePaneCameraWindow"
+    static let stashVisibleWidth: CGFloat = 28
+    static let stashEdgeMargin: CGFloat = 16
+    static let stashOverflowFraction: CGFloat = 0.3
+    static let stashMousePollInterval: TimeInterval = 0.05
     static let receiverQueueLabel = "dev.aglv.sidepane.camera"
     static let expiryInterval: DispatchTimeInterval = .milliseconds(5)
     static let expiryLeeway: DispatchTimeInterval = .milliseconds(1)

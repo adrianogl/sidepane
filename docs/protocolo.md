@@ -144,7 +144,7 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 
 ## Câmera do iPad
 
-A câmera frontal do iPad sobe para o Mac e aparece numa janela sem moldura chamada "Câmera do iPad", que o OBS captura com Window Capture e entrega como câmera virtual. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
+A câmera frontal do iPad sobe para o Mac e aparece numa janela chamada "Câmera do iPad", que o OBS captura com Window Capture e entrega como câmera virtual. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
 
 | Mensagem | Tipo | Sentido | Campos |
 |---|---|---|---|
@@ -181,7 +181,7 @@ Vídeo da câmera:
 - O payload do frame não é Annex B: cada NAL vai com prefixo de tamanho de 4 bytes big-endian, como o `CMBlockBuffer` do encoder. O frame-chave traz VPS, SPS e PPS antes dos slices, no mesmo formato.
 - O Mac só aceita datagramas vindos do mesmo IP da conexão TCP, de um fluxo por vez. Remonta com `VideoDatagramOpener`, decodifica com `VTDecompressionSession` e exibe num `AVSampleBufferDisplayLayer` com `DisplayImmediately`.
 - Não há retransmissão: o Mac ignora os `nack` do `Reassembler`. Frame incompleto há mais de 100 ms vira `.lost`, e o Mac manda `cameraKeyframeRequest`, no máximo um a cada 250 ms (`KeyframeRequestGate`). Falha no decoder também pede frame-chave. Frame que não é chave enquanto o decoder espera um pede outro a cada 1 s.
-- A janela tem 1920×1080 pixels: o tamanho em pontos é 1920×1080 dividido pela escala da tela principal. Ela abre centralizada na tela principal, pode ser arrastada pelo vídeo e fecha quando a câmera desliga ou a sessão cai.
+- A janela abre com 640×360 pontos, centralizada, mantém a proporção 16:9 ao redimensionar e guarda tamanho e posição entre aberturas. O OBS captura no tamanho em que ela está. A barra de título fica transparente e o vídeo ocupa a janela inteira. Arrastada para além da borda direita livre da tela, a janela se recolhe e deixa 28 pontos à mostra; um clique a traz de volta. Ao abrir fora de qualquer tela, ela volta para o centro. Ela fecha quando a câmera desliga ou a sessão cai.
 
 ## Portas e constantes
 

@@ -3,7 +3,7 @@ import AVFoundation
 
 final class CameraWindow {
     private let displayLayer = AVSampleBufferDisplayLayer()
-    private var window: NSWindow?
+    private var window: CameraStashWindow?
 
     var renderer: AVSampleBufferVideoRenderer { displayLayer.sampleBufferRenderer }
 
@@ -15,14 +15,7 @@ final class CameraWindow {
     func show() {
         let window = window ?? makeWindow()
         self.window = window
-        guard !window.isVisible else { return }
-        let screen = NSScreen.main ?? NSScreen.screens.first
-        let scale = screen?.backingScaleFactor ?? 1
-        let size = NSSize(width: CameraConstants.windowPixelSize.width / scale, height: CameraConstants.windowPixelSize.height / scale)
-        window.setContentSize(size)
-        if let visible = screen?.visibleFrame {
-            window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
-        }
+        window.ensureReachable()
         window.orderFrontRegardless()
     }
 
@@ -31,24 +24,29 @@ final class CameraWindow {
         renderer.flush(removingDisplayedImage: true, completionHandler: nil)
     }
 
-    private func makeWindow() -> NSWindow {
+    private func makeWindow() -> CameraStashWindow {
         let view = NSView()
         view.layer = displayLayer
         view.wantsLayer = true
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: CameraConstants.windowPixelSize),
-            styleMask: [.borderless],
+        let window = CameraStashWindow(
+            contentRect: NSRect(origin: .zero, size: CameraConstants.windowDefaultSize),
+            styleMask: [.titled, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: true
         )
         window.title = CameraConstants.windowTitle
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }
         window.contentView = view
+        window.attachRevealGesture(to: view)
         window.backgroundColor = .black
-        window.isOpaque = true
-        window.hasShadow = false
+        window.contentAspectRatio = CameraConstants.windowAspectRatio
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.managed, .participatesInCycle]
+        window.center()
+        window.setFrameAutosaveName(CameraConstants.windowAutosaveName)
         return window
     }
 }

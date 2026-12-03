@@ -10,6 +10,7 @@ final class HostServer: @unchecked Sendable {
     let hostName: String
     private(set) var pipeline: VideoPipeline?
     private(set) var display: ClientDisplay?
+    private(set) var machineDetails = MachineDetails.empty
     private let onEvent: (HostServerEvent) -> Void
     private let pointer = PointerInjector()
     private lazy var keyboard = KeyboardInjector(queue: queue)
@@ -31,6 +32,13 @@ final class HostServer: @unchecked Sendable {
     }
 
     func start() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let details = MachineDetails.load()
+            self?.queue.async {
+                self?.machineDetails = details
+                self?.refreshAdvertisement()
+            }
+        }
         queue.async { [self] in
             startListener()
             wiredMonitor.pathUpdateHandler = { [weak self] _ in self?.refreshAdvertisement() }
@@ -48,13 +56,16 @@ final class HostServer: @unchecked Sendable {
         let service = makeService()
         guard listener.service?.txtRecordObject != service.txtRecordObject else { return }
         listener.service = service
-        NSLog("SidePane: advertising wired address %@", WiredAddress.currentIPv4() ?? "none")
+        NSLog("SidePane: advertising wired=%@ model=%@", WiredAddress.currentIPv4() ?? "none", machineDetails.modelName ?? "none")
     }
 
     private func makeService() -> NWListener.Service {
         var txtRecord = NWTXTRecord([SidePaneConstants.fingerprintTXTKey: identity.fingerprint])
         if let wiredAddress = WiredAddress.currentIPv4() {
             txtRecord[SidePaneConstants.wiredAddressTXTKey] = wiredAddress
+        }
+        if let modelName = machineDetails.modelName {
+            txtRecord[SidePaneConstants.modelTXTKey] = modelName
         }
         return NWListener.Service(type: SidePaneConstants.bonjourServiceType, txtRecord: txtRecord)
     }

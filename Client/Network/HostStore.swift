@@ -1,12 +1,14 @@
 import CryptoKit
 import Foundation
 import Security
+import UIKit
 
 final class HostStore {
     let privateKey: Curve25519.KeyAgreement.PrivateKey
     let deviceID: UUID
     private(set) var hosts: [SavedHost]
     private let defaults = UserDefaults.standard
+    private var artworkCache: [String: UIImage] = [:]
 
     init() {
         privateKey = Self.loadPrivateKey()
@@ -26,6 +28,43 @@ final class HostStore {
         hosts.removeAll { $0.fingerprint == fingerprint }
         persistHosts()
         defaults.removeObject(forKey: NetworkConstants.lastAddressKeyPrefix + fingerprint)
+        defaults.removeObject(forKey: NetworkConstants.modelNameKeyPrefix + fingerprint)
+        artworkCache[fingerprint] = nil
+        if let url = artworkURL(for: fingerprint) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func modelName(for fingerprint: String) -> String? {
+        defaults.string(forKey: NetworkConstants.modelNameKeyPrefix + fingerprint)
+    }
+
+    func artwork(for fingerprint: String) -> UIImage? {
+        if let cached = artworkCache[fingerprint] { return cached }
+        guard let url = artworkURL(for: fingerprint), let image = UIImage(contentsOfFile: url.path) else { return nil }
+        artworkCache[fingerprint] = image
+        return image
+    }
+
+    func saveDetails(modelName: String, artwork: Data, for fingerprint: String) {
+        if !modelName.isEmpty {
+            defaults.set(modelName, forKey: NetworkConstants.modelNameKeyPrefix + fingerprint)
+        }
+        guard let image = UIImage(data: artwork), let url = artworkURL(for: fingerprint) else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try artwork.write(to: url, options: .atomic)
+            artworkCache[fingerprint] = image
+        } catch {
+            NSLog("SidePane: saving artwork failed: %@", String(describing: error))
+        }
+    }
+
+    private func artworkURL(for fingerprint: String) -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(NetworkConstants.artworkDirectoryName, isDirectory: true)
+            .appendingPathComponent(fingerprint)
+            .appendingPathExtension(NetworkConstants.artworkFileExtension)
     }
 
     func host(withFingerprint fingerprint: String?) -> SavedHost? {

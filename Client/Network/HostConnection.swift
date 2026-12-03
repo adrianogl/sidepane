@@ -242,6 +242,9 @@ final class HostConnection {
             let now = DispatchTime.now().uptimeNanoseconds
             clock.record(t0: clientTime, t1: hostTime, t2: now)
             lastPongAt = now
+        case let (.established, .hostDetails(modelName, artwork)):
+            guard case let .session(host) = mode else { return }
+            emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, artwork: artwork))
         case let (_, .bye(reason)):
             byeReceived(reason)
         default:

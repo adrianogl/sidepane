@@ -71,6 +71,10 @@ extension ControlMessage {
             for fragment in fragments {
                 writer.write(fragment)
             }
+        case let .hostDetails(modelName, artwork):
+            writer.write(ControlMessageType.hostDetails.rawValue)
+            writer.write(modelName)
+            writer.write(artwork)
         }
         return writer.data
     }
@@ -131,6 +135,8 @@ extension ControlMessage {
             guard Int(count) <= WireConstants.maxFragmentsPerFrame else { throw ControlMessageError.tooManyFragments(Int(count)) }
             let fragments: [UInt16] = try (0..<count).map { _ in try reader.read() }
             return .nack(frameID: frameID, fragments: fragments)
+        case .hostDetails:
+            return try .hostDetails(modelName: reader.readString(), artwork: reader.readData())
         }
     }
 

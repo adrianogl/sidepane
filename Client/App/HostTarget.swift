@@ -1,4 +1,5 @@
 import Network
+import UIKit
 
 struct HostTarget: Identifiable {
     let id: String
@@ -7,4 +8,7 @@ struct HostTarget: Identifiable {
     let origin: HostOrigin
     let savedHost: SavedHost?
     var wiredEndpoint: NWEndpoint? = nil
+    var modelName: String? = nil
+    var artwork: UIImage? = nil
+    var isAvailable = true
 }

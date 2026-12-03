@@ -366,6 +366,9 @@ final class ClientSession {
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
         NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
         server.sessionAuthenticated(self, sender: sender)
+        let details = server.machineDetails
+        send(.hostDetails(modelName: details.modelName ?? "", artwork: details.artwork))
+        NSLog("SidePane: host details sent model=%@ artwork=%d bytes", details.modelName ?? "none", details.artwork.count)
     }
 
     private func deadlineReached() {

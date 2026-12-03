@@ -183,6 +183,9 @@ final class AppModel: ObservableObject {
                 rebuildTargets()
             }
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
+        case let .hostDetails(fingerprint, modelName, artwork):
+            store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)
+            rebuildTargets()
         case let .failed(failure):
             connection = nil
             handleFailure(failure)
@@ -234,6 +237,12 @@ final class AppModel: ObservableObject {
     }
 
     private func rebuildTargets() {
+        #if DEBUG
+        if let directory = LaunchOptions.mockHostListDirectory {
+            targets = MockHostList.targets(artworkDirectory: directory)
+            return
+        }
+        #endif
         let matched = discovered.map { host in
             (host, store.host(withFingerprint: host.fingerprint) ?? (host.fingerprint == nil ? store.hosts.first { $0.name == host.name } : nil))
         }
@@ -244,7 +253,9 @@ final class AppModel: ObservableObject {
                 endpoint: host.endpoint,
                 origin: .localNetwork,
                 savedHost: savedHost,
-                wiredEndpoint: host.wiredEndpoint
+                wiredEndpoint: host.wiredEndpoint,
+                modelName: host.modelName ?? savedHost.flatMap { store.modelName(for: $0.fingerprint) },
+                artwork: savedHost.flatMap { store.artwork(for: $0.fingerprint) }
             )
         }
         let discoveredFingerprints = Set(matched.compactMap { $0.1?.fingerprint })
@@ -257,7 +268,10 @@ final class AppModel: ObservableObject {
                     name: host.name,
                     endpoint: address.endpoint,
                     origin: address.isTailscale ? .tailscale : .localNetwork,
-                    savedHost: host
+                    savedHost: host,
+                    modelName: store.modelName(for: host.fingerprint),
+                    artwork: store.artwork(for: host.fingerprint),
+                    isAvailable: address.isTailscale
                 )
             }
         targets = discoveredTargets + savedTargets.sorted { $0.name < $1.name }

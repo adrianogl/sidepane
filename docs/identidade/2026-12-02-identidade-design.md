@@ -47,7 +47,7 @@ Símbolo template (preto e alfa, o sistema inverte no escuro), 18×18 pt, em `ca
 
 Fonte e controles do sistema (SF Pro, SwiftUI padrão). Cor de destaque `#1F4FD1` no claro e `#6FB6FF` no escuro.
 
-1. **Escolha um Mac:** lista agrupada com o nome do Mac e a origem ("nesta rede", "via Tailscale"), e "Adicionar endereço…" no fim.
+1. **Escolha um Mac:** um cartão por Mac, com a imagem do modelo (a que o próprio Mac manda na primeira sessão), o nome, o modelo e a origem ("nesta rede", "via Tailscale"), um selo de pareamento e um por caminho de conexão ("Cabo de rede", "Wi-Fi", "Tailscale"), com o caminho usado em destaque. Mac salvo que não aparece na rede fica apagado, com "Indisponível" e o Conectar desabilitado. "Adicionar endereço…" e a opção da capa vêm no fim.
 2. **Confira o código:** código de 6 dígitos em monoespaçada, grande, na cor de destaque. Botões Cancelar e Parear.
 3. **Reconectando:** fundo preto, indicador de progresso, "Reconectando ao <nome do Mac>". A última imagem fica congelada por trás até a conexão voltar.
 

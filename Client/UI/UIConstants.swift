@@ -16,4 +16,40 @@ enum UIConstants {
     static let hudNameWidth = 10
     static let hudValueWidth = 10
     static let hudTogglePointerCount = 3
+    static let chipHeight: CGFloat = 28
+    static let chipHorizontalPadding: CGFloat = 10
+    static let chipIconSpacing: CGFloat = 5
+    static let chipSpacing: CGFloat = 6
+    static let chipTintOpacity = 0.14
+    static let hostCardSpacing: CGFloat = 14
+    static let hostCardTitleSpacing: CGFloat = 2
+    static let hostCardActionSpacing: CGFloat = 10
+    static let hostCardPadding: CGFloat = 20
+    static let hostCardCornerRadius: CGFloat = 18
+    static let hostCardMinWidth: CGFloat = 300
+    static let hostArtworkHeight: CGFloat = 150
+    static let hostArtworkScale: CGFloat = 1.15
+    static let hostArtworkCornerRadius: CGFloat = 12
+    static let hostArtworkSymbolSize: CGFloat = 72
+    static let hostButtonHeight: CGFloat = 44
+    static let hostButtonLabelHeight: CGFloat = 32
+    static let hostButtonCornerRadius: CGFloat = 12
+    static let unavailableOpacity = 0.45
+    static let hostListSpacing: CGFloat = 20
+    static let hostListSectionSpacing: CGFloat = 28
+    static let hostListHorizontalPadding: CGFloat = 48
+    static let hostListVerticalPadding: CGFloat = 32
+    static let settingsMinWidth: CGFloat = 360
+    static let settingsRowHeight: CGFloat = 52
+    static let settingsCornerRadius: CGFloat = 12
+    static let logoSize: CGFloat = 44
+    static let logoCornerRadius: CGFloat = 10
+    static let defaultMacSymbol = "desktopcomputer"
+    static let macSymbols: [(prefix: String, symbol: String)] = [
+        ("Mac mini", "macmini"),
+        ("MacBook", "laptopcomputer"),
+        ("iMac", "desktopcomputer"),
+        ("Mac Studio", "macstudio"),
+        ("Mac Pro", "macpro.gen3")
+    ]
 }

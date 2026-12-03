@@ -13,6 +13,14 @@ enum LaunchOptions {
         #endif
     }
 
+    static var mockHostListDirectory: String? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: AppConstants.mockHostListArgument)
+        #else
+        nil
+        #endif
+    }
+
     static var showTelemetryHUD: Bool {
         #if DEBUG
         UserDefaults.standard.bool(forKey: AppConstants.showTelemetryHUDArgument)

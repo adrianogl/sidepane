@@ -10,6 +10,7 @@ Os dois lados medem tempo com `DispatchTime.now().uptimeNanoseconds` (base `mach
 
 - O host anuncia o serviço Bonjour `_sidepane._tcp` (`SidePaneConstants.bonjourServiceType`) com o nome do computador.
 - Registro TXT: `pk` = os 8 primeiros bytes do SHA-256 da chave pública de longo prazo do host, em hex minúsculo. Com isso o cliente casa o anúncio com um Mac já pareado.
+- Registro TXT: `model` = o nome do modelo do Mac, como "Mac mini" (`machine_name` do `system_profiler SPHardwareDataType`). O cliente usa para escolher o símbolo do Mac antes do primeiro pareamento.
 - Registro TXT: `wired` = o IPv4 da interface Ethernet do host, quando existe uma ativa (sem endereço 169.254). O host atualiza o anúncio quando o cabo entra ou sai e confere o IPv4 a cada 5 s, porque o DHCP pode trocar o endereço sem derrubar o link. Para um Mac já pareado, o cliente abre a sessão nesse IPv4, na porta `52360`, para o vídeo sair pela Ethernet do Mac e não pelo Wi-Fi dele. Se a conexão falhar com `unreachable`, tenta de novo pelo serviço Bonjour. O pareamento usa sempre o serviço Bonjour.
 - O cliente também aceita endereço manual (IP ou nome do Tailscale), na porta TCP padrão `52360`. O host escuta sempre nessa porta, além de anunciá-la.
 
@@ -38,8 +39,9 @@ Gravação no Keychain:
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
    - `videoHostToClient`: vídeo UDP, com `VideoDatagramSealer` e `VideoDatagramOpener`.
 4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
-5. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
-6. Durante a sessão:
+5. Logo depois de autenticar, o host manda `hostDetails(modelName, artwork)` cifrado: o nome do modelo e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs.
+6. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
+7. Durante a sessão:
    - `ping(clientTime)` a cada 1 s, e o host responde `pong(clientTime, hostTime)` (ClockSync).
    - `keyframeRequest` quando o `VideoDatagramOpener` reporta `.lost` ou quando o decoder falha. O host atende no máximo um a cada 250 ms. O cliente não pede outro enquanto espera o frame-chave pedido, exceto se ele não chegar em 500 ms (`KeyframeRequestGate`).
    - `lossReport(received, lost)` a cada 1 s, com quantos frames o `VideoDatagramOpener` entregou e quantos reportou como `.lost` desde o último relatório (dois u32). A contagem começa no primeiro frame-chave da sessão, e período sem nenhum frame não gera relatório. O host calcula a perda como `lost / (received + lost)`: acima de 2% baixa o fps do encoder para 30 (ou mantém, se o perfil já for menor), e só volta ao fps do perfil depois de 5 relatórios seguidos com perda de no máximo 0,5%. O host também olha os próprios reenvios a cada 2 s, ignorando as duas primeiras da sessão, que trazem o primeiro frame-chave. Com 2 janelas seguidas de pelo menos 1000 datagramas e mais de 10% de reenvio, baixa para 30 fps e metade da taxa do perfil, e só volta depois de 3 janelas seguidas com no máximo 3% de reenvio. Janela com menos de 1000 datagramas conta como calma. Basta um dos dois sinais para o perfil ficar reduzido.
@@ -47,8 +49,8 @@ Gravação no Keychain:
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `bye(closing)` para encerrar.
-7. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
-8. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
+8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
+9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
 
 ### Tamanho da tela
 
@@ -147,7 +149,7 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 5 |
+| Versão do protocolo (`protocolVersion`) | 6 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

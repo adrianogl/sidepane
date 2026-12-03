@@ -10,6 +10,9 @@ enum NetworkConstants {
     static let controlQueueLabel = "dev.aglv.sidepane.control"
     static let controlReceiveChunk = 64 * 1024
     static let probeLogFileName = "probe.log"
+    static let modelNameKeyPrefix = "modelName."
+    static let artworkDirectoryName = "HostArtwork"
+    static let artworkFileExtension = "png"
     static let connectTimeout: DispatchTimeInterval = .seconds(5)
     static let pairingTimeout: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
     static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))

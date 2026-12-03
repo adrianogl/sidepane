@@ -6,6 +6,7 @@ struct DiscoveredHost: Hashable {
     let fingerprint: String?
     let endpoint: NWEndpoint
     let wiredEndpoint: NWEndpoint?
+    let modelName: String?
 
     init?(result: NWBrowser.Result) {
         guard case let .service(name, _, _, _) = result.endpoint else { return nil }
@@ -14,9 +15,11 @@ struct DiscoveredHost: Hashable {
         guard case let .bonjour(record) = result.metadata else {
             fingerprint = nil
             wiredEndpoint = nil
+            modelName = nil
             return
         }
         fingerprint = record[SidePaneConstants.fingerprintTXTKey]
+        modelName = record[SidePaneConstants.modelTXTKey]
         wiredEndpoint = record[SidePaneConstants.wiredAddressTXTKey]
             .flatMap(IPv4Address.init)
             .flatMap { address in

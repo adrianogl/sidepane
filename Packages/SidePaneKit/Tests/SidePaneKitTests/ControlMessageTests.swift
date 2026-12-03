@@ -30,6 +30,8 @@ private let sampleMessages: [ControlMessage] = [
     .key(usage: 0xE3, isDown: false),
     .nack(frameID: 7, fragments: []),
     .nack(frameID: .max, fragments: [0, 3, 675]),
+    .hostDetails(modelName: "Mac mini", artwork: Data(repeating: 5, count: 60_000)),
+    .hostDetails(modelName: "", artwork: Data()),
 ]
 
 @Suite struct ControlMessageTests {

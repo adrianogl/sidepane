@@ -13,4 +13,5 @@ enum ControlMessageType: UInt8 {
     case lossReport = 12
     case key = 13
     case nack = 14
+    case hostDetails = 15
 }

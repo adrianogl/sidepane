@@ -323,6 +323,9 @@ final class HostState {
             isCameraOn = true
             lastError = nil
             cameraWindow.show()
+            if let windowID = cameraWindow.windowID {
+                OBSLauncher.cameraTurnedOn(windowID: windowID)
+            }
         case .requested:
             break
         case .off:
@@ -366,6 +369,7 @@ final class HostState {
 
     private func closeCamera() {
         isCameraOn = false
+        OBSLauncher.cameraTurnedOff()
         cameraWindow.hide()
     }
 

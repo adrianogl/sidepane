@@ -12,6 +12,10 @@ final class CameraWindow {
         displayLayer.backgroundColor = NSColor.black.cgColor
     }
 
+    var windowID: CGWindowID? {
+        window.flatMap { $0.windowNumber > 0 ? CGWindowID(exactly: $0.windowNumber) : nil }
+    }
+
     func show() {
         let window = window ?? makeWindow()
         self.window = window

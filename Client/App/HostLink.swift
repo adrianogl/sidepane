@@ -11,11 +11,15 @@ enum HostLink {
         }
     }
 
-    var systemImage: String {
+    var systemImage: String? {
         switch self {
         case .wired: "cable.connector"
         case .wifi: "wifi"
-        case .tailscale: "globe"
+        case .tailscale: nil
         }
+    }
+
+    var assetImage: String? {
+        self == .tailscale ? UIConstants.tailscaleMarkAsset : nil
     }
 }

@@ -22,6 +22,8 @@ enum UIConstants {
     static let chipSpacing: CGFloat = 6
     static let chipTintOpacity = 0.14
     static let hostCardWideSpacing: CGFloat = 28
+    static let tailscaleMarkAsset = "TailscaleMark"
+    static let chipAssetIconSize: CGFloat = 12
     static let hostArtworkWideWidth: CGFloat = 300
     static let hostArtworkWideHeight: CGFloat = 220
     static let contentMaxWidth: CGFloat = 920

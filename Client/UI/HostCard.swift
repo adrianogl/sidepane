@@ -34,7 +34,7 @@ struct HostCard: View {
             header
             HStack(spacing: UIConstants.chipSpacing) {
                 ForEach(Array(target.links.enumerated()), id: \.offset) { index, link in
-                    HostChip(title: link.title, systemImage: link.systemImage, style: target.isPaired && target.isAvailable && index == 0 ? .selected : .neutral)
+                    HostChip(title: link.title, systemImage: link.systemImage, assetImage: link.assetImage, style: target.isPaired && target.isAvailable && index == 0 ? .selected : .neutral)
                 }
             }
             Text(target.hint)

@@ -7,6 +7,7 @@ final class HostConnection {
     let endpoint: NWEndpoint
     private var mode: HostConnectionMode
     var knownHosts: [SavedHost] = []
+    var connectTimeout = NetworkConstants.connectTimeout
     private let identity: ClientIdentity
     private let display: ClientDisplay
     private let pipeline: VideoPipeline
@@ -100,7 +101,7 @@ final class HostConnection {
     private func begin() {
         guard phase == .idle else { return }
         phase = .connecting
-        scheduleTimeout(NetworkConstants.connectTimeout)
+        scheduleTimeout(connectTimeout)
         guard case .session = mode else {
             openControl()
             return
@@ -197,6 +198,7 @@ final class HostConnection {
     private func sendHello() {
         clientNonce = SessionKeys.makeNonce()
         phase = .awaitingHelloAck
+        scheduleTimeout(NetworkConstants.connectTimeout)
         send(.hello(
             protocolVersion: SidePaneConstants.protocolVersion,
             deviceID: identity.deviceID,

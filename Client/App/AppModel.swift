@@ -79,11 +79,8 @@ final class AppModel: ObservableObject {
             startPairing(endpoint: target.endpoint)
             return
         }
-        guard let wiredEndpoint = target.wiredEndpoint else {
-            startSession(ActiveSession(host: savedHost, endpoint: target.endpoint))
-            return
-        }
-        startSession(ActiveSession(host: savedHost, endpoint: wiredEndpoint, fallbackEndpoint: target.endpoint))
+        let endpoints = [target.wiredEndpoint, target.endpoint, target.tailscaleEndpoint].compactMap { $0 }
+        startSession(ActiveSession(host: savedHost, endpoint: endpoints[0], fallbackEndpoints: Array(endpoints.dropFirst()), route: endpoints))
     }
 
     func connect(to address: HostAddress) {
@@ -176,8 +173,11 @@ final class AppModel: ObservableObject {
 
     private func startSession(_ session: ActiveSession) {
         activeSession = session
-        EventLog.write("session endpoint \(session.endpoint) fallback \(session.fallbackEndpoint.map { "\($0)" } ?? "none")")
+        EventLog.write("session endpoint \(session.endpoint) fallbacks \(session.fallbackEndpoints)")
         let connection = makeConnection(endpoint: session.endpoint, mode: .session(session.host))
+        if !session.fallbackEndpoints.isEmpty {
+            connection.connectTimeout = NetworkConstants.connectTimeoutWithFallback
+        }
         self.connection = connection
         connection.start()
     }
@@ -206,8 +206,10 @@ final class AppModel: ObservableObject {
         case let .streaming(host, address, videoSize):
             EventLog.write("streaming from \(sender.endpoint)")
             pairingFallback = nil
-            if activeSession?.host != host, let endpoint = activeSession?.endpoint {
-                activeSession = ActiveSession(host: host, endpoint: endpoint)
+            if let session = activeSession {
+                activeSession = session.route.first.map {
+                    ActiveSession(host: host, endpoint: $0, fallbackEndpoints: Array(session.route.dropFirst()), route: session.route)
+                } ?? ActiveSession(host: host, endpoint: session.endpoint, fallbackEndpoints: session.fallbackEndpoints)
             }
             connectingTargetID = nil
             failuresSinceStreaming = 0
@@ -241,9 +243,10 @@ final class AppModel: ObservableObject {
         }
         failuresSinceStreaming += 1
         let wiredKeepsFailing = failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback
-        if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoint {
+        if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoints.first {
             EventLog.write("\(session.endpoint) failing (\(failure)), falling back to \(fallbackEndpoint)")
-            startSession(ActiveSession(host: session.host, endpoint: fallbackEndpoint))
+            failuresSinceStreaming = 0
+            startSession(ActiveSession(host: session.host, endpoint: fallbackEndpoint, fallbackEndpoints: Array(session.fallbackEndpoints.dropFirst()), route: session.route))
             return
         }
         let notice = failure == .displayUnavailable ? failure.message : nil
@@ -286,6 +289,9 @@ final class AppModel: ObservableObject {
         guard subnet != wifiSubnet else { return }
         EventLog.write("wifi subnet changed")
         wifiSubnet = subnet
+        discovered = []
+        browser.stop()
+        browser.start()
         rebuildTargets()
     }
 
@@ -307,6 +313,7 @@ final class AppModel: ObservableObject {
                 origin: .localNetwork,
                 savedHost: savedHost,
                 wiredEndpoint: host.wiredEndpoint(reachableFrom: wifiSubnet),
+                tailscaleEndpoint: savedHost.flatMap { store.tailscaleAddress(for: $0.fingerprint) }?.endpoint,
                 modelName: host.modelName ?? savedHost.flatMap { store.modelName(for: $0.fingerprint) },
                 artwork: savedHost.flatMap { store.artwork(for: $0.fingerprint) }
             )

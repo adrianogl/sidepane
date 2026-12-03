@@ -4,7 +4,7 @@ extension HostTarget {
     var links: [HostLink] {
         switch origin {
         case .tailscale: [.tailscale]
-        case .localNetwork: wiredEndpoint == nil ? [.wifi] : [.wired, .wifi]
+        case .localNetwork: (wiredEndpoint == nil ? [.wifi] : [.wired, .wifi]) + (tailscaleEndpoint == nil ? [] : [.tailscale])
         }
     }
 
@@ -17,7 +17,13 @@ extension HostTarget {
         guard isPaired else { return "No Mac, abra Parear iPad no menu do SidePane e toque em Parear aqui." }
         switch origin {
         case .tailscale: return "Fora desta rede. Pela internet a imagem demora mais para chegar."
-        case .localNetwork: return wiredEndpoint == nil ? "Conecta pelo Wi-Fi." : "Conecta pelo cabo de rede do Mac. Se não der, usa o Wi-Fi."
+        case .localNetwork:
+            switch (wiredEndpoint != nil, tailscaleEndpoint != nil) {
+            case (true, true): return "Conecta pelo cabo de rede do Mac. Se não der, usa o Wi-Fi e depois o Tailscale."
+            case (true, false): return "Conecta pelo cabo de rede do Mac. Se não der, usa o Wi-Fi."
+            case (false, true): return "Conecta pelo Wi-Fi. Se não der, usa o Tailscale."
+            case (false, false): return "Conecta pelo Wi-Fi."
+            }
         }
     }
 

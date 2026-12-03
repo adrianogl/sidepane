@@ -15,6 +15,7 @@ enum NetworkConstants {
     static let artworkDirectoryName = "HostArtwork"
     static let artworkFileExtension = "png"
     static let connectTimeout: DispatchTimeInterval = .seconds(5)
+    static let connectTimeoutWithFallback: DispatchTimeInterval = .milliseconds(2500)
     static let pairingTimeout: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
     static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))
     static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000

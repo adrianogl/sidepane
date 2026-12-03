@@ -8,6 +8,7 @@ struct HostTarget: Identifiable {
     let origin: HostOrigin
     let savedHost: SavedHost?
     var wiredEndpoint: NWEndpoint? = nil
+    var tailscaleEndpoint: NWEndpoint? = nil
     var modelName: String? = nil
     var artwork: UIImage? = nil
     var isAvailable = true

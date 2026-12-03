@@ -31,7 +31,7 @@ enum PhysicalDisplays {
         store(remaining)
     }
 
-    private static func setEnabled(_ enabled: Bool, _ display: CGDirectDisplayID) -> Bool {
+    static func setEnabled(_ enabled: Bool, _ display: CGDirectDisplayID) -> Bool {
         guard let configureEnabled else { return false }
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return false }

@@ -34,12 +34,14 @@ final class HostState {
     @ObservationIgnored private var autoAcceptsPairing = false
     @ObservationIgnored private var displayMode = VirtualDisplayConstants.defaultDisplay
     @ObservationIgnored private var createdDisplays: [ClientDisplay: VirtualDisplay] = [:]
+    @ObservationIgnored private var disabledVirtualDisplays: Set<CGDirectDisplayID> = []
 
     private var isServingVideo: Bool { isSynthetic || isDisplayOn }
 
     init() {
         let defaults = UserDefaults.standard
         disablesOtherDisplays = defaults.object(forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey) as? Bool ?? true
+        displayMode = Self.storedDisplayMode(defaults) ?? VirtualDisplayConstants.defaultDisplay
         PhysicalDisplays.enableDisabled()
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             PhysicalDisplays.enableDisabled()
@@ -98,6 +100,7 @@ final class HostState {
         }
         createdDisplays[displayMode] = display
         virtualDisplay = display
+        showOnlyVirtualDisplay(display.displayID)
         lastError = nil
         NSLog(
             "SidePane: virtual display ready id=%u size=%dx%d scale=%d",
@@ -120,6 +123,7 @@ final class HostState {
     func stopDisplay() {
         guard virtualDisplay != nil else { return }
         releaseDisplays()
+        showOnlyVirtualDisplay(nil)
         if !isSynthetic {
             server?.setInputDisplay(nil)
             server?.setPipeline(nil, display: nil)
@@ -211,6 +215,10 @@ final class HostState {
             displayMode.pixelWidth, displayMode.pixelHeight, requested.pixelWidth, requested.pixelHeight, requested.scale
         )
         displayMode = requested
+        UserDefaults.standard.set(
+            [Int(requested.pixelWidth), Int(requested.pixelHeight), Int(requested.scale)],
+            forKey: VirtualDisplayConstants.lastDisplayModeDefaultsKey
+        )
         if isSynthetic {
             startSynthetic()
         } else if virtualDisplay != nil {
@@ -219,6 +227,27 @@ final class HostState {
         } else {
             server?.setPipeline(nil, display: nil)
         }
+    }
+
+    private func showOnlyVirtualDisplay(_ shownID: CGDirectDisplayID?) {
+        for displayID in createdDisplays.values.map(\.displayID) {
+            let isShown = displayID == shownID
+            guard isShown == disabledVirtualDisplays.contains(displayID) else { continue }
+            guard PhysicalDisplays.setEnabled(isShown, displayID) else { continue }
+            if isShown {
+                disabledVirtualDisplays.remove(displayID)
+            } else {
+                disabledVirtualDisplays.insert(displayID)
+            }
+        }
+    }
+
+    private static func storedDisplayMode(_ defaults: UserDefaults) -> ClientDisplay? {
+        guard let values = defaults.array(forKey: VirtualDisplayConstants.lastDisplayModeDefaultsKey) as? [Int], values.count == 3,
+              let width = UInt16(exactly: values[0]), let height = UInt16(exactly: values[1]), let scale = UInt8(exactly: values[2])
+        else { return nil }
+        let mode = ClientDisplay(pixelWidth: width, pixelHeight: height, scale: scale)
+        return mode.isValid ? mode : nil
     }
 
     private func handle(_ event: HostServerEvent) {
@@ -258,11 +287,21 @@ final class HostState {
         if disablesOtherDisplays {
             PhysicalDisplays.disableAll(except: virtualDisplay.displayID)
         }
+        scheduleTakeOverRetries(for: virtualDisplay.displayID)
         guard MainDisplay.make(virtualDisplay.displayID) else {
             lastError = "Não deu para usar a tela do iPad como principal."
             return
         }
         lastError = nil
+    }
+
+    private func scheduleTakeOverRetries(for displayID: CGDirectDisplayID) {
+        for delay in HostUIConstants.takeOverRetryDelays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, case .connected = status, disablesOtherDisplays, virtualDisplay?.displayID == displayID else { return }
+                PhysicalDisplays.disableAll(except: displayID)
+            }
+        }
     }
 
     private func releaseDisplays() {

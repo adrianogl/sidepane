@@ -17,4 +17,6 @@ enum EncoderConstants {
     static let keyframeRefreshAttempts = 5
     static let keyframeRefreshQueueLabel = "dev.aglv.sidepane.keyframe-refresh"
     static let presentationTimescale: CMTimeScale = 1_000_000_000
+    static let displayLookupAttempts = 12
+    static let displayLookupInterval = Duration.milliseconds(250)
 }

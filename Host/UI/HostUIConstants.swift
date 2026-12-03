@@ -8,6 +8,7 @@ enum HostUIConstants {
     static let autoAcceptPairingArgument = "autoAcceptPairing"
     static let startDisplayArgument = "startDisplay"
     static let restoringSignals: [Int32] = [SIGTERM, SIGINT, SIGHUP]
+    static let takeOverRetryDelays: [TimeInterval] = [1, 3]
     static let disablesOtherDisplaysDefaultsKey = "disablesOtherDisplays"
     static let pairingCodeFontSize: CGFloat = 56
     static let pairingCodeTracking: CGFloat = 6

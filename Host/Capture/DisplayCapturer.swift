@@ -23,10 +23,7 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
 
     func start(onFrame: @escaping @Sendable (CVPixelBuffer, UInt64) -> Void) async throws {
         guard stream == nil else { return }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-            throw DisplayCapturerError.displayNotFound(displayID)
-        }
+        let display = try await findDisplay()
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let configuration = SCStreamConfiguration()
         configuration.width = pixelWidth
@@ -44,6 +41,18 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         self.stream = stream
+    }
+
+    private func findDisplay() async throws -> SCDisplay {
+        for attempt in 1...EncoderConstants.displayLookupAttempts {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            if let display = content.displays.first(where: { $0.displayID == displayID }) {
+                return display
+            }
+            guard attempt < EncoderConstants.displayLookupAttempts else { break }
+            try await Task.sleep(for: EncoderConstants.displayLookupInterval)
+        }
+        throw DisplayCapturerError.displayNotFound(displayID)
     }
 
     func stop() async {

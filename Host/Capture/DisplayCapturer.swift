@@ -29,7 +29,7 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
         configuration.width = pixelWidth
         configuration.height = pixelHeight
         configuration.pixelFormat = EncoderConstants.pixelFormat
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: EncoderConstants.frameRate)
+        configuration.minimumFrameInterval = Self.minimumFrameInterval(for: EncoderConstants.frameRate)
         configuration.queueDepth = EncoderConstants.captureQueueDepth
         configuration.showsCursor = true
         configuration.capturesAudio = false
@@ -63,7 +63,7 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
 
     func setFrameRate(_ frameRate: Int32) async {
         guard let stream, let configuration else { return }
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: frameRate)
+        configuration.minimumFrameInterval = Self.minimumFrameInterval(for: frameRate)
         do {
             try await stream.updateConfiguration(configuration)
         } catch {
@@ -90,5 +90,9 @@ final class DisplayCapturer: NSObject, VideoSource, SCStreamOutput, SCStreamDele
               let rawStatus = attachments.first?[.status] as? Int,
               let status = SCFrameStatus(rawValue: rawStatus) else { return false }
         return status == .complete
+    }
+
+    private static func minimumFrameInterval(for frameRate: Int32) -> CMTime {
+        CMTime(value: CMTimeValue(EncoderConstants.captureIntervalPercentOfFrame), timescale: frameRate * 100)
     }
 }

@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     let telemetry = TelemetryModel()
     private let store = HostStore()
     private let browser = HostBrowser()
+    private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    private var wifiSubnet = WiFiSubnet.current()
     private let clock = SharedClock()
     private let identity: ClientIdentity
     private let display = ClientDisplay(nativeOf: UIScreen.main)
@@ -46,6 +48,10 @@ final class AppModel: ObservableObject {
             self?.discovered = hosts
             self?.rebuildTargets()
         }
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in self?.wifiChanged() }
+        }
+        pathMonitor.start(queue: .main)
         rebuildTargets()
     }
 
@@ -236,6 +242,14 @@ final class AppModel: ObservableObject {
         startSession(activeSession)
     }
 
+    private func wifiChanged() {
+        let subnet = WiFiSubnet.current()
+        guard subnet != wifiSubnet else { return }
+        EventLog.write("wifi subnet changed")
+        wifiSubnet = subnet
+        rebuildTargets()
+    }
+
     private func rebuildTargets() {
         #if DEBUG
         if let directory = LaunchOptions.mockHostListDirectory {
@@ -253,7 +267,7 @@ final class AppModel: ObservableObject {
                 endpoint: host.endpoint,
                 origin: .localNetwork,
                 savedHost: savedHost,
-                wiredEndpoint: host.wiredEndpoint,
+                wiredEndpoint: host.wiredEndpoint(reachableFrom: wifiSubnet),
                 modelName: host.modelName ?? savedHost.flatMap { store.modelName(for: $0.fingerprint) },
                 artwork: savedHost.flatMap { store.artwork(for: $0.fingerprint) }
             )

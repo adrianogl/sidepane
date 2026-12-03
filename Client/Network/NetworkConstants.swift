@@ -20,6 +20,7 @@ enum NetworkConstants {
     static let reconnectDelay: Duration = .seconds(1)
     static let failuresBeforeBonjourFallback = 3
     static let tailscaleSuffix = ".ts.net"
+    static let wifiInterfaceName = "en0"
     static let tailscaleFirstOctet: UInt8 = 100
     static let tailscaleSecondOctetMask: UInt8 = 0xC0
     static let tailscaleSecondOctetPrefix: UInt8 = 64

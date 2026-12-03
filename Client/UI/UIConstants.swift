@@ -16,6 +16,11 @@ enum UIConstants {
     static let hudNameWidth = 10
     static let hudValueWidth = 10
     static let hudTogglePointerCount = 3
+    static let cameraButtonMargin: CGFloat = 16
+    static let cameraNoticePadding: CGFloat = 12
+    static let cameraNoticeMargin: CGFloat = 24
+    static let cameraNoticeMaxWidth: CGFloat = 520
+    static let cameraNoticeCornerRadius: CGFloat = 12
     static let chipHeight: CGFloat = 28
     static let chipHorizontalPadding: CGFloat = 10
     static let chipIconSpacing: CGFloat = 5

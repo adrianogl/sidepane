@@ -32,6 +32,15 @@ private let sampleMessages: [ControlMessage] = [
     .nack(frameID: .max, fragments: [0, 3, 675]),
     .hostDetails(modelName: "Mac mini", tailscaleName: "mac-mini.tail0000.ts.net", artwork: Data(repeating: 5, count: 60_000)),
     .hostDetails(modelName: "", tailscaleName: "", artwork: Data()),
+    .cameraOn(videoPort: 50_124),
+    .cameraOn(videoPort: .max),
+    .cameraOff,
+    .cameraStatus(.off),
+    .cameraStatus(.requested),
+    .cameraStatus(.on),
+    .cameraStatus(.denied),
+    .cameraStatus(.unavailable),
+    .cameraKeyframeRequest,
 ]
 
 @Suite struct ControlMessageTests {
@@ -75,6 +84,22 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func unknownByeReasonThrows() {
         #expect(throws: ControlMessageError.unknownByeReason(0x42)) { try ControlMessage(decoding: Data([11, 0x42])) }
+    }
+
+    @Test(arguments: CameraStatus.allCases)
+    func everyCameraStatusRoundTrips(_ status: CameraStatus) throws {
+        #expect(try ControlMessage(decoding: ControlMessage.cameraStatus(status).encoded()) == .cameraStatus(status))
+    }
+
+    @Test func unknownCameraStatusThrows() {
+        #expect(throws: ControlMessageError.unknownCameraStatus(0x09)) { try ControlMessage(decoding: Data([18, 0x09])) }
+    }
+
+    @Test func cameraMessagesUseTypesSixteenToNineteen() {
+        #expect(ControlMessage.cameraOn(videoPort: 0x0102).encoded() == Data([16, 1, 2]))
+        #expect(ControlMessage.cameraOff.encoded() == Data([17]))
+        #expect(ControlMessage.cameraStatus(.denied).encoded() == Data([18, 3]))
+        #expect(ControlMessage.cameraKeyframeRequest.encoded() == Data([19]))
     }
 
     @Test func byeWithoutReasonIsTruncated() {

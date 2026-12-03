@@ -25,6 +25,8 @@
 		<string>_sidepane._tcp</string>
 		<string>_sidepane._udp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>O SidePane usa a câmera frontal para mandar o seu vídeo para o Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O SidePane procura o seu Mac na rede local.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

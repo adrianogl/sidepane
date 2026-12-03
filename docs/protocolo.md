@@ -37,7 +37,8 @@ Gravação no Keychain:
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
-   - `videoHostToClient`: vídeo UDP, com `VideoDatagramSealer` e `VideoDatagramOpener`.
+   - `videoHostToClient`: vídeo UDP do Mac para o iPad, com `VideoDatagramSealer` e `VideoDatagramOpener`.
+   - `videoClientToHost`: vídeo UDP da câmera do iPad para o Mac (ver [Câmera do iPad](#câmera-do-ipad)), com os mesmos tipos.
 4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
 5. Logo depois de autenticar, o host manda `hostDetails(modelName, tailscaleName, artwork)` cifrado: o nome do modelo, o nome do Mac no Tailscale (`DNSName` de `tailscale status --json`, vazio sem Tailscale) e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs. O `tailscaleName` vira o endereço do Tailscale desse Mac, e o iPad passa a alcançá-lo fora de casa sem digitar nada.
 6. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
@@ -48,6 +49,7 @@ Gravação no Keychain:
    - `input(InputEvent)` para cada evento de toque ou do trackpad (ver [Input](#input)).
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
+   - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `bye(closing)` para encerrar.
 8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -140,6 +142,47 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 - Frame incompleto há mais de 100 ms (contando do primeiro pacote dele, ou do primeiro pacote de um frame mais novo quando nenhum pedaço dele chegou) vira `.lost`: o cliente marca a referência como quebrada, pede frame-chave e libera os frames seguintes.
 - Fila em ordem: se ainda houver um decode em andamento quando chega um frame novo, ele entra numa fila de até 30 frames, decodificados na ordem de chegada. Frame-chave esvazia a fila. Fila cheia descarta tudo e pede frame-chave, porque descartar um P-frame quebra a cadeia de referência.
 
+## Câmera do iPad
+
+A câmera frontal do iPad sobe para o Mac e aparece numa janela sem moldura chamada "Câmera do iPad", que o OBS captura com Window Capture e entrega como câmera virtual. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `cameraOn(videoPort)` | 16 | Mac → iPad | porta UDP do Mac para a câmera (u16) |
+| `cameraOff` | 17 | Mac → iPad | nenhum |
+| `cameraStatus(status)` | 18 | iPad → Mac | `CameraStatus` (u8) |
+| `cameraKeyframeRequest` | 19 | Mac → iPad | nenhum |
+
+| `CameraStatus` | Valor | Significado |
+|---|---|---|
+| `off` | 0 | A câmera desligou no iPad |
+| `requested` | 1 | A pessoa tocou em Ligar câmera no iPad e deu a permissão |
+| `on` | 2 | O iPad está capturando e mandando vídeo para a porta do `cameraOn` |
+| `denied` | 3 | O iPad não tem permissão de câmera |
+| `unavailable` | 4 | A câmera, o encoder ou o envio UDP falhou |
+
+Status desconhecido é erro de decodificação (`ControlMessageError.unknownCameraStatus`).
+
+Ligar pelo menu do Mac ("Ligar câmera do iPad", só habilitado com iPad conectado):
+
+1. O Mac abre um `NWListener` UDP numa porta qualquer e manda `cameraOn(videoPort)`.
+2. O iPad pede a permissão de câmera, se ainda não pediu. Sem permissão, manda `cameraStatus(denied)` e mostra o aviso na tela.
+3. Com permissão, o iPad liga a captura e o encoder e manda `cameraStatus(on)`. Se algo falhar, manda `cameraStatus(unavailable)`.
+4. Com `on`, o Mac abre a janela. Com `denied` ou `unavailable`, fecha a porta e mostra o erro no menu.
+
+Ligar pelo botão do iPad: o iPad pede a permissão e manda `cameraStatus(requested)`; o Mac segue do passo 1. Sem permissão, o iPad manda `cameraStatus(denied)` direto. O botão aparece junto com a HUD, no toque com três dedos.
+
+Desligar: o menu do Mac manda `cameraOff`, fecha a porta e a janela. O botão do iPad para a captura e manda `cameraStatus(off)`. Quando a sessão cai ou é substituída, os dois lados desligam a câmera, e ela não volta sozinha na reconexão.
+
+Vídeo da câmera:
+
+- O iPad captura com `AVCaptureSession`, preset 1920×1080 a 30 fps, com a rotação de `AVCaptureDevice.RotationCoordinator` para ficar na horizontal. Comprime em HEVC com VideoToolbox no próprio iPad: encoder de hardware, tempo real, sem reordenação de frames, 8 Mbps, controle de taxa de baixa latência quando o aparelho aceita.
+- O iPad manda os datagramas de `NWConnection` UDP para o IP remoto da conexão TCP, na porta do `cameraOn`. O formato do pacote e a cifra são os do vídeo do Mac (`VideoPacketHeader`, `VideoDatagramSealer`), com a chave `videoClientToHost`. O primeiro frame é sempre frame-chave.
+- O payload do frame não é Annex B: cada NAL vai com prefixo de tamanho de 4 bytes big-endian, como o `CMBlockBuffer` do encoder. O frame-chave traz VPS, SPS e PPS antes dos slices, no mesmo formato.
+- O Mac só aceita datagramas vindos do mesmo IP da conexão TCP, de um fluxo por vez. Remonta com `VideoDatagramOpener`, decodifica com `VTDecompressionSession` e exibe num `AVSampleBufferDisplayLayer` com `DisplayImmediately`.
+- Não há retransmissão: o Mac ignora os `nack` do `Reassembler`. Frame incompleto há mais de 100 ms vira `.lost`, e o Mac manda `cameraKeyframeRequest`, no máximo um a cada 250 ms (`KeyframeRequestGate`). Falha no decoder também pede frame-chave. Frame que não é chave enquanto o decoder espera um pede outro a cada 1 s.
+- A janela tem 1920×1080 pixels: o tamanho em pontos é 1920×1080 dividido pela escala da tela principal. Ela abre centralizada na tela principal, pode ser arrastada pelo vídeo e fecha quando a câmera desliga ou a sessão cai.
+
 ## Portas e constantes
 
 | Constante | Valor |
@@ -149,8 +192,10 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 7 |
+| Versão do protocolo (`protocolVersion`) | 8 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |
 | Escala aceita no `hello` | 1...3 |
+| Porta UDP da câmera no Mac | qualquer, informada no `cameraOn` |
+| Câmera do iPad | HEVC 1920×1080, 30 fps, 8 Mbps |

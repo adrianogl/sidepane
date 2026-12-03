@@ -10,6 +10,7 @@ final class HostState {
     var lastError: String?
     private(set) var pairing: PairingPrompt?
     private(set) var virtualDisplay: VirtualDisplay?
+    private(set) var isCameraOn = false
 
     var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
@@ -29,6 +30,7 @@ final class HostState {
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
     @ObservationIgnored private var server: HostServer?
     @ObservationIgnored private let displayWake = DisplayWake()
+    @ObservationIgnored private let cameraWindow = CameraWindow()
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
@@ -157,6 +159,15 @@ final class HostState {
         server?.forgetPairedDevices()
     }
 
+    func startCamera() {
+        server?.setCameraEnabled(true)
+    }
+
+    func stopCamera() {
+        server?.setCameraEnabled(false)
+        closeCamera()
+    }
+
     private func closePairing() {
         guard pairing != nil else { return }
         pairing = nil
@@ -176,7 +187,12 @@ final class HostState {
             return
         }
         let hostName = Host.current().localizedName ?? "Mac"
-        let server = HostServer(identity: identity, devices: PairedDeviceStore(keychain: keychain), hostName: hostName) { [weak self] event in
+        let server = HostServer(
+            identity: identity,
+            devices: PairedDeviceStore(keychain: keychain),
+            hostName: hostName,
+            cameraRenderer: cameraWindow.renderer
+        ) { [weak self] event in
             DispatchQueue.main.async { self?.handle(event) }
         }
         self.server = server
@@ -267,6 +283,7 @@ final class HostState {
             closePairing()
         case .connected(let deviceName):
             status = .connected(deviceName: deviceName, framesPerSecond: nil)
+            closeCamera()
             takeOverDisplays()
         case .frameRate(let framesPerSecond):
             guard case let .connected(deviceName, _) = status else { return }
@@ -274,11 +291,38 @@ final class HostState {
         case .disconnected:
             status = isServingVideo ? .waiting : .off
             releaseDisplays()
+            closeCamera()
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
+        case .camera(let cameraStatus):
+            handleCamera(cameraStatus)
         case .listenerFailed:
             lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
+    }
+
+    private func handleCamera(_ cameraStatus: CameraStatus) {
+        switch cameraStatus {
+        case .on:
+            isCameraOn = true
+            lastError = nil
+            cameraWindow.show()
+        case .requested:
+            break
+        case .off:
+            closeCamera()
+        case .denied:
+            closeCamera()
+            lastError = "O iPad não deu permissão para a câmera. Libere em Ajustes › Privacidade › Câmera no iPad."
+        case .unavailable:
+            closeCamera()
+            lastError = "Não deu para ligar a câmera do iPad."
+        }
+    }
+
+    private func closeCamera() {
+        isCameraOn = false
+        cameraWindow.hide()
     }
 
     private func takeOverDisplays() {

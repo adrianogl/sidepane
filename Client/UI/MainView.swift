@@ -23,6 +23,9 @@ struct MainView: View {
                 displayView: model.displayView,
                 touchInputView: model.touchInputView,
                 telemetry: model.telemetry,
+                isCameraOn: model.isCameraOn,
+                cameraNotice: model.cameraNotice,
+                onToggleCamera: { model.toggleCamera() },
                 onDisconnect: { model.disconnect() }
             )
         }

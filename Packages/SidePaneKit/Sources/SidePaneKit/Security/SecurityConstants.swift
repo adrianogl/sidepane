@@ -17,4 +17,5 @@ public enum SecurityConstants {
     public static let hostToClientControlLabel = Data("control-h2c".utf8)
     public static let clientToHostControlLabel = Data("control-c2h".utf8)
     public static let hostToClientVideoLabel = Data("video-h2c".utf8)
+    public static let clientToHostVideoLabel = Data("video-c2h".utf8)
 }

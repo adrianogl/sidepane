@@ -11,6 +11,8 @@ final class ClientSession {
     private var outgoingCipher: SessionCipher?
     private var incomingOpener: SessionOpener?
     private var videoSender: VideoSender?
+    private var cameraKey: SymmetricKey?
+    private var cameraReceiver: CameraReceiver?
     private var lastKeyframeRequest: DispatchTime?
     private var isKeyframeRequestDeferred = false
     private var isClosed = false
@@ -103,6 +105,7 @@ final class ClientSession {
         deadlineTimer = nil
         videoSender?.stop()
         videoSender = nil
+        tearDownCamera()
         server.sessionClosed(self)
     }
 
@@ -192,6 +195,8 @@ final class ClientSession {
             videoSender?.retransmit(frameID: frameID, fragments: fragments)
         case let .lossReport(received, lost):
             handleLossReport(received: received, lost: lost)
+        case let .cameraStatus(status):
+            handleCameraStatus(status)
         case .bye:
             close(bye: nil)
         default:
@@ -324,7 +329,7 @@ final class ClientSession {
         send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
-        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient))
+        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost))
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
@@ -365,6 +370,7 @@ final class ClientSession {
             sender.startProbe()
         }
         videoSender = sender
+        cameraKey = handshake.cameraKey
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
         NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
@@ -436,6 +442,64 @@ final class ClientSession {
             profile.frameRate(isDegraded: shouldDegrade),
             profile.bitRate(isDegraded: shouldDegrade) / 1_000_000
         )
+    }
+
+    func startCamera() {
+        guard !isClosed, case .streaming = phase, let cameraKey, case let .hostPort(host, _) = connection.endpoint else { return }
+        guard cameraReceiver == nil else { return }
+        let queue = server.queue
+        let receiver = CameraReceiver(
+            allowedHost: host,
+            videoKey: cameraKey,
+            renderer: server.cameraRenderer,
+            requestKeyframe: { [weak self] in
+                queue.async {
+                    guard let self, !self.isClosed, self.cameraReceiver != nil else { return }
+                    self.send(.cameraKeyframeRequest)
+                }
+            }
+        )
+        cameraReceiver = receiver
+        receiver.start { [weak self, weak receiver] port in
+            queue.async {
+                guard let self, let receiver, self.cameraReceiver === receiver, !self.isClosed else { return }
+                guard let port, port != 0 else {
+                    NSLog("SidePane: camera listener failed")
+                    self.send(.cameraOff)
+                    self.tearDownCamera()
+                    self.server.cameraChanged(.unavailable, from: self)
+                    return
+                }
+                NSLog("SidePane: camera listening on %d", port)
+                self.send(.cameraOn(videoPort: port))
+            }
+        }
+    }
+
+    func stopCamera() {
+        guard !isClosed, cameraReceiver != nil else { return }
+        send(.cameraOff)
+        tearDownCamera()
+        server.cameraChanged(.off, from: self)
+    }
+
+    private func handleCameraStatus(_ status: CameraStatus) {
+        NSLog("SidePane: camera status %@", String(describing: status))
+        switch status {
+        case .requested:
+            startCamera()
+        case .on:
+            guard cameraReceiver != nil else { return }
+            server.cameraChanged(.on, from: self)
+        case .off, .denied, .unavailable:
+            tearDownCamera()
+            server.cameraChanged(status, from: self)
+        }
+    }
+
+    private func tearDownCamera() {
+        cameraReceiver?.stop()
+        cameraReceiver = nil
     }
 
     private func forwardKeyframeRequest() {

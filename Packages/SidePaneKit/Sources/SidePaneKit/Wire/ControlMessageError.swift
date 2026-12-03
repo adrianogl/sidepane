@@ -4,6 +4,7 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case unknownInputKind(UInt8)
     case tooManyFragments(Int)
     case unknownByeReason(UInt8)
+    case unknownCameraStatus(UInt8)
     case invalidUTF8
     case invalidBool(UInt8)
     case invalidDisplay(width: UInt16, height: UInt16, scale: UInt8)

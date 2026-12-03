@@ -5,6 +5,7 @@ public struct SessionKeys: Sendable {
     public let hostToClient: SymmetricKey
     public let clientToHost: SymmetricKey
     public let videoHostToClient: SymmetricKey
+    public let videoClientToHost: SymmetricKey
 
     public static func makeNonce() -> Data {
         var generator = SystemRandomNumberGenerator()
@@ -25,7 +26,8 @@ public struct SessionKeys: Sendable {
         return SessionKeys(
             hostToClient: key(SecurityConstants.hostToClientControlLabel),
             clientToHost: key(SecurityConstants.clientToHostControlLabel),
-            videoHostToClient: key(SecurityConstants.hostToClientVideoLabel)
+            videoHostToClient: key(SecurityConstants.hostToClientVideoLabel),
+            videoClientToHost: key(SecurityConstants.clientToHostVideoLabel)
         )
     }
 }

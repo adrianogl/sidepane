@@ -77,6 +77,16 @@ extension ControlMessage {
             writer.write(modelName)
             writer.write(tailscaleName)
             writer.write(artwork)
+        case let .cameraOn(videoPort):
+            writer.write(ControlMessageType.cameraOn.rawValue)
+            writer.write(videoPort)
+        case .cameraOff:
+            writer.write(ControlMessageType.cameraOff.rawValue)
+        case let .cameraStatus(status):
+            writer.write(ControlMessageType.cameraStatus.rawValue)
+            writer.write(status.rawValue)
+        case .cameraKeyframeRequest:
+            writer.write(ControlMessageType.cameraKeyframeRequest.rawValue)
         }
         return writer.data
     }
@@ -139,6 +149,16 @@ extension ControlMessage {
             return .nack(frameID: frameID, fragments: fragments)
         case .hostDetails:
             return try .hostDetails(modelName: reader.readString(), tailscaleName: reader.readString(), artwork: reader.readData())
+        case .cameraOn:
+            return try .cameraOn(videoPort: reader.read())
+        case .cameraOff:
+            return .cameraOff
+        case .cameraStatus:
+            let rawStatus: UInt8 = try reader.read()
+            guard let status = CameraStatus(rawValue: rawStatus) else { throw ControlMessageError.unknownCameraStatus(rawStatus) }
+            return .cameraStatus(status)
+        case .cameraKeyframeRequest:
+            return .cameraKeyframeRequest
         }
     }
 

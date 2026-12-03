@@ -185,8 +185,8 @@ private func makeCipherPair(strict: Bool = false) -> (SessionCipher, SessionOpen
 @Suite struct SessionKeysTests {
     @Test func keysDifferPerDirectionAndChannel() throws {
         let keys = try SessionKeys.derive(pairingKey: SymmetricKey(size: .bits256), hostNonce: SessionKeys.makeNonce(), clientNonce: SessionKeys.makeNonce())
-        let all = [keys.hostToClient, keys.clientToHost, keys.videoHostToClient].map(rawBytes)
-        #expect(Set(all).count == 3)
+        let all = [keys.hostToClient, keys.clientToHost, keys.videoHostToClient, keys.videoClientToHost].map(rawBytes)
+        #expect(Set(all).count == 4)
     }
 
     @Test func keysDifferPerNonce() throws {
@@ -206,6 +206,25 @@ private func makeCipherPair(strict: Bool = false) -> (SessionCipher, SessionOpen
         let client = try SessionKeys.derive(pairingKey: pairingKey, hostNonce: hostNonce, clientNonce: clientNonce)
         #expect(rawBytes(host.hostToClient) == rawBytes(client.hostToClient))
         #expect(rawBytes(host.clientToHost) == rawBytes(client.clientToHost))
+        #expect(rawBytes(host.videoHostToClient) == rawBytes(client.videoHostToClient))
+        #expect(rawBytes(host.videoClientToHost) == rawBytes(client.videoClientToHost))
+    }
+
+    @Test func cameraKeyCarriesVideoBothWays() throws {
+        let pairingKey = SymmetricKey(size: .bits256)
+        let hostNonce = SessionKeys.makeNonce()
+        let clientNonce = SessionKeys.makeNonce()
+        let client = try SessionKeys.derive(pairingKey: pairingKey, hostNonce: hostNonce, clientNonce: clientNonce)
+        let host = try SessionKeys.derive(pairingKey: pairingKey, hostNonce: hostNonce, clientNonce: clientNonce)
+        var sealer = VideoDatagramSealer(cipher: SessionCipher(key: client.videoClientToHost))
+        let frame = EncodedFrame(frameID: 0, captureTimestamp: 42, isKeyframe: true, data: Data(repeating: 7, count: 3000))
+        let datagrams = try sealer.datagrams(for: frame)
+        var opener = VideoDatagramOpener(opener: SessionOpener(key: host.videoClientToHost))
+        let now = ContinuousClock.now
+        let events = try datagrams.flatMap { try opener.ingest($0, now: now) }
+        #expect(events == [.frame(frame)])
+        var wrongOpener = VideoDatagramOpener(opener: SessionOpener(key: host.videoHostToClient))
+        #expect(throws: (any Error).self) { try wrongOpener.ingest(datagrams[0], now: now) }
     }
 
     @Test func rejectsWrongNonceLength() {

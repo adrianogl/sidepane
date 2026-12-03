@@ -3,7 +3,7 @@ import Foundation
 import Network
 import SidePaneKit
 
-final class HostConnection {
+final class HostConnection: @unchecked Sendable {
     let endpoint: NWEndpoint
     private var mode: HostConnectionMode
     var knownHosts: [SavedHost] = []
@@ -34,6 +34,8 @@ final class HostConnection {
     private var pendingHost: SavedHost?
     private var acceptedLocally = false
     private var acceptedRemotely = false
+    private var cameraKey: SymmetricKey?
+    private var camera: CameraStreamer?
 
     init(
         endpoint: NWEndpoint,
@@ -93,6 +95,27 @@ final class HostConnection {
         queue.async {
             guard self.phase == .established else { return }
             self.send(.key(usage: usage, isDown: isDown))
+        }
+    }
+
+    func setCameraEnabled(_ enabled: Bool) {
+        queue.async {
+            guard self.phase == .established else { return }
+            guard enabled else {
+                self.stopCamera()
+                self.reportCamera(.off)
+                return
+            }
+            CameraAccess.request { granted in
+                self.queue.async {
+                    guard self.phase == .established else { return }
+                    guard granted else {
+                        self.reportCamera(.denied)
+                        return
+                    }
+                    self.send(.cameraStatus(.requested))
+                }
+            }
         }
     }
 
@@ -259,6 +282,14 @@ final class HostConnection {
             let now = DispatchTime.now().uptimeNanoseconds
             clock.record(t0: clientTime, t1: hostTime, t2: now)
             lastPongAt = now
+        case let (.established, .cameraOn(videoPort)):
+            cameraOnReceived(videoPort: videoPort)
+        case (.established, .cameraOff):
+            guard camera != nil else { return }
+            stopCamera()
+            emit(.camera(.off))
+        case (.established, .cameraKeyframeRequest):
+            camera?.requestKeyframe()
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
@@ -348,6 +379,7 @@ final class HostConnection {
             )
             cipher = SessionCipher(key: keys.clientToHost)
             opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
+            cameraKey = keys.videoClientToHost
             pipeline.beginSession(
                 id: ObjectIdentifier(self),
                 opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
@@ -366,6 +398,61 @@ final class HostConnection {
         sendPing()
         startPingTimer()
         pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize)
+    }
+
+    private func cameraOnReceived(videoPort: UInt16) {
+        guard camera == nil else {
+            send(.cameraStatus(.on))
+            return
+        }
+        CameraAccess.request { granted in
+            self.queue.async {
+                guard self.phase == .established else { return }
+                guard granted else {
+                    self.reportCamera(.denied)
+                    return
+                }
+                self.startCamera(videoPort: videoPort)
+            }
+        }
+    }
+
+    private func startCamera(videoPort: UInt16) {
+        guard camera == nil else { return }
+        guard let cameraKey, case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint else {
+            reportCamera(.unavailable)
+            return
+        }
+        let streamer: CameraStreamer
+        do {
+            streamer = try CameraStreamer(host: host, port: videoPort, videoKey: cameraKey) { [weak self] in
+                self?.queue.async { self?.cameraFailed() }
+            }
+        } catch {
+            EventLog.write("camera failed to start: \(error)")
+            reportCamera(.unavailable)
+            return
+        }
+        camera = streamer
+        streamer.start()
+        EventLog.write("camera streaming to port \(videoPort)")
+        reportCamera(.on)
+    }
+
+    private func cameraFailed() {
+        guard phase == .established, camera != nil else { return }
+        stopCamera()
+        reportCamera(.unavailable)
+    }
+
+    private func stopCamera() {
+        camera?.stop()
+        camera = nil
+    }
+
+    private func reportCamera(_ status: CameraStatus) {
+        send(.cameraStatus(status))
+        emit(.camera(status))
     }
 
     private func byeReceived(_ reason: ByeReason) {
@@ -440,6 +527,7 @@ final class HostConnection {
         timeout = nil
         pingTimer?.cancel()
         pingTimer = nil
+        stopCamera()
         receiver?.stop()
         receiver = nil
         pipeline.endSession(id: ObjectIdentifier(self))

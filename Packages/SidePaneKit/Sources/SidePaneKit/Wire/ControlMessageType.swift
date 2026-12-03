@@ -14,4 +14,8 @@ enum ControlMessageType: UInt8 {
     case key = 13
     case nack = 14
     case hostDetails = 15
+    case cameraOn = 16
+    case cameraOff = 17
+    case cameraStatus = 18
+    case cameraKeyframeRequest = 19
 }

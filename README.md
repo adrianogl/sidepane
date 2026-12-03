@@ -80,10 +80,16 @@ On the same network, the iPad finds the Mac over Bonjour. If the Mac is on Ether
 
 Away from home, the connection goes over [Tailscale](https://tailscale.com), which has to be installed and on in both devices. On every session the Mac sends the iPad its Tailscale name (`<mac>.<tailnet>.ts.net`). After one connection at home, the Mac's card shows "via Tailscale" on any other network, with no address to type. Over Tailscale, video runs at 12 Mbps. To connect away from home without having connected at home first, use "Adicionar endereço" with the Mac's name or `100.x` IP. If the iPad is already paired with that Mac, it recognizes the Mac by its key and doesn't ask to pair again.
 
+## iPad camera on the Mac
+
+The iPad's front camera can become the Mac's webcam through OBS. Turn it on with "Ligar câmera do iPad" in the Mac menu or, on the iPad, tap with three fingers and use the "Ligar câmera" button. The iPad compresses the camera to HEVC 1920×1080 at 30 fps and sends it encrypted to the Mac, which shows it in a borderless window named "Câmera do iPad", 1920×1080 pixels. In OBS, add a Window Capture source with that window and start the Virtual Camera; it shows up as a camera in FaceTime, Zoom and Meet. The window has to stay open and visible, and it closes when the camera turns off or the iPad disconnects.
+
+The first time, the iPad asks for camera permission. If it's denied, the iPad shows a notice and the Mac menu shows the error; to allow it, go to Settings › Privacy & Security › Camera on the iPad. The camera only works with SidePane open on the iPad and doesn't come back on its own after a reconnect.
+
 ## Security
 
 - **Pairing.** Curve25519 key agreement with commit-then-reveal: the iPad commits to its nonce before seeing the Mac's, so a man in the middle can't pick a value that makes both 6-digit codes match. Both sides show the same code and the user confirms on both.
-- **Session.** HKDF derives one key per direction plus a video key. Every control message and video datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video uses a 64-packet replay window.
+- **Session.** HKDF derives one control key per direction and one video key per direction (the Mac screen goes down with one, the iPad camera goes up with the other). Every control message and video datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video uses a 64-packet replay window.
 - **No video before auth.** The host only starts sending video after it opens the client's first encrypted message.
 - Keys live in the Keychain on both devices. Unpaired devices get a `bye` and are disconnected.
 
@@ -148,6 +154,7 @@ With `-networkProbe YES`, the host replaces each session's video with a network 
 | Screen Recording | Host | Captures the virtual display |
 | Accessibility | Host | Turns iPad touches into mouse events. The host asks on the first touch; without it, touches are ignored |
 | Local Network | Host and client | Bonjour advertising and discovery |
+| Camera | Client | Sends the iPad's front camera to the Mac. The iPad asks the first time the camera turns on |
 
 ## Known issues
 

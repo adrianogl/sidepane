@@ -20,6 +20,15 @@ struct MenuBarView: View {
             set: { state.disablesOtherDisplays = $0 }
         ))
         Divider()
+        Group {
+            if state.isCameraOn {
+                Button("Desligar câmera do iPad") { state.stopCamera() }
+            } else {
+                Button("Ligar câmera do iPad") { state.startCamera() }
+            }
+        }
+        .disabled(!state.status.isConnected)
+        Divider()
         Button("Parear iPad…") {
             state.openPairing()
             openWindow(id: HostUIConstants.pairingWindowID)

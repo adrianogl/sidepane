@@ -16,4 +16,8 @@ public enum ControlMessage: Sendable, Equatable {
     case key(usage: UInt16, isDown: Bool)
     case nack(frameID: UInt32, fragments: [UInt16])
     case hostDetails(modelName: String, tailscaleName: String, artwork: Data)
+    case cameraOn(videoPort: UInt16)
+    case cameraOff
+    case cameraStatus(CameraStatus)
+    case cameraKeyframeRequest
 }

@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var screen = AppScreen.hosts
     @Published private(set) var connectingTargetID: String?
     @Published var alertMessage: String?
+    @Published private(set) var isCameraOn = false
+    @Published private(set) var cameraNotice: String?
     @Published var swapsCommandAndOption = UserDefaults.standard.bool(forKey: AppConstants.swapsCommandAndOptionKey) {
         didSet {
             UserDefaults.standard.set(swapsCommandAndOption, forKey: AppConstants.swapsCommandAndOptionKey)
@@ -36,6 +38,7 @@ final class AppModel: ObservableObject {
     private var lastAttempt: ConnectionAttempt?
     private var pairingFallback: HostAddress?
     private var reconnectingSince: ContinuousClock.Instant?
+    private var cameraNoticeTask: Task<Void, Never>?
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
@@ -142,8 +145,13 @@ final class AppModel: ObservableObject {
         connection = nil
         activeSession = nil
         connectingTargetID = nil
+        isCameraOn = false
         pipeline.stop()
         screen = .hosts
+    }
+
+    func toggleCamera() {
+        connection?.setCameraEnabled(!isCameraOn)
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -156,6 +164,7 @@ final class AppModel: ObservableObject {
             reconnectTask = nil
             connection?.leave()
             connection = nil
+            isCameraOn = false
             status.isReconnecting = true
             screen = .stream(status)
         case .active:
@@ -230,9 +239,36 @@ final class AppModel: ObservableObject {
                 store.setLastAddress(HostAddress(host: tailscaleName), for: fingerprint)
             }
             rebuildTargets()
+        case let .camera(status):
+            cameraChanged(status)
         case let .failed(failure):
             connection = nil
+            isCameraOn = false
             handleFailure(failure)
+        }
+    }
+
+    private func cameraChanged(_ status: CameraStatus) {
+        EventLog.write("camera \(status)")
+        switch status {
+        case .on:
+            isCameraOn = true
+        case .requested:
+            return
+        case .off, .denied, .unavailable:
+            isCameraOn = false
+        }
+        showCameraNotice(status.notice)
+    }
+
+    private func showCameraNotice(_ notice: String?) {
+        cameraNoticeTask?.cancel()
+        cameraNotice = notice
+        guard notice != nil else { return }
+        cameraNoticeTask = Task { [weak self] in
+            try? await Task.sleep(for: CameraConstants.noticeDuration)
+            guard !Task.isCancelled else { return }
+            self?.cameraNotice = nil
         }
     }
 

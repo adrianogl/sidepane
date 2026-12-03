@@ -3,6 +3,11 @@ enum HostStatus {
     case waiting
     case connected(deviceName: String, framesPerSecond: Int?)
 
+    var isConnected: Bool {
+        if case .connected = self { return true }
+        return false
+    }
+
     var menuBarImageName: String {
         switch self {
         case .off: "MenuBar-desligado"

@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import Foundation
 import Network
@@ -8,6 +9,7 @@ final class HostServer: @unchecked Sendable {
     let identity: HostIdentity
     let devices: PairedDeviceStore
     let hostName: String
+    let cameraRenderer: AVSampleBufferVideoRenderer
     private(set) var pipeline: VideoPipeline?
     private(set) var display: ClientDisplay?
     private(set) var machineDetails = MachineDetails.empty
@@ -24,10 +26,17 @@ final class HostServer: @unchecked Sendable {
     private var pairingSession: ClientSession?
     private var isPairingWindowOpen = false
 
-    init(identity: HostIdentity, devices: PairedDeviceStore, hostName: String, onEvent: @escaping (HostServerEvent) -> Void) {
+    init(
+        identity: HostIdentity,
+        devices: PairedDeviceStore,
+        hostName: String,
+        cameraRenderer: AVSampleBufferVideoRenderer,
+        onEvent: @escaping (HostServerEvent) -> Void
+    ) {
         self.identity = identity
         self.devices = devices
         self.hostName = hostName
+        self.cameraRenderer = cameraRenderer
         self.onEvent = onEvent
     }
 
@@ -95,6 +104,21 @@ final class HostServer: @unchecked Sendable {
     func injectKey(usage: UInt16, isDown: Bool, from session: ClientSession) {
         guard activeSession === session else { return }
         keyboard.handle(usage: usage, isDown: isDown)
+    }
+
+    func setCameraEnabled(_ enabled: Bool) {
+        queue.async { [self] in
+            if enabled {
+                activeSession?.startCamera()
+            } else {
+                activeSession?.stopCamera()
+            }
+        }
+    }
+
+    func cameraChanged(_ status: CameraStatus, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.camera(status))
     }
 
     func displayUnchanged() {

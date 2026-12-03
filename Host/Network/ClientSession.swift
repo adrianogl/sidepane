@@ -16,6 +16,7 @@ final class ClientSession {
     private var isClosed = false
     private var deadlineTimer: DispatchSourceTimer?
     private var lastSealedAt: UInt64 = 0
+    private var idleTimeoutNanoseconds = NetworkConstants.idleTimeoutNanoseconds
     private var profile: BitrateProfile?
     private var lossHysteresis = LossHysteresis()
     private var congestion = CongestionMonitor()
@@ -354,7 +355,9 @@ final class ClientSession {
                 queue.async { self?.handleRetransmitStats(sent: sent, retransmitted: retransmitted) }
             }
         )
-        let profile = BitrateProfile(kind: LinkClassifier.kind(forHost: "\(host)"))
+        let linkKind = LinkClassifier.kind(forHost: "\(host)")
+        idleTimeoutNanoseconds = linkKind == .tailscale ? NetworkConstants.tailscaleIdleTimeoutNanoseconds : NetworkConstants.idleTimeoutNanoseconds
+        let profile = BitrateProfile(kind: linkKind)
         pipeline.apply(profile: profile)
         self.profile = profile
         sender.start()
@@ -379,8 +382,8 @@ final class ClientSession {
             return
         }
         let idle = DispatchTime.now().uptimeNanoseconds &- lastSealedAt
-        guard idle >= NetworkConstants.idleTimeoutNanoseconds else {
-            deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(NetworkConstants.idleTimeoutNanoseconds - idle)))
+        guard idle >= idleTimeoutNanoseconds else {
+            deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(idleTimeoutNanoseconds - idle)))
             return
         }
         NSLog("SidePane: client idle for %llu ms, closing session", idle / 1_000_000)

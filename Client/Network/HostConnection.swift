@@ -8,6 +8,10 @@ final class HostConnection {
     private var mode: HostConnectionMode
     var knownHosts: [SavedHost] = []
     var connectTimeout = NetworkConstants.connectTimeout
+
+    private var pongTimeoutNanoseconds: UInt64 {
+        HostAddress(endpoint: endpoint)?.isTailscale == true ? NetworkConstants.tailscalePongTimeoutNanoseconds : NetworkConstants.pongTimeoutNanoseconds
+    }
     private let identity: ClientIdentity
     private let display: ClientDisplay
     private let pipeline: VideoPipeline
@@ -376,7 +380,7 @@ final class HostConnection {
 
     private func pingTick() {
         guard phase == .established else { return }
-        guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= NetworkConstants.pongTimeoutNanoseconds else {
+        guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= pongTimeoutNanoseconds else {
             EventLog.write("pong timeout after \((DispatchTime.now().uptimeNanoseconds - lastPongAt) / 1_000_000) ms")
             fail(.dropped)
             return

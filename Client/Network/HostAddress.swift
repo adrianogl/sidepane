@@ -38,6 +38,7 @@ struct HostAddress: Codable, Hashable {
 
     var isTailscale: Bool {
         if host.lowercased().hasSuffix(NetworkConstants.tailscaleSuffix) { return true }
+        if host.lowercased().hasPrefix(NetworkConstants.tailscaleIPv6Prefix) { return true }
         guard let address = IPv4Address(host) else { return false }
         let octets = address.rawValue
         return octets[0] == NetworkConstants.tailscaleFirstOctet

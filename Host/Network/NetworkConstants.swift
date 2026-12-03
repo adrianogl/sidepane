@@ -8,6 +8,7 @@ enum NetworkConstants {
     static let pairingConfirmTimeout = DispatchTimeInterval.seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
     static let idleTimeout = DispatchTimeInterval.seconds(3)
     static let idleTimeoutNanoseconds: UInt64 = 3_000_000_000
+    static let tailscaleIdleTimeoutNanoseconds: UInt64 = 8_000_000_000
     static let keyframeRequestMinInterval = DispatchTimeInterval.milliseconds(Int(SidePaneConstants.keyframeRequestMinInterval / .milliseconds(1)))
     static let pacingWindowNanoseconds = 3_000_000
     static let pacingBitsPerSecond = 200_000_000

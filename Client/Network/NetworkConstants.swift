@@ -19,9 +19,11 @@ enum NetworkConstants {
     static let pairingTimeout: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
     static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))
     static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000
+    static let tailscalePongTimeoutNanoseconds: UInt64 = 8_000_000_000
     static let reconnectDelay: Duration = .seconds(1)
     static let failuresBeforeBonjourFallback = 3
     static let tailscaleSuffix = ".ts.net"
+    static let tailscaleIPv6Prefix = "fd7a:115c:a1e0:"
     static let wifiInterfaceName = "en0"
     static let tailscaleFirstOctet: UInt8 = 100
     static let tailscaleSecondOctetMask: UInt8 = 0xC0

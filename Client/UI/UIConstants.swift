@@ -21,6 +21,11 @@ enum UIConstants {
     static let chipIconSpacing: CGFloat = 5
     static let chipSpacing: CGFloat = 6
     static let chipTintOpacity = 0.14
+    static let hostCardWideSpacing: CGFloat = 28
+    static let hostArtworkWideWidth: CGFloat = 300
+    static let hostArtworkWideHeight: CGFloat = 220
+    static let contentMaxWidth: CGFloat = 920
+    static let emptyStateDelay: Duration = .seconds(8)
     static let hostCardSpacing: CGFloat = 14
     static let hostCardTitleSpacing: CGFloat = 2
     static let hostCardActionSpacing: CGFloat = 10
@@ -39,7 +44,6 @@ enum UIConstants {
     static let hostListSectionSpacing: CGFloat = 28
     static let hostListHorizontalPadding: CGFloat = 48
     static let hostListVerticalPadding: CGFloat = 32
-    static let settingsMinWidth: CGFloat = 360
     static let settingsRowHeight: CGFloat = 52
     static let settingsCornerRadius: CGFloat = 12
     static let logoSize: CGFloat = 44

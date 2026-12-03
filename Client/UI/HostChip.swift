@@ -13,7 +13,7 @@ struct HostChip: View {
             }
             Text(title)
         }
-        .font(.footnote.weight(.medium))
+        .font(.footnote.weight(style.weight))
         .lineLimit(1)
         .foregroundStyle(style.foreground)
         .padding(.horizontal, UIConstants.chipHorizontalPadding)

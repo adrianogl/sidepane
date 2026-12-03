@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
+    private var lastAttempt: ConnectionAttempt?
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
@@ -70,6 +71,7 @@ final class AppModel: ObservableObject {
 
     func connect(_ target: HostTarget) {
         guard connection == nil else { return }
+        lastAttempt = .target(target)
         failuresSinceStreaming = 0
         connectingTargetID = target.id
         guard let savedHost = target.savedHost else {
@@ -85,6 +87,7 @@ final class AppModel: ObservableObject {
 
     func connect(to address: HostAddress) {
         guard connection == nil else { return }
+        lastAttempt = .address(address)
         failuresSinceStreaming = 0
         connectingTargetID = address.host
         guard let savedHost = store.host(at: address) else {
@@ -92,6 +95,17 @@ final class AppModel: ObservableObject {
             return
         }
         startSession(ActiveSession(host: savedHost, endpoint: address.endpoint))
+    }
+
+    func retryLastConnection() {
+        switch lastAttempt {
+        case let .target(target):
+            connect(targets.first { $0.id == target.id } ?? target)
+        case let .address(address):
+            connect(to: address)
+        case nil:
+            break
+        }
     }
 
     func forget(_ target: HostTarget) {
@@ -253,7 +267,7 @@ final class AppModel: ObservableObject {
     private func rebuildTargets() {
         #if DEBUG
         if let directory = LaunchOptions.mockHostListDirectory {
-            targets = MockHostList.targets(artworkDirectory: directory)
+            targets = Array(MockHostList.targets(artworkDirectory: directory).prefix(LaunchOptions.mockHostCount ?? .max))
             return
         }
         #endif

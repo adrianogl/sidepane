@@ -2,27 +2,47 @@ import SwiftUI
 
 struct HostCard: View {
     let target: HostTarget
+    let layout: HostCardLayout
+    let isPrimary: Bool
     let isConnecting: Bool
     let onConnect: () -> Void
     let onForget: () -> Void
 
     var body: some View {
+        Group {
+            switch layout {
+            case .wide:
+                HStack(alignment: .center, spacing: UIConstants.hostCardWideSpacing) {
+                    artwork
+                        .frame(width: UIConstants.hostArtworkWideWidth, height: UIConstants.hostArtworkWideHeight)
+                    details
+                }
+            case .compact:
+                VStack(alignment: .leading, spacing: UIConstants.hostCardSpacing) {
+                    artwork
+                        .frame(height: UIConstants.hostArtworkHeight)
+                    details
+                }
+            }
+        }
+        .padding(UIConstants.hostCardPadding)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIConstants.hostCardCornerRadius, style: .continuous))
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: UIConstants.hostCardSpacing) {
-            artwork
             header
             HStack(spacing: UIConstants.chipSpacing) {
                 ForEach(Array(target.links.enumerated()), id: \.offset) { index, link in
-                    HostChip(title: link.title, systemImage: link.systemImage, style: target.isPaired && target.isAvailable && index == 0 ? .accent : .neutral)
+                    HostChip(title: link.title, systemImage: link.systemImage, style: target.isPaired && target.isAvailable && index == 0 ? .selected : .neutral)
                 }
             }
             Text(target.hint)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .lineLimit(2, reservesSpace: true)
+                .lineLimit(2, reservesSpace: layout == .compact)
             actions
         }
-        .padding(UIConstants.hostCardPadding)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIConstants.hostCardCornerRadius, style: .continuous))
     }
 
     private var artwork: some View {
@@ -40,7 +60,6 @@ struct HostCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(height: UIConstants.hostArtworkHeight)
         .clipShape(RoundedRectangle(cornerRadius: UIConstants.hostArtworkCornerRadius, style: .continuous))
         .saturation(target.isAvailable ? 1 : 0)
         .opacity(target.isAvailable ? 1 : UIConstants.unavailableOpacity)
@@ -51,7 +70,7 @@ struct HostCard: View {
         HStack(alignment: .top, spacing: UIConstants.hostCardSpacing) {
             VStack(alignment: .leading, spacing: UIConstants.hostCardTitleSpacing) {
                 Text(target.name)
-                    .font(.title3.weight(.semibold))
+                    .font(layout == .wide ? .title2.weight(.semibold) : .title3.weight(.semibold))
                     .foregroundStyle(target.isAvailable ? .primary : .secondary)
                     .lineLimit(1)
                 Text(target.detail)
@@ -74,13 +93,7 @@ struct HostCard: View {
     private var actions: some View {
         if target.isPaired {
             HStack(spacing: UIConstants.hostCardActionSpacing) {
-                Button(action: onConnect) {
-                    buttonLabel("Conectar")
-                        .foregroundStyle(Color(.systemBackground))
-                }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
-                    .disabled(isConnecting || !target.isAvailable)
+                connectButton
                 Menu {
                     if !target.isAvailable {
                         Button("Tentar conectar mesmo assim", systemImage: "arrow.clockwise", action: onConnect)
@@ -100,6 +113,24 @@ struct HostCard: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
                 .disabled(isConnecting)
+        }
+    }
+
+    @ViewBuilder
+    private var connectButton: some View {
+        if isPrimary {
+            Button(action: onConnect) {
+                buttonLabel("Conectar")
+                    .foregroundStyle(Color(.systemBackground))
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
+            .disabled(isConnecting || !target.isAvailable)
+        } else {
+            Button(action: onConnect) { buttonLabel("Conectar") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
+                .disabled(isConnecting || !target.isAvailable)
         }
     }
 

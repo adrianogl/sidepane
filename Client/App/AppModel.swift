@@ -234,9 +234,11 @@ final class AppModel: ObservableObject {
     }
 
     private func rebuildTargets() {
-        let discoveredTargets = discovered.map { host in
-            let savedHost = store.host(withFingerprint: host.fingerprint)
-            return HostTarget(
+        let matched = discovered.map { host in
+            (host, store.host(withFingerprint: host.fingerprint) ?? (host.fingerprint == nil ? store.hosts.first { $0.name == host.name } : nil))
+        }
+        let discoveredTargets = matched.map { host, savedHost in
+            HostTarget(
                 id: "bonjour:\(host.name)",
                 name: savedHost?.name ?? host.name,
                 endpoint: host.endpoint,
@@ -245,7 +247,7 @@ final class AppModel: ObservableObject {
                 wiredEndpoint: host.wiredEndpoint
             )
         }
-        let discoveredFingerprints = Set(discovered.compactMap(\.fingerprint))
+        let discoveredFingerprints = Set(matched.compactMap { $0.1?.fingerprint })
         let savedTargets = store.hosts
             .filter { !discoveredFingerprints.contains($0.fingerprint) }
             .compactMap { host -> HostTarget? in

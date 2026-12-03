@@ -1,8 +1,12 @@
 import Foundation
 
 enum EventLog {
+    private static let lock = NSLock()
+
     static func write(_ line: String) {
         NSLog("SidePane: %@", line)
+        lock.lock()
+        defer { lock.unlock() }
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         let url = directory.appendingPathComponent(AppConstants.eventLogFileName)
         let entry = Data("\(Date()) \(line)\n".utf8)

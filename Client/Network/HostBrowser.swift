@@ -11,7 +11,13 @@ final class HostBrowser {
         let descriptor = NWBrowser.Descriptor.bonjourWithTXTRecord(type: SidePaneConstants.bonjourServiceType, domain: nil)
         let browser = NWBrowser(for: descriptor, using: .tcp)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
-            let hosts = results.compactMap(DiscoveredHost.init(result:)).sorted { $0.name < $1.name }
+            let discovered = results.compactMap(DiscoveredHost.init(result:))
+            let hosts = Dictionary(grouping: discovered, by: \.name)
+                .compactMap { _, duplicates in duplicates.first { $0.fingerprint != nil } ?? duplicates.first }
+                .sorted { $0.name < $1.name }
+            if hosts.count != discovered.count {
+                EventLog.write("bonjour returned \(discovered.count) results for \(hosts.count) hosts")
+            }
             self?.onChange?(hosts)
         }
         browser.stateUpdateHandler = { state in

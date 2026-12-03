@@ -101,7 +101,7 @@ final class VideoTelemetry {
         let now = DispatchTime.now().uptimeNanoseconds
         let seconds = max(Double(now - periodStartedAt) / 1e9, .leastNonzeroMagnitude)
         let line = String(
-            format: "SidePane: fps=%.1f mbps=%.2f lost=%d dropped=%d keyframeRequests=%d decodeP50=%dus decodeP95=%dus networkP50=%dus e2eP50=%.1fms e2eP95=%.1fms",
+            format: "fps=%.1f mbps=%.2f lost=%d dropped=%d keyframeRequests=%d decodeP50=%dus decodeP95=%dus networkP50=%dus e2eP50=%.1fms e2eP95=%.1fms",
             Double(decodedFrames) / seconds,
             Double(receivedBytes) * 8 / seconds / 1e6,
             lostFrames,
@@ -113,7 +113,7 @@ final class VideoTelemetry {
             Self.milliseconds(endToEndLatencies.p50),
             Self.milliseconds(endToEndLatencies.p95)
         )
-        NSLog("%@", line)
+        EventLog.write(line)
         periodStartedAt = now
         decodedFrames = 0
         receivedBytes = 0

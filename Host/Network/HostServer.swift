@@ -46,7 +46,7 @@ final class HostServer: @unchecked Sendable {
     private func refreshAdvertisement() {
         guard let listener else { return }
         let service = makeService()
-        guard listener.service?.txtRecord != service.txtRecord else { return }
+        guard listener.service?.txtRecordObject != service.txtRecordObject else { return }
         listener.service = service
         NSLog("SidePane: advertising wired address %@", WiredAddress.currentIPv4() ?? "none")
     }

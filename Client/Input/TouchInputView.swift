@@ -7,6 +7,13 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
     var onInput: ((InputEvent) -> Void)?
     var onKey: ((UInt16, Bool) -> Void)?
     var videoSize = CGSize.zero
+    var swapsCommandAndOption = false {
+        didSet {
+            guard swapsCommandAndOption != oldValue else { return }
+            releaseAllKeys()
+            remapper.swapsCommandAndOption = swapsCommandAndOption
+        }
+    }
 
     private var classifier = TouchGestureClassifier(viewWidth: 0, viewHeight: 0)
     private var momentum = ScrollMomentum()
@@ -14,6 +21,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
     private var pointerTouches = Set<UITouch>()
     private var secondaryPointerTouches = Set<UITouch>()
     private var pressedKeys = Set<UInt16>()
+    private var remapper = KeyRemapper()
     private var lastScrollTranslation = CGPoint.zero
     private var displayLink: CADisplayLink?
 
@@ -50,7 +58,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         let unhandled = presses.filter { press in
             guard let usage = Self.usage(of: press) else { return true }
             if pressedKeys.insert(usage).inserted {
-                onKey?(usage, true)
+                send(usage: usage, isDown: true)
             }
             return false
         }
@@ -120,10 +128,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         guard newWindow == nil else { return }
         feed(.cancelled, timestamp: uptimeNanoseconds())
         endPointer(pointerTouches.union(secondaryPointerTouches))
-        for usage in pressedKeys {
-            onKey?(usage, false)
-        }
-        pressedKeys.removeAll()
+        releaseAllKeys()
         activeTouches.removeAll()
         momentum.stop()
         displayLink?.invalidate()
@@ -134,12 +139,26 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         let unhandled = presses.filter { press in
             guard let usage = Self.usage(of: press) else { return true }
             if pressedKeys.remove(usage) != nil {
-                onKey?(usage, false)
+                send(usage: usage, isDown: false)
             }
             return false
         }
         if !unhandled.isEmpty {
             super.pressesEnded(unhandled, with: event)
+        }
+    }
+
+    private func releaseAllKeys() {
+        for usage in pressedKeys {
+            send(usage: usage, isDown: false)
+        }
+        pressedKeys.removeAll()
+        remapper.reset()
+    }
+
+    private func send(usage: UInt16, isDown: Bool) {
+        for stroke in remapper.translate(usage: usage, isDown: isDown) {
+            onKey?(stroke.usage, stroke.isDown)
         }
     }
 

@@ -29,6 +29,11 @@ struct RootView: View {
                 Section {
                     Button("Adicionar endereço…") { isAddingAddress = true }
                 }
+                Section {
+                    Toggle("Capa com ⌘ e ⌥ trocados", isOn: $model.swapsCommandAndOption)
+                } footer: {
+                    Text("Ligue se trocou Command e Option em Ajustes › Geral › Teclado › Teclado Físico › Teclas Modificadoras. O Mac recebe as teclas como estão impressas na capa, e o ⌘Tab passa a trocar de app no Mac.")
+                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Escolha um Mac")

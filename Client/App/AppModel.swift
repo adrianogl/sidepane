@@ -9,6 +9,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var screen = AppScreen.hosts
     @Published private(set) var connectingTargetID: String?
     @Published var alertMessage: String?
+    @Published var swapsCommandAndOption = UserDefaults.standard.bool(forKey: AppConstants.swapsCommandAndOptionKey) {
+        didSet {
+            UserDefaults.standard.set(swapsCommandAndOption, forKey: AppConstants.swapsCommandAndOptionKey)
+            touchInputView.swapsCommandAndOption = swapsCommandAndOption
+        }
+    }
 
     let displayView = VideoDisplayView()
     let touchInputView = TouchInputView()
@@ -30,6 +36,7 @@ final class AppModel: ObservableObject {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
+        touchInputView.swapsCommandAndOption = swapsCommandAndOption
         touchInputView.onKey = { [weak self] usage, isDown in self?.connection?.sendKey(usage: usage, isDown: isDown) }
         pipeline.onSnapshot = { [weak telemetry] snapshot in
             Task { @MainActor in telemetry?.update(snapshot) }

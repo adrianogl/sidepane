@@ -114,7 +114,7 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - Setas levam `maskNumericPad` e `maskSecondaryFn`; F1–F20, home, end, page up/down, delete para frente e insert levam `maskSecondaryFn`.
 - O host repete a última tecla apertada enquanto ela não solta, com o atraso e o intervalo de repetição do macOS, marcando `keyboardEventAutorepeat`.
 - Quando a sessão ativa fecha ou é substituída, o host solta as teclas apertadas. O cliente manda a soltura de todas as teclas quando a view sai da janela.
-- O iPadOS consome alguns atalhos antes do app (⌘Tab, ⌘Espaço, a tecla Globo), e eles não chegam ao Mac.
+- O iPadOS consome alguns atalhos antes do app (⌘Tab, ⌘Espaço, a tecla Globo), e eles não chegam ao Mac. O cliente oferece dois contornos: ⌥Tab e ⌥Espaço viram ⌘Tab e ⌘Espaço enquanto o ⌥ estiver pressionado, e a opção "Capa com ⌘ e ⌥ trocados" desfaz a troca feita em Ajustes › Teclas Modificadoras, para o ⌘ físico chegar ao Mac como ⌘ sem o iPadOS reconhecer o atalho.
 
 ## Vídeo
 

@@ -15,6 +15,7 @@ enum NetworkConstants {
     static let retransmitHistoryFrames = 16
     static let singleBurstMaxDatagrams = 16
     static let pacingLeeway = DispatchTimeInterval.microseconds(100)
+    static let advertisementRefreshInterval = DispatchTimeInterval.seconds(5)
     static let statsInterval = DispatchTimeInterval.seconds(2)
     static let statsIntervalSeconds = 2.0
     static let encodeStatsCapacity = 240

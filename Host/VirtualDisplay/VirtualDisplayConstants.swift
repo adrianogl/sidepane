@@ -13,5 +13,6 @@ enum VirtualDisplayConstants {
     static let serialNumberDefaultsKey = "virtualDisplaySerialNumber"
     static let disabledDisplaysDefaultsKey = "disabledPhysicalDisplays"
     static let skyLightPath = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+    static let displayWakeReason = "SidePane mostra a tela no iPad"
     static let configureEnabledSymbol = "SLSConfigureDisplayEnabled"
 }

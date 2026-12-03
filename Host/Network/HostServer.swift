@@ -17,6 +17,7 @@ final class HostServer: @unchecked Sendable {
     private var activeSender: VideoSender?
     private var listener: NWListener?
     private let wiredMonitor = NWPathMonitor(requiredInterfaceType: .wiredEthernet)
+    private var advertisementTimer: DispatchSourceTimer?
     private var sessions: [ClientSession] = []
     private var activeSession: ClientSession?
     private var pairingSession: ClientSession?
@@ -34,6 +35,11 @@ final class HostServer: @unchecked Sendable {
             startListener()
             wiredMonitor.pathUpdateHandler = { [weak self] _ in self?.refreshAdvertisement() }
             wiredMonitor.start(queue: queue)
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + NetworkConstants.advertisementRefreshInterval, repeating: NetworkConstants.advertisementRefreshInterval)
+            timer.setEventHandler { [weak self] in self?.refreshAdvertisement() }
+            timer.resume()
+            advertisementTimer = timer
         }
     }
 

@@ -28,6 +28,7 @@ final class HostState {
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
     @ObservationIgnored private var server: HostServer?
+    @ObservationIgnored private let displayWake = DisplayWake()
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
@@ -253,6 +254,7 @@ final class HostState {
 
     private func takeOverDisplays() {
         guard !isSynthetic, let virtualDisplay else { return }
+        displayWake.hold()
         if disablesOtherDisplays {
             PhysicalDisplays.disableAll(except: virtualDisplay.displayID)
         }
@@ -264,6 +266,7 @@ final class HostState {
     }
 
     private func releaseDisplays() {
+        displayWake.release()
         PhysicalDisplays.enableDisabled()
         MainDisplay.restore()
     }

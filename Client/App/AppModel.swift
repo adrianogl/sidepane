@@ -282,8 +282,9 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        failuresSinceStreaming += 1
-        let wiredKeepsFailing = failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback
+        let pathFailed = failure != .displayUnavailable
+        if pathFailed { failuresSinceStreaming += 1 }
+        let wiredKeepsFailing = pathFailed && (failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback)
         if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoints.first {
             EventLog.write("\(session.endpoint) failing (\(failure)), falling back to \(fallbackEndpoint)")
             failuresSinceStreaming = 0

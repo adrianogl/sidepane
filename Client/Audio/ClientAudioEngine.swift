@@ -7,6 +7,7 @@ final class ClientAudioEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: AudioConstants.engineQueueLabel, qos: .userInteractive)
     private var engine: AVAudioEngine?
     private var engineUsesInput = false
+    private var engineCaptureFormat: AVAudioFormat?
     private var playback: AVAudioSourceNode?
     private var capture: AVAudioSinkNode?
     private var onCaptureFormat: ((AVAudioFormat, TimeInterval) throws -> Void)?
@@ -125,9 +126,10 @@ final class ClientAudioEngine: @unchecked Sendable {
         }
         self.engine = engine
         engineUsesInput = capture != nil
+        engineCaptureFormat = captureFormat
         retryAttempts = 0
         engineObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.resume(reason: "configuration change") }
+            self?.queue.async { self?.configurationChanged(engine) }
         }
         let elapsed = (DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000
         let input = captureFormat.map { " input_hz=\(Int($0.sampleRate))" } ?? ""
@@ -148,6 +150,25 @@ final class ClientAudioEngine: @unchecked Sendable {
                 guard let self, self.engine?.isRunning != true else { return }
                 self.resume(reason: "interruption ended")
             }
+        }
+    }
+
+    private func configurationChanged(_ changed: AVAudioEngine) {
+        guard let engine, engine === changed else { return }
+        if engineUsesInput {
+            let format = engine.inputNode.outputFormat(forBus: 0)
+            guard let engineCaptureFormat, format.sampleRate == engineCaptureFormat.sampleRate, format.channelCount == engineCaptureFormat.channelCount else {
+                resume(reason: "input format change")
+                return
+            }
+        }
+        guard !engine.isRunning else { return }
+        do {
+            engine.prepare()
+            try engine.start()
+            EventLog.write("audio engine restarted after configuration change")
+        } catch {
+            resume(reason: "configuration change")
         }
     }
 
@@ -190,6 +211,7 @@ final class ClientAudioEngine: @unchecked Sendable {
         self.engine = nil
         tearDown(engine, usesInput: engineUsesInput)
         engineUsesInput = false
+        engineCaptureFormat = nil
     }
 
     private func tearDown(_ engine: AVAudioEngine, usesInput: Bool) {

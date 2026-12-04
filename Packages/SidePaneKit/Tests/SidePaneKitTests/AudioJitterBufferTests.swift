@@ -176,3 +176,33 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
     #expect(state.current == [Float](repeating: 0, count: 960))
     #expect(!state.isConcealing)
 }
+
+@Test func tighterCatchUpDrainsSmallExcessQuickly() {
+    var buffer = AudioJitterBuffer<UInt32>(targetDepth: 3, minimumDepth: 2, maximumDepth: 8, catchUpMarginFrames: 1, catchUpAfterFrames: 20, relaxAfterFrames: 300)
+    for sequence in UInt32(0)..<5 {
+        _ = buffer.insert(sequence, sequence: sequence)
+    }
+    var next: UInt32 = 5
+    for _ in 0..<19 {
+        _ = buffer.next()
+        _ = buffer.insert(next, sequence: next)
+        next += 1
+    }
+    #expect(buffer.stats.skipped == 0)
+    _ = buffer.next()
+    #expect(buffer.stats.skipped == 1)
+}
+
+@Test func customRelaxIntervalLowersTargetSooner() {
+    var buffer = AudioJitterBuffer<UInt32>(targetDepth: 4, minimumDepth: 2, maximumDepth: 8, relaxAfterFrames: 300)
+    for sequence in UInt32(0)..<4 {
+        _ = buffer.insert(sequence, sequence: sequence)
+    }
+    var next: UInt32 = 4
+    for _ in 0..<300 {
+        _ = buffer.next()
+        _ = buffer.insert(next, sequence: next)
+        next += 1
+    }
+    #expect(buffer.targetDepth == 3)
+}

@@ -6,6 +6,9 @@ enum MicConstants {
     static let targetDepthFrames = 3
     static let minimumDepthFrames = 2
     static let maximumDepthFrames = 8
+    static let catchUpMarginFrames = 1
+    static let catchUpAfterFrames = 20
+    static let relaxAfterFrames = 300
     static let outputChannelCount = 2
     static let outputBufferFrames: UInt32 = 240
     static let receiverQueueLabel = "dev.aglv.sidepane.mic.receiver"

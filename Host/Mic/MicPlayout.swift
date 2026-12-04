@@ -51,7 +51,10 @@ final class MicPlayout: @unchecked Sendable {
             buffer: AudioJitterBuffer(
                 targetDepth: MicConstants.targetDepthFrames,
                 minimumDepth: MicConstants.minimumDepthFrames,
-                maximumDepth: MicConstants.maximumDepthFrames
+                maximumDepth: MicConstants.maximumDepthFrames,
+                catchUpMarginFrames: MicConstants.catchUpMarginFrames,
+                catchUpAfterFrames: MicConstants.catchUpAfterFrames,
+                relaxAfterFrames: MicConstants.relaxAfterFrames
             )
         )
     }

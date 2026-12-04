@@ -2,6 +2,9 @@ public struct AudioJitterBuffer<Frame: Sendable>: Sendable {
     public let minimumDepth: Int
     public let maximumDepth: Int
     public private(set) var targetDepth: Int
+    public let catchUpMarginFrames: Int
+    public let catchUpAfterFrames: Int
+    public let relaxAfterFrames: Int
     public private(set) var stats = AudioJitterStats()
     private var frames: [UInt32: Frame] = [:]
     private var nextSequence: UInt32?
@@ -15,8 +18,14 @@ public struct AudioJitterBuffer<Frame: Sendable>: Sendable {
     public init(
         targetDepth: Int = AudioJitterConstants.defaultTargetDepthFrames,
         minimumDepth: Int = AudioJitterConstants.defaultMinimumDepthFrames,
-        maximumDepth: Int = AudioJitterConstants.defaultMaximumDepthFrames
+        maximumDepth: Int = AudioJitterConstants.defaultMaximumDepthFrames,
+        catchUpMarginFrames: Int = AudioJitterConstants.catchUpMarginFrames,
+        catchUpAfterFrames: Int = AudioJitterConstants.catchUpAfterFrames,
+        relaxAfterFrames: Int = AudioJitterConstants.relaxAfterFrames
     ) {
+        self.catchUpMarginFrames = catchUpMarginFrames
+        self.catchUpAfterFrames = catchUpAfterFrames
+        self.relaxAfterFrames = relaxAfterFrames
         self.minimumDepth = minimumDepth
         self.maximumDepth = maximumDepth
         self.targetDepth = min(max(targetDepth, minimumDepth), maximumDepth)
@@ -65,12 +74,12 @@ public struct AudioJitterBuffer<Frame: Sendable>: Sendable {
     }
 
     private mutating func skipIfTooDeep(from sequence: UInt32) -> UInt32 {
-        guard frames.count > targetDepth + AudioJitterConstants.catchUpMarginFrames else {
+        guard frames.count > targetDepth + catchUpMarginFrames else {
             framesAboveTarget = 0
             return sequence
         }
         framesAboveTarget += 1
-        guard framesAboveTarget >= AudioJitterConstants.catchUpAfterFrames else { return sequence }
+        guard framesAboveTarget >= catchUpAfterFrames else { return sequence }
         framesAboveTarget = 0
         frames[sequence] = nil
         stats.skipped += 1
@@ -79,7 +88,7 @@ public struct AudioJitterBuffer<Frame: Sendable>: Sendable {
 
     private mutating func relaxTarget() {
         framesSinceUnderrun += 1
-        guard framesSinceUnderrun >= AudioJitterConstants.relaxAfterFrames else { return }
+        guard framesSinceUnderrun >= relaxAfterFrames else { return }
         framesSinceUnderrun = 0
         targetDepth = max(minimumDepth, targetDepth - 1)
     }

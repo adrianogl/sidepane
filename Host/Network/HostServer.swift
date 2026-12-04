@@ -28,6 +28,7 @@ final class HostServer: @unchecked Sendable {
     private var activeSession: ClientSession?
     private var pairingSession: ClientSession?
     private var isPairingWindowOpen = false
+    private(set) var isClipboardEnabled = false
 
     init(
         identity: HostIdentity,
@@ -122,6 +123,22 @@ final class HostServer: @unchecked Sendable {
 
     func setAudioEnabled(_ enabled: Bool) {
         queue.async { [self] in activeSession?.requestAudio(enabled) }
+    }
+
+    func setClipboardEnabled(_ enabled: Bool) {
+        queue.async { [self] in
+            isClipboardEnabled = enabled
+            activeSession?.setClipboardEnabled(enabled)
+        }
+    }
+
+    func sendClipboard(_ item: ClipboardItem) {
+        queue.async { [self] in activeSession?.sendClipboard(item) }
+    }
+
+    func clipboardReceived(_ item: ClipboardItem, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.clipboard(item))
     }
 
     func audioChanged(_ state: HostAudioState, from session: ClientSession) {

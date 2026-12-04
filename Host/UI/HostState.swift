@@ -13,6 +13,7 @@ final class HostState {
     private(set) var isCameraOn = false
     private(set) var isAudioOn = false
     private(set) var audioWarning: String?
+    private(set) var clipboardNotice: String?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
@@ -27,6 +28,14 @@ final class HostState {
         }
     }
 
+    var isClipboardEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isClipboardEnabled, forKey: ClipboardConstants.enabledDefaultsKey)
+            clipboard.setEnabled(isClipboardEnabled)
+            server?.setClipboardEnabled(isClipboardEnabled)
+        }
+    }
+
     @ObservationIgnored private var encodeDump: EncodeDump?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
@@ -34,6 +43,7 @@ final class HostState {
     @ObservationIgnored private let displayWake = DisplayWake()
     @ObservationIgnored private let cameraWindow = CameraWindow()
     @ObservationIgnored private let outputSilencer = OutputSilencer()
+    @ObservationIgnored private let clipboard = HostClipboard()
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
@@ -46,6 +56,7 @@ final class HostState {
     init() {
         let defaults = UserDefaults.standard
         disablesOtherDisplays = defaults.object(forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey) as? Bool ?? true
+        isClipboardEnabled = defaults.object(forKey: ClipboardConstants.enabledDefaultsKey) as? Bool ?? true
         displayMode = Self.storedDisplayMode(defaults) ?? VirtualDisplayConstants.defaultDisplay
         PhysicalDisplays.enableDisabled()
         let outputSilencer = outputSilencer
@@ -82,6 +93,7 @@ final class HostState {
         autoAcceptsPairing = defaults.bool(forKey: HostUIConstants.autoAcceptPairingArgument)
         #endif
         startServer()
+        startClipboard()
         if defaults.bool(forKey: HostUIConstants.syntheticArgument) {
             startSynthetic()
         } else if defaults.bool(forKey: HostUIConstants.startDisplayArgument) {
@@ -211,6 +223,13 @@ final class HostState {
         server.start()
     }
 
+    private func startClipboard() {
+        clipboard.onSend = { [weak self] item in self?.server?.sendClipboard(item) }
+        clipboard.onNotice = { [weak self] notice in self?.clipboardNotice = notice }
+        clipboard.setEnabled(isClipboardEnabled)
+        server?.setClipboardEnabled(isClipboardEnabled)
+    }
+
     private func startSynthetic() {
         isSynthetic = true
         let source = SyntheticFrameSource(pixelWidth: Int(displayMode.pixelWidth), pixelHeight: Int(displayMode.pixelHeight))
@@ -297,6 +316,8 @@ final class HostState {
             status = .connected(deviceName: deviceName, framesPerSecond: nil)
             closeCamera()
             stopAudio()
+            clipboardNotice = nil
+            clipboard.sessionStarted()
             takeOverDisplays()
         case .frameRate(let framesPerSecond):
             guard case let .connected(deviceName, _) = status else { return }
@@ -306,6 +327,10 @@ final class HostState {
             releaseDisplays()
             closeCamera()
             stopAudio()
+            clipboardNotice = nil
+            clipboard.sessionEnded()
+        case .clipboard(let item):
+            clipboard.apply(item)
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
         case .camera(let cameraStatus):

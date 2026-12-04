@@ -23,4 +23,7 @@ public enum ControlMessage: Sendable, Equatable {
     case audioRequest(enabled: Bool)
     case audioStatus(enabled: Bool, port: UInt16)
     case audioUnavailable
+    case clipboardOffer(transferID: UInt32, kind: ClipboardKind, totalLength: UInt32)
+    case clipboardChunk(transferID: UInt32, offset: UInt32, data: Data)
+    case clipboardSync(enabled: Bool)
 }

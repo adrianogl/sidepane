@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     private let identity: ClientIdentity
     private let display = ClientDisplay(nativeOf: UIScreen.main)
     private let pipeline: VideoPipeline
+    private let clipboard = ClientClipboard()
     private var discovered: [DiscoveredHost] = []
     private var connection: HostConnection?
     private var activeSession: ActiveSession?
@@ -54,6 +55,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in telemetry?.update(snapshot) }
         }
         telemetry.onVisibilityChange = { [pipeline] visible in pipeline.setPublishesSnapshots(visible) }
+        clipboard.onSend = { [weak self] item in self?.connection?.sendClipboard(item) }
+        clipboard.onNotice = { [weak self] notice in self?.showNotice(notice) }
         browser.onChange = { [weak self] hosts in
             self?.discovered = hosts
             self?.rebuildTargets()
@@ -151,6 +154,7 @@ final class AppModel: ObservableObject {
         connectingTargetID = nil
         isCameraOn = false
         isAudioOn = false
+        clipboard.sessionEnded()
         pipeline.stop()
         screen = .hosts
     }
@@ -176,6 +180,7 @@ final class AppModel: ObservableObject {
             connection = nil
             isCameraOn = false
             isAudioOn = false
+            clipboard.sessionEnded()
             status.isReconnecting = true
             screen = .stream(status)
         case .active:
@@ -239,6 +244,7 @@ final class AppModel: ObservableObject {
             }
             connectingTargetID = nil
             failuresSinceStreaming = 0
+            clipboard.sessionStarted()
             touchInputView.videoSize = videoSize
             if let address, !address.isTailscale || store.tailscaleAddress(for: host.fingerprint) == nil {
                 store.setLastAddress(address, for: host.fingerprint)
@@ -261,10 +267,15 @@ final class AppModel: ObservableObject {
             }
         case let .audioChoice(enabled):
             isAudioEnabled = enabled
+        case let .clipboardSync(enabled):
+            clipboard.syncChanged(enabled)
+        case let .clipboard(item):
+            clipboard.apply(item)
         case let .failed(failure):
             connection = nil
             isCameraOn = false
             isAudioOn = false
+            clipboard.sessionEnded()
             handleFailure(failure)
         }
     }

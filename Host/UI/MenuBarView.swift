@@ -36,6 +36,13 @@ struct MenuBarView: View {
         if let audioWarning = state.audioWarning {
             Text(audioWarning)
         }
+        Toggle("Área de transferência compartilhada", isOn: Binding(
+            get: { state.isClipboardEnabled },
+            set: { state.isClipboardEnabled = $0 }
+        ))
+        if let clipboardNotice = state.clipboardNotice {
+            Text(clipboardNotice)
+        }
         Divider()
         Button("Parear iPad…") {
             state.openPairing()

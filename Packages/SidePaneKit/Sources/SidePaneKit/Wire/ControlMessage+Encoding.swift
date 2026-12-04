@@ -96,6 +96,19 @@ extension ControlMessage {
             writer.write(port)
         case .audioUnavailable:
             writer.write(ControlMessageType.audioUnavailable.rawValue)
+        case let .clipboardOffer(transferID, kind, totalLength):
+            writer.write(ControlMessageType.clipboardOffer.rawValue)
+            writer.write(transferID)
+            writer.write(kind.rawValue)
+            writer.write(totalLength)
+        case let .clipboardChunk(transferID, offset, data):
+            writer.write(ControlMessageType.clipboardChunk.rawValue)
+            writer.write(transferID)
+            writer.write(offset)
+            writer.write(data)
+        case let .clipboardSync(enabled):
+            writer.write(ControlMessageType.clipboardSync.rawValue)
+            writer.write(enabled)
         }
         return writer.data
     }
@@ -174,7 +187,28 @@ extension ControlMessage {
             return try .audioStatus(enabled: reader.readBool(), port: reader.read())
         case .audioUnavailable:
             return .audioUnavailable
+        case .clipboardOffer:
+            return try decodeClipboardOffer(from: &reader)
+        case .clipboardChunk:
+            let transferID: UInt32 = try reader.read()
+            let offset: UInt32 = try reader.read()
+            let data = try reader.readData()
+            guard (1...ClipboardConstants.chunkByteCount).contains(data.count) else { throw ControlMessageError.invalidClipboardChunk(data.count) }
+            return .clipboardChunk(transferID: transferID, offset: offset, data: data)
+        case .clipboardSync:
+            return try .clipboardSync(enabled: reader.readBool())
         }
+    }
+
+    private static func decodeClipboardOffer(from reader: inout ControlMessageReader) throws -> ControlMessage {
+        let transferID: UInt32 = try reader.read()
+        let rawKind: UInt8 = try reader.read()
+        guard let kind = ClipboardKind(rawValue: rawKind) else { throw ControlMessageError.unknownClipboardKind(rawKind) }
+        let totalLength: UInt32 = try reader.read()
+        guard totalLength > 0, Int(totalLength) <= kind.maxByteCount else {
+            throw ControlMessageError.invalidClipboardLength(kind: kind, length: totalLength)
+        }
+        return .clipboardOffer(transferID: transferID, kind: kind, totalLength: totalLength)
     }
 
     private static func decodeClientDisplay(from reader: inout ControlMessageReader) throws -> ClientDisplay {

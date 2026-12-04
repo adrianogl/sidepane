@@ -21,4 +21,7 @@ enum ControlMessageType: UInt8 {
     case audioRequest = 20
     case audioStatus = 21
     case audioUnavailable = 22
+    case clipboardOffer = 23
+    case clipboardChunk = 24
+    case clipboardSync = 25
 }

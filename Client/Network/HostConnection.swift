@@ -39,6 +39,16 @@ final class HostConnection: @unchecked Sendable {
     private var camera: CameraStreamer?
     private var audioKey: SymmetricKey?
     private var audio: AudioReceiver?
+    private var isClipboardEnabled = false
+    private var clipboardAssembler = ClipboardAssembler()
+    private var clipboardTransfer: ClipboardTransfer?
+    private var clipboardTimer: DispatchSourceTimer?
+    private var nextClipboardTransferID: UInt32 = 1
+    private var isClipboardChunkInFlight = false
+
+    private var clipboardChunkInterval: DispatchTimeInterval {
+        HostAddress(endpoint: endpoint)?.isTailscale == true ? ClipboardConstants.tailscaleChunkInterval : ClipboardConstants.localChunkInterval
+    }
 
     init(
         endpoint: NWEndpoint,
@@ -127,6 +137,13 @@ final class HostConnection: @unchecked Sendable {
             self.wantsAudio = enabled
             guard self.phase == .established else { return }
             self.applyAudio()
+        }
+    }
+
+    func sendClipboard(_ item: ClipboardItem) {
+        queue.async {
+            guard self.phase == .established, self.isClipboardEnabled else { return }
+            self.startClipboardTransfer(item)
         }
     }
 
@@ -309,6 +326,13 @@ final class HostConnection: @unchecked Sendable {
             guard audio != nil else { return }
             stopAudio()
             emit(.audio(isOn: false, notice: "Não deu para capturar o som do Mac."))
+        case let (.established, .clipboardSync(enabled)):
+            clipboardSyncReceived(enabled)
+        case let (.established, .clipboardOffer(transferID, kind, totalLength)):
+            guard isClipboardEnabled else { return }
+            clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
+        case let (.established, .clipboardChunk(transferID, offset, data)):
+            clipboardChunkReceived(transferID: transferID, offset: offset, data: data)
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
@@ -522,6 +546,64 @@ final class HostConnection: @unchecked Sendable {
         audio = nil
     }
 
+    private func clipboardSyncReceived(_ enabled: Bool) {
+        isClipboardEnabled = enabled
+        if !enabled {
+            stopClipboardTransfer()
+            clipboardAssembler.reset()
+        }
+        emit(.clipboardSync(enabled))
+    }
+
+    private func clipboardChunkReceived(transferID: UInt32, offset: UInt32, data: Data) {
+        guard isClipboardEnabled else { return }
+        switch clipboardAssembler.chunk(transferID: transferID, offset: offset, data: data) {
+        case let .complete(item):
+            emit(.clipboard(item))
+        case .discarded:
+            EventLog.write("clipboard transfer \(transferID) discarded")
+        case .pending, .ignored:
+            break
+        }
+    }
+
+    private func startClipboardTransfer(_ item: ClipboardItem) {
+        stopClipboardTransfer()
+        var transfer = ClipboardTransfer(item: item, transferID: nextClipboardTransferID)
+        nextClipboardTransferID &+= 1
+        guard let offer = transfer.next() else { return }
+        send(offer)
+        clipboardTransfer = transfer
+        let interval = clipboardChunkInterval
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in self?.sendNextClipboardChunk() }
+        timer.resume()
+        clipboardTimer = timer
+    }
+
+    private func sendNextClipboardChunk() {
+        guard !isClipboardChunkInFlight else { return }
+        guard phase == .established, var transfer = clipboardTransfer, let message = transfer.next() else {
+            stopClipboardTransfer()
+            return
+        }
+        clipboardTransfer = transfer
+        isClipboardChunkInFlight = true
+        let transferID = nextClipboardTransferID
+        send(message) { [weak self] in
+            guard let self, self.nextClipboardTransferID == transferID else { return }
+            self.isClipboardChunkInFlight = false
+        }
+    }
+
+    private func stopClipboardTransfer() {
+        clipboardTimer?.cancel()
+        clipboardTimer = nil
+        clipboardTransfer = nil
+        isClipboardChunkInFlight = false
+    }
+
     private func byeReceived(_ reason: ByeReason) {
         EventLog.write("bye \(reason) in phase \(phase)")
         switch (phase, reason) {
@@ -573,10 +655,14 @@ final class HostConnection: @unchecked Sendable {
         return ControlFraming.frame(sealed)
     }
 
-    private func send(_ message: ControlMessage) {
+    private func send(_ message: ControlMessage, onProcessed: (() -> Void)? = nil) {
         guard let connection, let payload = framed(message) else { return }
+        let queue = queue
         connection.send(content: payload, completion: .contentProcessed { [weak self] error in
-            guard error != nil else { return }
+            guard error != nil else {
+                if let onProcessed { queue.async(execute: onProcessed) }
+                return
+            }
             self?.connectionLost()
         })
     }
@@ -596,6 +682,7 @@ final class HostConnection: @unchecked Sendable {
         pingTimer = nil
         stopCamera()
         stopAudio()
+        stopClipboardTransfer()
         receiver?.stop()
         receiver = nil
         pipeline.endSession(id: ObjectIdentifier(self))

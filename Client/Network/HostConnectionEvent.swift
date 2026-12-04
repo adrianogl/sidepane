@@ -10,5 +10,7 @@ enum HostConnectionEvent {
     case camera(CameraStatus)
     case audio(isOn: Bool, notice: String?)
     case audioChoice(Bool)
+    case clipboardSync(Bool)
+    case clipboard(ClipboardItem)
     case failed(ConnectionFailure)
 }

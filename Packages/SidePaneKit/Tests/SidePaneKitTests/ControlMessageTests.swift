@@ -46,6 +46,12 @@ private let sampleMessages: [ControlMessage] = [
     .audioStatus(enabled: true, port: 50_125),
     .audioStatus(enabled: false, port: 0),
     .audioUnavailable,
+    .clipboardOffer(transferID: 1, kind: .text, totalLength: 1),
+    .clipboardOffer(transferID: .max, kind: .png, totalLength: UInt32(ClipboardConstants.maxImageByteCount)),
+    .clipboardOffer(transferID: 7, kind: .jpeg, totalLength: 5_000_000),
+    .clipboardChunk(transferID: 1, offset: 0, data: Data([0x41])),
+    .clipboardSync(enabled: true),
+    .clipboardSync(enabled: false),
 ]
 
 @Suite struct ControlMessageTests {
@@ -112,6 +118,48 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.audioStatus(enabled: true, port: 0x0102).encoded() == Data([21, 1, 1, 2]))
         #expect(ControlMessage.audioStatus(enabled: false, port: 0).encoded() == Data([21, 0, 0, 0]))
         #expect(ControlMessage.audioUnavailable.encoded() == Data([22]))
+    }
+
+    @Test func clipboardMessagesUseTypesTwentyThreeToTwentyFive() {
+        #expect(ControlMessage.clipboardOffer(transferID: 0x0102_0304, kind: .png, totalLength: 0x0005_0607).encoded() == Data([23, 1, 2, 3, 4, 2, 0, 5, 6, 7]))
+        #expect(ControlMessage.clipboardChunk(transferID: 1, offset: 0x0000_8000, data: Data([9, 8])).encoded() == Data([24, 0, 0, 0, 1, 0, 0, 0x80, 0, 0, 2, 9, 8]))
+        #expect(ControlMessage.clipboardSync(enabled: true).encoded() == Data([25, 1]))
+        #expect(ControlMessage.clipboardSync(enabled: false).encoded() == Data([25, 0]))
+    }
+
+    @Test func fullClipboardChunkRoundTripsAndFitsInFrame() throws {
+        let message = ControlMessage.clipboardChunk(transferID: 3, offset: 32_768, data: Data(repeating: 0xAB, count: ClipboardConstants.chunkByteCount))
+        let encoded = message.encoded()
+        #expect(encoded.count == 11 + ClipboardConstants.chunkByteCount)
+        #expect(encoded.count + SessionCipher.overhead <= ControlConstants.maxFrameLength)
+        #expect(try ControlMessage(decoding: encoded) == message)
+    }
+
+    @Test func unknownClipboardKindThrows() {
+        #expect(throws: ControlMessageError.unknownClipboardKind(4)) { try ControlMessage(decoding: Data([23, 0, 0, 0, 1, 4, 0, 0, 0, 1])) }
+    }
+
+    @Test(arguments: [
+        (ClipboardKind.text, UInt32(0)),
+        (ClipboardKind.text, UInt32(ClipboardConstants.maxTextByteCount + 1)),
+        (ClipboardKind.png, UInt32(0)),
+        (ClipboardKind.png, UInt32(ClipboardConstants.maxImageByteCount + 1)),
+        (ClipboardKind.jpeg, UInt32(ClipboardConstants.maxImageByteCount + 1)),
+    ])
+    func invalidClipboardLengthThrows(_ kind: ClipboardKind, _ length: UInt32) {
+        let encoded = ControlMessage.clipboardOffer(transferID: 1, kind: kind, totalLength: length).encoded()
+        #expect(throws: ControlMessageError.invalidClipboardLength(kind: kind, length: length)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func clipboardOfferAcceptsTextLimit() throws {
+        let message = ControlMessage.clipboardOffer(transferID: 1, kind: .text, totalLength: UInt32(ClipboardConstants.maxTextByteCount))
+        #expect(try ControlMessage(decoding: message.encoded()) == message)
+    }
+
+    @Test(arguments: [0, ClipboardConstants.chunkByteCount + 1])
+    func invalidClipboardChunkThrows(_ count: Int) {
+        let encoded = ControlMessage.clipboardChunk(transferID: 1, offset: 0, data: Data(repeating: 1, count: count)).encoded()
+        #expect(throws: ControlMessageError.invalidClipboardChunk(count)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func audioStatusWithInvalidBoolThrows() {

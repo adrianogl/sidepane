@@ -26,6 +26,13 @@ final class ClientSession {
     private var lossHysteresis = LossHysteresis()
     private var congestion = CongestionMonitor()
     private var isDegraded = false
+    private var isClipboardEnabled = false
+    private var clipboardAssembler = ClipboardAssembler()
+    private var clipboardTransfer: ClipboardTransfer?
+    private var clipboardTimer: DispatchSourceTimer?
+    private var nextClipboardTransferID: UInt32 = 1
+    private var isClipboardChunkInFlight = false
+    private var clipboardChunkInterval = ClipboardConstants.localChunkInterval
     private(set) var deviceName = ""
 
     var isAwaitingHandshake: Bool {
@@ -110,6 +117,7 @@ final class ClientSession {
         videoSender = nil
         tearDownCamera()
         stopAudio()
+        stopClipboardTransfer()
         server.sessionClosed(self)
     }
 
@@ -203,6 +211,11 @@ final class ClientSession {
             handleCameraStatus(status)
         case let .audioStatus(enabled, port):
             handleAudioStatus(enabled: enabled, port: port)
+        case let .clipboardOffer(transferID, kind, totalLength):
+            guard isClipboardEnabled else { return }
+            clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
+        case let .clipboardChunk(transferID, offset, data):
+            handleClipboardChunk(transferID: transferID, offset: offset, data: data)
         case .bye:
             close(bye: nil)
         default:
@@ -368,6 +381,7 @@ final class ClientSession {
         )
         let linkKind = LinkClassifier.kind(forHost: "\(host)")
         idleTimeoutNanoseconds = linkKind == .tailscale ? NetworkConstants.tailscaleIdleTimeoutNanoseconds : NetworkConstants.idleTimeoutNanoseconds
+        clipboardChunkInterval = linkKind == .tailscale ? ClipboardConstants.tailscaleChunkInterval : ClipboardConstants.localChunkInterval
         let profile = BitrateProfile(kind: linkKind)
         pipeline.apply(profile: profile)
         self.profile = profile
@@ -385,6 +399,8 @@ final class ClientSession {
         let details = server.machineDetails
         send(.hostDetails(modelName: details.modelName ?? "", tailscaleName: details.tailscaleName ?? "", artwork: details.artwork))
         NSLog("SidePane: host details sent model=%@ tailscale=%@ artwork=%d bytes", details.modelName ?? "none", details.tailscaleName ?? "none", details.artwork.count)
+        isClipboardEnabled = server.isClipboardEnabled
+        send(.clipboardSync(enabled: isClipboardEnabled))
     }
 
     private func deadlineReached() {
@@ -563,6 +579,65 @@ final class ClientSession {
         audioPort = 0
     }
 
+    func setClipboardEnabled(_ enabled: Bool) {
+        guard !isClosed, case .streaming = phase else { return }
+        isClipboardEnabled = enabled
+        if !enabled {
+            stopClipboardTransfer()
+            clipboardAssembler.reset()
+        }
+        send(.clipboardSync(enabled: enabled))
+    }
+
+    func sendClipboard(_ item: ClipboardItem) {
+        guard !isClosed, case .streaming = phase, isClipboardEnabled else { return }
+        stopClipboardTransfer()
+        var transfer = ClipboardTransfer(item: item, transferID: nextClipboardTransferID)
+        nextClipboardTransferID &+= 1
+        guard let offer = transfer.next() else { return }
+        send(offer)
+        clipboardTransfer = transfer
+        let timer = DispatchSource.makeTimerSource(queue: server.queue)
+        timer.schedule(deadline: .now() + clipboardChunkInterval, repeating: clipboardChunkInterval)
+        timer.setEventHandler { [weak self] in self?.sendNextClipboardChunk() }
+        timer.resume()
+        clipboardTimer = timer
+    }
+
+    private func sendNextClipboardChunk() {
+        guard !isClipboardChunkInFlight else { return }
+        guard !isClosed, var transfer = clipboardTransfer, let message = transfer.next() else {
+            stopClipboardTransfer()
+            return
+        }
+        clipboardTransfer = transfer
+        isClipboardChunkInFlight = true
+        let transferID = nextClipboardTransferID
+        send(message) { [weak self] in
+            guard let self, self.nextClipboardTransferID == transferID else { return }
+            self.isClipboardChunkInFlight = false
+        }
+    }
+
+    private func stopClipboardTransfer() {
+        clipboardTimer?.cancel()
+        clipboardTimer = nil
+        clipboardTransfer = nil
+        isClipboardChunkInFlight = false
+    }
+
+    private func handleClipboardChunk(transferID: UInt32, offset: UInt32, data: Data) {
+        guard isClipboardEnabled else { return }
+        switch clipboardAssembler.chunk(transferID: transferID, offset: offset, data: data) {
+        case let .complete(item):
+            server.clipboardReceived(item, from: self)
+        case .discarded:
+            NSLog("SidePane: clipboard transfer %u discarded", transferID)
+        case .pending, .ignored:
+            break
+        }
+    }
+
     private func tearDownCamera() {
         if let receiver = cameraReceiver {
             cameraOpener = receiver.stop()
@@ -575,7 +650,7 @@ final class ClientSession {
         server.pipeline?.requestKeyframe()
     }
 
-    private func send(_ message: ControlMessage) {
+    private func send(_ message: ControlMessage, onProcessed: (() -> Void)? = nil) {
         let payload: Data
         if var cipher = outgoingCipher {
             guard let sealed = try? cipher.seal(message.encoded()) else {
@@ -587,6 +662,10 @@ final class ClientSession {
         } else {
             payload = message.encoded()
         }
-        connection.send(content: ControlFraming.frame(payload), completion: .contentProcessed { _ in })
+        let queue = server.queue
+        connection.send(content: ControlFraming.frame(payload), completion: .contentProcessed { _ in
+            guard let onProcessed else { return }
+            queue.async(execute: onProcessed)
+        })
     }
 }

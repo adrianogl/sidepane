@@ -52,6 +52,7 @@ Gravação no Keychain:
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
+   - `clipboardOffer`, `clipboardChunk` e `clipboardSync` para a área de transferência (ver [Área de transferência](#área-de-transferência)).
    - `bye(closing)` para encerrar.
 8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -242,6 +243,70 @@ Perfis de taxa:
 | Tailscale | 12 Mbps, 60 fps | Opus 128 kbps, frames de 10 ms |
 | Reduzido (perda ou reenvio) | metade da taxa do perfil, 30 fps | sem mudança |
 
+## Área de transferência
+
+O que se copia no Mac chega ao iPad, e o contrário, enquanto a sessão está aberta. Vale para texto e imagem (PNG ou JPEG). Arquivos do Finder, RTF, HTML e mais de um item por cópia ficam fora. As mensagens só valem na sessão autenticada e ativa, cifradas no canal de controle como as outras.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `clipboardOffer(transferID, kind, totalLength)` | 23 | os dois | id da transferência (u32), `ClipboardKind` (u8), tamanho total do item (u32) |
+| `clipboardChunk(transferID, offset, data)` | 24 | os dois | id (u32), posição do primeiro byte (u32), bytes (u16 de tamanho + bytes) |
+| `clipboardSync(enabled)` | 25 | Mac → iPad | opção ligada (bool) |
+
+Layout no fio (big-endian):
+
+| Mensagem | Bytes |
+|---|---|
+| `clipboardOffer` | `23` · `transferID` u32 · `kind` u8 · `totalLength` u32 = 10 bytes |
+| `clipboardChunk` | `24` · `transferID` u32 · `offset` u32 · `length` u16 · `data` = 11 + até 32 768 bytes |
+| `clipboardSync` | `25` · `enabled` u8 = 2 bytes |
+
+O item vai em pedaços porque o `ControlDeframer` rejeita frame acima de 64 KiB e o campo de bytes tem tamanho u16. O maior frame é um `clipboardChunk` cheio: 32 779 bytes de texto aberto mais `SessionCipher.overhead` (24).
+
+| `ClipboardKind` | Valor | Conteúdo | Teto (`totalLength`) |
+|---|---|---|---|
+| `text` | 1 | UTF-8 | 1...4 194 304 (4 MiB) |
+| `png` | 2 | PNG | 1...16 777 216 (16 MiB) |
+| `jpeg` | 3 | JPEG | 1...16 777 216 (16 MiB) |
+
+Erros de decodificação, que fecham a sessão como qualquer mensagem inválida: `unknownClipboardKind`, `invalidClipboardLength` (zero ou acima do teto do tipo) e `invalidClipboardChunk` (`data` vazio ou maior que 32 768 bytes).
+
+Transferência:
+
+- O `transferID` começa em 1 em cada sessão e cresce 1 por item, separado em cada sentido.
+- Quem envia manda o `clipboardOffer` e depois os pedaços em ordem, com `offset` contíguo. O item termina quando os bytes recebidos somam `totalLength`. Não há mensagem de fim.
+- Uma oferta nova descarta o item incompleto do mesmo sentido. Uma cópia nova no meio do envio para o envio atual e começa outro, com outro `transferID`.
+- Quem recebe ignora em silêncio um pedaço com `transferID` diferente do atual ou sem oferta antes.
+- `offset` fora de ordem ou bytes além de `totalLength` descartam o item e vão para o log, sem fechar a sessão. Texto que não é UTF-8 válido no fim da montagem também é descartado.
+- Um pedaço sai a cada 10 ms na rede local (cerca de 26 Mbps, 16 MiB em ~5 s) e a cada 40 ms no Tailscale (cerca de 6,5 Mbps, 16 MiB em ~21 s). Assim um `pong`, um `input` ou um `key` espera no máximo um pedaço no TCP. O timer roda no queue do canal de controle e para quando a sessão fecha.
+
+Ligar e desligar:
+
+1. O host guarda a opção "Área de transferência compartilhada" do menu em `UserDefaults` (`clipboardEnabled`, padrão ligado).
+2. Logo depois do `hostDetails`, o host manda `clipboardSync(enabled)`. Mudar no menu manda `clipboardSync` com o valor novo na sessão ativa.
+3. O iPad não lê nem manda nada antes do primeiro `clipboardSync` da sessão.
+4. Desligado, o host para o polling e o envio em andamento, descarta o item incompleto e ignora `clipboardOffer` e `clipboardChunk` que ainda cheguem. O iPad faz o mesmo ao receber `clipboardSync(false)`.
+5. Ao religar, o que foi copiado enquanto estava desligado não é enviado: os dois lados tomam o `changeCount` atual como base.
+
+Detecção no Mac:
+
+- Timer de 500 ms na main thread, só com sessão ativa e opção ligada. Ele lê só o `NSPasteboard.general.changeCount`. No começo da sessão o `changeCount` atual vira a base, e o que foi copiado com o iPad desconectado não vai.
+- Quando o `changeCount` muda, o host lê o pasteboard. Item com algum tipo da lista de privacidade não sai do Mac, e o log registra só "concealed item skipped". Cópia de arquivo (`public.file-url`) também não sai.
+- Texto (`public.utf8-plain-text`) ganha de imagem. PNG e JPEG vão como estão. Outro tipo de imagem (TIFF, HEIC) vira PNG com `NSBitmapImageRep`, numa fila `.utility`. PNG acima de 16 MiB tenta JPEG com qualidade 0,85. Se ainda passar do teto, ou se o texto passar de 4 MiB, o item não sai e o menu mostra o aviso até o próximo envio ou a troca de sessão.
+- Lista de privacidade: `org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`, `org.nspasteboard.AutoGeneratedType`, `com.agilebits.onepassword`, `de.petermaurer.TransientPasteboardType`, `com.typeit4me.clipping`, `Pasteboard generator type` e `net.antelle.keeweb`.
+- Ao receber, o host limpa o pasteboard e grava o tipo recebido, mais TIFF para imagem e `org.nspasteboard.source` com o bundle id do host.
+
+Detecção no iPad:
+
+- O iPadOS mostra o aviso "SidePane colou de …" quando o app lê conteúdo copiado em outro app. Ler `changeCount`, `hasStrings` e `hasImages` não dispara o aviso.
+- O iPad só lê o pasteboard quando a sessão abre, no primeiro `clipboardSync(true)`, e só se o `changeCount` for diferente do último tratado e houver texto ou imagem. Não há polling com o app aberto. Um `clipboardSync(true)` no meio da sessão só toma o `changeCount` atual como base.
+- O último `changeCount` tratado fica em `UserDefaults` (`clipboardHandledChangeCount`), porque o `changeCount` do sistema sobrevive entre aberturas do app. Uma cópia feita antes de abrir o SidePane vai na primeira sessão.
+- Ordem de leitura: texto, depois `public.png`, `public.jpeg` e, por fim, `image?.pngData()`. Tetos e JPEG de reserva iguais aos do Mac.
+- Se a leitura voltar vazia (a pessoa negou em Ajustes › SidePane › Colar de Outros Apps), o `changeCount` fica marcado como tratado e o iPad avisa uma vez por execução.
+- Ao receber, o iPad grava com `setItems(_:options: [.localOnly: true])`, para o item vindo do Mac não sair pela cópia universal.
+
+Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o detector ignora esse valor) e o SHA-256 de `kind` + bytes do último item mandado ou recebido. Um item novo com o mesmo digest não é mandado, o que cobre o caso em que a cópia universal entrega de novo ao Mac o mesmo conteúdo. O log mostra só o tipo e o tamanho em bytes, nunca o conteúdo.
+
 ## Portas e constantes
 
 | Constante | Valor |
@@ -251,7 +316,7 @@ Perfis de taxa:
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 9 |
+| Versão do protocolo (`protocolVersion`) | 10 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |
@@ -261,3 +326,7 @@ Perfis de taxa:
 | Porta UDP do som no iPad | qualquer, informada no `audioStatus` |
 | Som do Mac | Opus 48 kHz estéreo, 128 kbps, frames de 10 ms |
 | Jitter buffer do som | começa em 40 ms, entre 20 e 100 ms |
+| Pedaço da área de transferência | até 32 768 bytes |
+| Intervalo entre pedaços | 10 ms na rede local, 40 ms no Tailscale |
+| Teto da área de transferência | texto 4 MiB, imagem 16 MiB |
+| Polling do pasteboard no Mac | 500 ms |

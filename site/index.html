@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SidePane · o iPad como segunda tela do Mac</title>
-<meta name="description" content="O SidePane estende a tela do Mac para o iPad pela rede. Funciona sem Bluetooth na mesma rede e em qualquer Wi-Fi pelo Tailscale.">
+<title>SidePane · o iPad ou o iPhone como segunda tela do Mac</title>
+<meta name="description" content="O SidePane estende a tela do Mac para o iPad ou o iPhone pela rede, com som, microfone e câmera. Funciona sem Bluetooth na mesma rede e em qualquer Wi-Fi pelo Tailscale.">
 <link rel="canonical" href="https://sidepane.aglv.dev/">
 <meta property="og:url" content="https://sidepane.aglv.dev/">
 <meta property="og:title" content="SidePane">
-<meta property="og:description" content="O iPad como segunda tela do Mac, sem Bluetooth e em qualquer rede.">
+<meta property="og:description" content="O iPad ou o iPhone como segunda tela do Mac, sem Bluetooth e em qualquer rede.">
 <meta name="theme-color" content="#1a3fb8">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,7 +31,7 @@
     <div class="hero-body">
       <div class="hero-text">
         <h1>Arraste para a direita.<br>O iPad continua a tela.</h1>
-        <p class="lede">O SidePane transforma o iPad numa segunda tela do Mac pela rede. Sem Bluetooth e sem precisar ficar perto. Na mesma rede ou em qualquer Wi-Fi pelo Tailscale.</p>
+        <p class="lede">O SidePane transforma o iPad ou o iPhone numa segunda tela do Mac pela rede. Sem Bluetooth e sem precisar ficar perto. Na mesma rede ou em qualquer Wi-Fi pelo Tailscale.</p>
         <div class="ctas">
           <a class="btn primary" href="#como-funciona">Ver como funciona</a>
           <a class="btn ghost" href="#instalar">Instalar</a>
@@ -86,7 +86,23 @@
         <div class="stage"><b>Rede cifrada</b><small>AES-GCM em hardware</small><span class="value">0,12 ms por frame</span></div>
         <div class="stage"><b>iPad</b><small>Decodifica e mostra na hora</small><span class="value">meta &lt; 35 ms</span></div>
       </div>
-      <p>A cifra, a divisão em pacotes e a remontagem levam 0,12 ms por frame no Mac mini M4. O tempo total, da tela do Mac até o iPad, entra aqui depois do teste no aparelho.</p>
+      <p>A cifra, a divisão em pacotes e a remontagem levam 0,12 ms por frame. Num Mac mini M4 com um iPad de 13" no Wi-Fi de casa, a 60 fps, da captura no Mac até a imagem aparecer no iPad: 13,9 ms na mediana e 16,0 ms no p95. Esses números valem com o AWDL desligado (Cursor e Teclado, AirDrop e Receptor AirPlay).</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <span class="eyebrow">Junto com a tela</span>
+      <h2>Som, microfone, câmera e caneta.</h2>
+      <div class="grid-3">
+        <div class="card soft"><h3>Som do Mac no iPad</h3><p>O som do Mac toca no iPad junto com a imagem, e o Mac fica mudo. Com o som do iPad desligado, os botões de volume do iPad mudam o volume do Mac.</p></div>
+        <div class="card soft"><h3>Microfone do iPad no Mac</h3><p>A voz do iPad vira microfone do Mac pelo BlackHole 2ch, com cancelamento de eco. No Zoom ou no Meet, escolha BlackHole 2ch.</p></div>
+        <div class="card soft"><h3>Câmera do iPad no Zoom e no Meet</h3><p>A câmera frontal vai para o OBS, que o Mac abre sozinho, já com a Câmera Virtual ligada. Nos apps, escolha OBS Virtual Camera.</p></div>
+        <div class="card soft"><h3>Teclado na tela</h3><p>Sem teclado físico, o teclado do iPad ou do iPhone abre por cima da imagem e digita no Mac.</p></div>
+        <div class="card soft"><h3>Apple Pencil</h3><p>O Pencil vira caneta de tablet no Mac, com pressão, inclinação e hover. O toque duplo no Pencil faz clique secundário.</p></div>
+        <div class="card soft"><h3>Área de transferência</h3><p>Texto e imagem copiados no Mac colam no iPad, e o contrário.</p></div>
+        <div class="card soft"><h3>Painel lateral</h3><p>Três dedos na tela abrem o painel com o teclado, as chaves de som, microfone e câmera e os números da conexão.</p></div>
+      </div>
     </div>
   </section>
 
@@ -106,7 +122,7 @@
       <span class="eyebrow">Seguro</span>
       <h2>Só o seu iPad vê a sua tela.</h2>
       <span class="code" aria-label="Exemplo de código: 482 913">482 913</span>
-      <p>No primeiro uso, o mesmo código aparece no Mac e no iPad, e você confirma nos dois. Depois disso, imagem e toque vão cifrados. Um aparelho que não foi pareado não vê a tela nem mexe no mouse.</p>
+      <p>No primeiro uso, o mesmo código aparece no Mac e no iPad, e você confirma nos dois. Depois disso, imagem, toque, som e câmera vão cifrados. Um aparelho que não foi pareado não vê a tela nem mexe no mouse.</p>
     </div>
   </section>
 
@@ -117,12 +133,12 @@
       <div class="grid-2">
         <div class="card">
           <h3>No Mac</h3>
-          <ol><li>Baixe o SidePane para Mac.</li><li>Abra e permita Gravação de Tela e Acessibilidade.</li><li>Clique no ícone da barra de menus e em Parear iPad.</li></ol>
+          <ol><li>Baixe o SidePane para Mac.</li><li>Abra e permita Gravação de Tela e Acessibilidade.</li><li>Clique no ícone da barra de menus e em Parear iPad ou iPhone.</li></ol>
         </div>
         <div class="card">
-          <h3>No iPad</h3>
-          <ol><li>Clone o repositório e abra <code>SidePane.xcodeproj</code> no Xcode.</li><li>Entre com o seu Apple ID e instale no iPad.</li><li>Abra o SidePane e escolha o Mac.</li></ol>
-          <span class="note">Com a conta gratuita da Apple, o app do iPad para de abrir depois de 7 dias. É só instalar de novo pelo Xcode.</span>
+          <h3>No iPad ou iPhone</h3>
+          <ol><li>Clone o repositório e abra <code>SidePane.xcodeproj</code> no Xcode.</li><li>Entre com o seu Apple ID e instale no aparelho.</li><li>Abra o SidePane e escolha o Mac.</li></ol>
+          <span class="note">Com a conta gratuita da Apple, o app para de abrir depois de 7 dias. É só instalar de novo pelo Xcode.</span>
         </div>
       </div>
     </div>

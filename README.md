@@ -80,44 +80,65 @@ On the same network, the iPad finds the Mac over Bonjour. If the Mac is on Ether
 
 Away from home, the connection goes over [Tailscale](https://tailscale.com), which has to be installed and on in both devices. On every session the Mac sends the iPad its Tailscale name (`<mac>.<tailnet>.ts.net`). After one connection at home, the Mac's card shows "via Tailscale" on any other network, with no address to type. Over Tailscale, video runs at 12 Mbps. To connect away from home without having connected at home first, use "Adicionar endereço" with the Mac's name or `100.x` IP. If the iPad is already paired with that Mac, it recognizes the Mac by its key and doesn't ask to pair again.
 
+When only one Mac is paired and it's available, the list connects on its own after 3 s. The button shows the countdown ("Conectar em 3") and a bar that fills up. Tapping or dragging anywhere else on the screen cancels it. While connecting, the button shows a progress spinner.
+
+## Side panel
+
+Tap the screen with three fingers to open or close the side panel. On the iPhone, holding two fingers still for 0.7 s also opens it (see [iPhone](#iphone)). The top shows the app logo, the Mac's picture and name, and how the connection runs (Ethernet, Wi-Fi or Tailscale). Below that come three sections and the Desconectar button:
+
+- **Tela.** "Teclado na tela", with an Abrir/Fechar button, or "Use o teclado físico" when a keyboard is attached. On the iPad, the "Girar com o iPad" switch; on the iPhone, the "Mais espaço" switch.
+- **Áudio e vídeo.** The "Som do Mac no iPad", "Microfone do iPad no Mac" and "Câmera do iPad no Mac" switches (on the iPhone, they say "iPhone"). With the camera on, a live 16:9 camera preview shows up under its switch.
+- **Conexão.** The session's fps, delay and loss.
+
+## On-screen keyboard
+
+Without a hardware keyboard, the "Teclado na tela" button in the side panel opens the system keyboard over the picture, without resizing the Mac screen. It works on both iPad and iPhone. What you type goes to the Mac as text, so the result doesn't depend on the Mac's keyboard layout; return and backspace go as keys. With a hardware keyboard attached, the panel shows "Use o teclado físico" instead of the button.
+
 ## Rotating the iPad
 
 When the iPad rotates, the Mac screen rotates with it: in portrait, the 13" iPad Air gets 2048×2732 px (1024×1366 pt in HiDPI). Rotation happens inside the session, without reconnecting. Camera and sound stay on, monitors that were off stay off, and video pauses briefly until the keyframe at the new size arrives. The Mac keeps the same virtual display for both orientations and only switches its mode. Connecting with the iPad already in portrait opens the screen in portrait.
 
-To stop rotating, tap with three fingers and use "Fixar paisagem". The choice is saved on the iPad and applies to the whole app; "Girar com o iPad" undoes it. With the iPad in portrait, the camera is cropped to 16:9 before it goes to the Mac.
+To stop rotating, turn off "Girar com o iPad" in the side panel. The choice is saved on the iPad and applies to the whole app. With the iPad in portrait, the camera is cropped to 16:9 before it goes to the Mac.
 
-macOS rearranges windows on its own when the screen changes size: it shrinks the ones that don't fit and moves the ones that fall off the screen. Going back to landscape doesn't bring the previous layout back. A stashed "Câmera do iPad" window goes back to the new right edge.
+macOS rearranges windows on its own when the screen changes size: it shrinks the ones that don't fit and moves the ones that fall off the screen. Going back to landscape doesn't bring the previous layout back.
 
 ## iPhone
 
-The same app runs on the iPhone (tested on an iPhone 16 Pro Max), always in landscape. The Mac screen fills the whole iPhone: the video reaches the edges, while the HUD, buttons and notices stay inside the safe area, clear of the Dynamic Island and the rounded corners. The island and the corners do cover part of the Mac screen (the Apple menu corner, the clock and a strip on one side).
+The same app runs on the iPhone (tested on an iPhone 16 Pro Max), always in landscape. The Mac screen fills the whole iPhone: the video reaches the edges, while the side panel, buttons and notices stay inside the safe area, clear of the Dynamic Island and the rounded corners. The island and the corners do cover part of the Mac screen (the Apple menu corner, the clock and a strip on one side).
 
-- **Scale.** By default the Mac uses 956×440 points. macOS only draws at 2x, so the video goes out at 1912×880 and the iPhone scales it up 1.5x. The "Mais espaço" option switches the screen to 1434×660 points, with a pixel-for-pixel 2868×1320 video: more fits, with smaller text. It lives in the "Tela" section of the Mac list and, during a session, in the HUD; switching happens without reconnecting.
-- **HUD.** Hold two fingers still on the screen for 0.7 s (the iPhone gives a light tap) to open or close the HUD. The three-finger tap also works. Two-finger scrolling and pinching don't open the HUD, because moving the fingers before 0.7 s cancels the gesture.
-- **One device at a time.** When the iPhone connects, the iPad leaves the session and goes back to the list with the notice "O Mac passou a mostrar a tela em outro aparelho.", without reconnecting on its own. "Tentar de novo" does the reverse.
+- **Scale.** By default the Mac uses 956×440 points. macOS only draws at 2x, so the video goes out at 1912×880 and the iPhone scales it up 1.5x. The "Mais espaço" option switches the screen to 1434×660 points, with a pixel-for-pixel 2868×1320 video: more fits, with smaller text. It lives in the "Tela" section of the Mac list and, during a session, in the side panel; switching happens without reconnecting.
+- **Side panel.** Hold two fingers still on the screen for 0.7 s (the iPhone gives a light tap) to open or close the side panel. The three-finger tap also works. Two-finger scrolling and pinching don't open the panel, because moving the fingers before 0.7 s cancels the gesture.
+- **One device at a time.** The Mac shows its screen on one device only. An automatic connection (coming back to the app, reconnecting after a drop, or the list's 3 s countdown) doesn't take the screen from another device: the iPhone shows "O Mac está mostrando a tela no iPad." with OK and Usar aqui buttons. Tapping Conectar or Usar aqui takes the screen over. The device that lost it goes back to the list with the notice "O Mac passou a mostrar a tela em outro aparelho." and doesn't reconnect on its own.
 - **Installing.** With a free account, install from Xcode on both devices with the same bundle id (`dev.aglv.sidepane`), which counts as a single App ID. The profile lasts 7 days on each device, counted from the install on that device, and a free account allows up to 3 apps per device and 10 new App IDs per week. On the iPhone, turn on Developer Mode (Settings › Privacy & Security) and trust the developer in Settings › General › VPN & Device Management. Each device is paired separately from the Mac menu ("Parear iPad ou iPhone…").
-- **Camera.** "Ligar câmera do iPhone" uses the front camera, like on the iPad. The lens sits on the island side, so the framing is off-center. When the iPhone isn't acting as a display, macOS Continuity Camera is a better option: it uses the rear camera, with Center Stage and Desk View, and no OBS. The two don't work together, because Continuity takes over the iPhone.
-- **Not on the iPhone.** On-screen keyboard and 120 Hz. A Bluetooth keyboard paired with the iPhone works.
+- **Camera.** "Câmera do iPhone no Mac" uses the front camera, like on the iPad. The lens sits on the island side, so the framing is off-center. When the iPhone isn't acting as a display, macOS Continuity Camera is a better option: it uses the rear camera, with Center Stage and Desk View, and no OBS. The two don't work together, because Continuity takes over the iPhone.
+- **Keyboard.** The on-screen keyboard works as it does on the iPad, and so does a Bluetooth keyboard paired with the iPhone.
+- **Frame rate.** The virtual display runs at 60 Hz, so the iPhone doesn't get 120 Hz.
 
 ## iPad camera on the Mac
 
-The iPad's front camera can become the Mac's webcam through OBS. Turn it on with "Ligar câmera do iPad" in the Mac menu or, on the iPad, tap with three fingers and use the "Ligar câmera" button. The iPad compresses the camera to HEVC 1920×1080 at 30 fps and sends it encrypted to the Mac, which shows it in a window named "Câmera do iPad". The window opens at 640×360, keeps a 16:9 ratio when resized and remembers its last size and position. OBS captures at the window size, so make it larger for more resolution. Drag the window past the right edge of the screen and it tucks away, leaving a strip showing; click the strip to bring it back. If OBS is installed and closed, the host turns on OBS's WebSocket server (port 4455, with OBS's own password; if there is none, it creates one) and opens OBS when the camera turns on. Over the WebSocket, the host uses the "SidePane" scene collection, creating it the first time, with a "Câmera do iPad" scene capturing the window, and starts the Virtual Camera; in video apps, pick the "OBS Virtual Camera" camera. If OBS is already open on the "SidePane" collection, the host only adjusts the capture and starts the Virtual Camera. If it is open on another collection or with the WebSocket off, the host leaves it alone. When the camera turns off, the host turns off the Virtual Camera and closes OBS if it was the one that opened it; an OBS you opened yourself stays open. OBS's WebSocket server listens on every network interface, protected by the password. The window can sit behind other windows but not be minimized, and it closes when the camera turns off or the iPad disconnects.
+The iPad's front camera can become the Mac's webcam through OBS. Turn it on with "Ligar câmera do iPad" in the Mac menu or with the "Câmera do iPad no Mac" switch in the side panel; while the camera is on, the panel shows a 16:9 preview of it. The iPad compresses the camera to HEVC 1920×1080 at 30 fps and sends it encrypted to the Mac.
+
+The Mac opens no window and doesn't decode the video. It forwards the HEVC as MPEG-TS over UDP to `udp://127.0.0.1:52370` and, while the camera is on, asks for a keyframe every 2 s so OBS can open the stream at any moment. OBS reads that stream in a Media Source and hands it to video apps through its Virtual Camera; in Zoom, Meet or any other app, pick the "OBS Virtual Camera" camera.
+
+If OBS is installed and closed, the host turns on OBS's WebSocket server (port 4455, with OBS's own password; if there is none, it creates one) and opens OBS when the camera turns on. Over the WebSocket, the host uses the "SidePane" scene collection, creating it the first time, with a "Câmera do iPad" scene and a Media Source that reads the local stream with no buffering and a short initial probe, and starts the Virtual Camera. A window capture source from earlier versions is replaced by the Media Source. If OBS is already open on the "SidePane" collection, the host only adjusts the source and starts the Virtual Camera. If it is open on another collection or with the WebSocket off, the host leaves it alone. When the camera turns off, the host turns off the Virtual Camera and closes OBS if it was the one that opened it; an OBS you opened yourself stays open. OBS's WebSocket server listens on every network interface, protected by the password.
 
 The first time, the iPad asks for camera permission. If it's denied, the iPad shows a notice and the Mac menu shows the error; to allow it, go to Settings › Privacy & Security › Camera on the iPad. The camera only works with SidePane open on the iPad and doesn't come back on its own after a reconnect.
 
 ## Mac sound on the iPad
 
-The Mac's sound plays on the iPad, in step with the picture. It turns on by itself when the video starts and can be turned off with "Som no iPad" in the Mac menu or, on the iPad, with the three-finger tap and the "Desligar som" button. The iPad remembers the choice and applies it on the next connections.
+The Mac's sound plays on the iPad, in step with the picture. It turns on by itself when the video starts and can be turned off with "Som no iPad" in the Mac menu or with the "Som do Mac no iPad" switch in the side panel. The iPad remembers the choice and applies it on the next connections.
 
 The host captures system audio with ScreenCaptureKit, compresses it to Opus at 128 kbps in 10 ms packets and sends it encrypted over UDP. The iPad holds about 40 ms of audio before playing, to absorb network jitter, and adjusts that margin on its own. A lost packet becomes a short fade-out instead of a click.
 
 While the sound goes to the iPad, the Mac stays silent: the host mutes the default output, or sets its volume to zero if it has no mute. The previous state comes back when the iPad sound turns off, when the iPad disconnects or when the host quits. If the host crashes without restoring, it restores on the next launch. Some outputs accept neither mute nor volume, such as a monitor on HDMI or DisplayPort; in that case the sound still goes to the iPad, also plays on the Mac, and the menu shows a warning.
 
+The iPad's (or iPhone's) volume buttons and the keyboard cover's volume keys follow the sound. With "Som do Mac no iPad" on, they change only the iPad's volume and the Mac stays muted. With the switch off, the iPad's volume stays pinned at the middle and each press goes to the Mac as a volume key.
+
 ## iPad microphone on the Mac
 
 The iPad's (or iPhone's) microphone can be the Mac's microphone in calls. SidePane has no audio driver of its own: the host plays the microphone into BlackHole 2ch, a virtual audio device. Install it once with `brew install blackhole-2ch` (if the Mac menu doesn't show the mic item enabled after installing, wait a few seconds or restart Core Audio). Then, in Zoom, Meet, FaceTime or any other app, pick "BlackHole 2ch" as the microphone.
 
-Turn it on with "Ligar microfone do iPad" in the Mac menu or, on the iPad, tap with three fingers and use the "Ligar microfone" button. Without BlackHole, the menu item stays disabled, the menu shows the install command with a button that copies it, and the iPad button shows a notice. The iPad sends its voice as Opus mono at 48 kbps in 10 ms packets, encrypted over UDP, and the Mac keeps about 30 ms of buffer before playing it into BlackHole. The Mac's default input and output don't change, and the Mac doesn't ask for microphone permission.
+Turn it on with "Ligar microfone do iPad" in the Mac menu or with the "Microfone do iPad no Mac" switch in the side panel. Without BlackHole, the menu item stays disabled, the menu shows the install command with a button that copies it, and the iPad shows a notice when you try to turn it on. The iPad sends its voice as Opus mono at 48 kbps in 10 ms packets, encrypted over UDP, and the Mac keeps about 30 ms of buffer before playing it into BlackHole. The Mac's default input and output don't change, and the Mac doesn't ask for microphone permission.
 
 While the mic is on, the iPad uses voice processing (echo cancellation) on the same audio engine that plays the Mac sound, so the other side of the call doesn't hear its own voice coming back from the iPad speaker. The Mac sound on the iPad cuts out for a moment when the mic turns on or off. The first time, the iPad asks for microphone permission; if it's denied, go to Settings › Privacy & Security › Microphone. The mic only works with SidePane open on the iPad and doesn't come back on its own after a reconnect. If the Mac's default output is BlackHole itself, the menu asks you to pick another output so the Mac sound doesn't go into the apps' microphone.
 
@@ -168,7 +189,7 @@ Both apps take launch arguments (Xcode › Scheme › Arguments, or after the bi
 | Host | `-displayChangeDelay <s>` | Delays the reply to an iPad rotation by `s` seconds, to test the 5 s deadline (debug builds only) |
 | Client | `-autoConnect <host[:port]>` | Connects to an address at launch, skipping the host list |
 | Client | `-autoAcceptPairing YES` | Accepts the pairing code without the tap (testing only) |
-| Client | `-showTelemetryHUD YES` | Opens the stream screen with the telemetry HUD on and zeroed values, without a host (debug builds only) |
+| Client | `-showTelemetryHUD YES` | Opens the stream screen with the side panel open and zeroed connection values, without a host (debug builds only) |
 | Client | `-mockHostList <folder>` | Shows four sample Macs in the list, with the PNG images from the folder, no network (debug builds only) |
 | Client | `-mockHostCount <n>` | With `-mockHostList`, shows only the first `n` Macs; `0` shows the empty list |
 

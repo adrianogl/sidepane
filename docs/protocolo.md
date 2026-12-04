@@ -107,7 +107,7 @@ Regras:
 5. Se o `display` pedido já é a tela atual, a resposta vem na hora, sem mexer no vídeo.
 6. O `displayChanged` leva sempre o tamanho do vídeo que de fato vai para o aparelho. O cliente compara com `streamWidth`/`streamHeight` do pedido: se for diferente, o host não conseguiu trocar e continua no tamanho anterior. No giro, o aparelho mostra "Não deu para girar a tela do Mac." e só pede de novo no próximo giro. Na troca de escala, mostra "Não deu para mudar o tamanho da tela do Mac." e a escolha de "Mais espaço" volta ao valor anterior.
 7. O fluxo UDP, o `frameID` e o contador da cifra do vídeo continuam. O host para o pipeline antigo, troca o modo da tela, cria o capturador e o encoder novos, aplica o perfil e a redução atuais da sessão, manda o `displayChanged` e, por fim, liga o pipeline novo com frame-chave. Alguns P-frames antigos ainda podem chegar antes do frame-chave; o decoder troca de sessão quando os parameter sets mudam. O pedido de frame-chave vindo do `VideoSender` vai sempre para o pipeline atual.
-8. Depois da troca, o host solta o botão do mouse, reinicia a captura do som (sem contar como falha), chama de novo o "Desligar monitores durante a sessão" se estiver ligado, e a janela da câmera recolhida volta à borda direita nova.
+8. Depois da troca, o host solta o botão do mouse, reinicia a captura do som (sem contar como falha), chama de novo o "Desligar monitores durante a sessão" se estiver ligado.
 9. Se a troca falhar, o host liga de novo o pipeline antigo e responde com o tamanho antigo. Se nem isso der, fecha a sessão com `bye(displayUnavailable)`.
 10. Se o `displayChanged` não chegar em 5 s, o cliente derruba a sessão e reconecta, e o `hello` novo já leva a orientação atual.
 11. Do pedido até a resposta, o iPad solta o arrasto em andamento e ignora toque, trackpad e caneta. O teclado continua. Se passar de 1 s, o iPad mostra "Girando a tela do Mac…".
@@ -250,7 +250,7 @@ O host passa todo `input` pelo `PencilTracker`, com os estados `outOfProximity`,
 
 ## Teclado na tela
 
-Para quando não há teclado físico. O painel de três dedos tem "Teclado na tela", que abre o teclado do iPadOS por cima da imagem, sem mudar o tamanho da tela do Mac. Com teclado físico conectado, o iPadOS não mostra o teclado na tela.
+Para quando não há teclado físico. O painel lateral tem "Teclado na tela", que abre o teclado do sistema por cima da imagem, sem mudar o tamanho da tela do Mac. Com teclado físico conectado, o sistema não mostra o teclado na tela, e o painel mostra "Use o teclado físico".
 
 | Mensagem | Tipo | Sentido | Campos |
 |---|---|---|---|

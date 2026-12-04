@@ -26,10 +26,13 @@ struct RootView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
+        .simultaneousGesture(TapGesture().onEnded { model.cancelAutoConnect() })
+        .simultaneousGesture(DragGesture(minimumDistance: UIConstants.autoConnectCancelDragDistance).onChanged { _ in model.cancelAutoConnect() })
         .task {
             try? await Task.sleep(for: UIConstants.emptyStateDelay)
             showsEmptyState = true
         }
+        .onChange(of: isAddingAddress) { _, isPresented in model.setHostSheetPresented(isPresented) }
         .sheet(isPresented: $isAddingAddress) {
             AddAddressView { address in model.connect(to: address) }
         }
@@ -84,6 +87,7 @@ struct RootView: View {
             layout: layout,
             isPrimary: isPrimary,
             isConnecting: model.connectingTargetID == target.id,
+            autoConnectStartedAt: model.autoConnectFingerprint != nil && target.savedHost?.fingerprint == model.autoConnectFingerprint ? model.autoConnectStartedAt : nil,
             onConnect: { model.connect(target) },
             onForget: { model.forget(target) }
         )

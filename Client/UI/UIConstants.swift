@@ -50,6 +50,8 @@ enum UIConstants {
     static let hostButtonHeight: CGFloat = 44
     static let hostButtonLabelHeight: CGFloat = 32
     static let hostButtonCornerRadius: CGFloat = 12
+    static let autoConnectFillOpacity = 0.28
+    static let autoConnectCancelDragDistance: CGFloat = 10
     static let unavailableOpacity = 0.45
     static let hostListSpacing: CGFloat = 20
     static let hostListSectionSpacing: CGFloat = 28

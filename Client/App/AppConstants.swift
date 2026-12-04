@@ -19,4 +19,5 @@ enum AppConstants {
     static let rotationRefusedNotice = "Não deu para girar a tela do Mac."
     static let eventLogFileName = "events.log"
     static let debugHostName = "SidePane"
+    static let autoConnectSeconds = 3.0
 }

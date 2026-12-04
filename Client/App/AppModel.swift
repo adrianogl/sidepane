@@ -5,10 +5,20 @@ import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published private(set) var targets: [HostTarget] = []
+    @Published private(set) var targets: [HostTarget] = [] {
+        didSet { updateAutoConnect() }
+    }
+    @Published private(set) var autoConnectFingerprint: String?
+    @Published private(set) var autoConnectStartedAt: Date?
     @Published private(set) var screen = AppScreen.hosts
     @Published private(set) var connectingTargetID: String?
-    @Published var alertMessage: String?
+    @Published var alertMessage: String? {
+        didSet {
+            if alertMessage != nil {
+                cancelAutoConnect()
+            }
+        }
+    }
     @Published private(set) var isCameraOn = false
     @Published private(set) var isAudioOn = false
     @Published private(set) var isMicOn = false
@@ -38,6 +48,10 @@ final class AppModel: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
+    private var isAutoConnectArmed = false
+    private var autoConnectTask: Task<Void, Never>?
+    private var wentToBackgroundOnHosts = false
+    private var isHostSheetPresented = false
     private var lastAttempt: ConnectionAttempt?
     private var pairingFallback: HostAddress?
     private var reconnectingSince: ContinuousClock.Instant?
@@ -97,12 +111,28 @@ final class AppModel: ObservableObject {
             screen = .stream(StreamStatus(hostName: AppConstants.debugHostName, isReconnecting: false, notice: nil))
             return
         }
-        guard let address = LaunchOptions.autoConnectAddress else { return }
+        guard let address = LaunchOptions.autoConnectAddress else {
+            armAutoConnect()
+            return
+        }
         connect(to: address)
+    }
+
+    func setHostSheetPresented(_ isPresented: Bool) {
+        isHostSheetPresented = isPresented
+        if isPresented {
+            cancelAutoConnect()
+        }
+    }
+
+    func cancelAutoConnect() {
+        isAutoConnectArmed = false
+        stopAutoConnectCountdown()
     }
 
     func connect(_ target: HostTarget) {
         guard connection == nil else { return }
+        cancelAutoConnect()
         lastAttempt = .target(target)
         failuresSinceStreaming = 0
         connectingTargetID = target.id
@@ -116,6 +146,7 @@ final class AppModel: ObservableObject {
 
     func connect(to address: HostAddress) {
         guard connection == nil else { return }
+        cancelAutoConnect()
         lastAttempt = .address(address)
         failuresSinceStreaming = 0
         connectingTargetID = address.host
@@ -213,6 +244,10 @@ final class AppModel: ObservableObject {
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+        if case .hosts = screen {
+            hostsScenePhaseChanged(phase)
+            return
+        }
         guard case var .stream(status) = screen, activeSession != nil else { return }
         switch phase {
         case .background:
@@ -237,6 +272,62 @@ final class AppModel: ObservableObject {
             reconnect()
         default:
             break
+        }
+    }
+
+    private func hostsScenePhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            wentToBackgroundOnHosts = true
+            cancelAutoConnect()
+        case .active where wentToBackgroundOnHosts:
+            wentToBackgroundOnHosts = false
+            guard connection == nil, alertMessage == nil, !isHostSheetPresented else { return }
+            armAutoConnect()
+        default:
+            break
+        }
+    }
+
+    private var autoConnectCandidate: HostTarget? {
+        let paired = targets.filter(\.isPaired)
+        guard paired.count == 1, let target = paired.first, target.isAvailable else { return nil }
+        return target
+    }
+
+    private func armAutoConnect() {
+        isAutoConnectArmed = true
+        updateAutoConnect()
+    }
+
+    private func updateAutoConnect() {
+        guard isAutoConnectArmed, case .hosts = screen, connection == nil, alertMessage == nil, !isHostSheetPresented, let fingerprint = autoConnectCandidate?.savedHost?.fingerprint else {
+            stopAutoConnectCountdown()
+            return
+        }
+        guard autoConnectFingerprint != fingerprint else { return }
+        stopAutoConnectCountdown()
+        autoConnectFingerprint = fingerprint
+        autoConnectStartedAt = Date()
+        autoConnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(AppConstants.autoConnectSeconds))
+            guard !Task.isCancelled else { return }
+            self?.fireAutoConnect(fingerprint: fingerprint)
+        }
+    }
+
+    private func fireAutoConnect(fingerprint: String) {
+        guard autoConnectFingerprint == fingerprint, let target = targets.first(where: { $0.savedHost?.fingerprint == fingerprint }) else { return }
+        EventLog.write("auto connect \(target.name)")
+        connect(target)
+    }
+
+    private func stopAutoConnectCountdown() {
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        if autoConnectFingerprint != nil {
+            autoConnectFingerprint = nil
+            autoConnectStartedAt = nil
         }
     }
 

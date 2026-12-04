@@ -5,9 +5,11 @@ struct HostCard: View {
     let layout: HostCardLayout
     let isPrimary: Bool
     let isConnecting: Bool
+    let autoConnectStartedAt: Date?
     let onConnect: () -> Void
     let onForget: () -> Void
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var autoConnectProgress: CGFloat = 0
 
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
@@ -131,13 +133,36 @@ struct HostCard: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
+            .overlay(alignment: .leading) { autoConnectFill }
             .disabled(isConnecting || !target.isAvailable)
+            .accessibilityHint(autoConnectStartedAt == nil ? "" : "Conecta sozinho em instantes. Toque fora do botão para cancelar.")
+            .onChange(of: autoConnectStartedAt, initial: true) { _, startedAt in animateAutoConnect(from: startedAt) }
         } else {
             Button(action: onConnect) { buttonLabel("Conectar") }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
                 .disabled(isConnecting || !target.isAvailable)
         }
+    }
+
+    private var autoConnectFill: some View {
+        GeometryReader { proxy in
+            Rectangle()
+                .fill(Color.white.opacity(UIConstants.autoConnectFillOpacity))
+                .frame(width: proxy.size.width * autoConnectProgress)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: UIConstants.hostButtonCornerRadius, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func animateAutoConnect(from startedAt: Date?) {
+        let elapsed = startedAt.map { min(max(Date().timeIntervalSince($0), 0), AppConstants.autoConnectSeconds) } ?? 0
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) { autoConnectProgress = elapsed / AppConstants.autoConnectSeconds }
+        guard startedAt != nil else { return }
+        withAnimation(.linear(duration: AppConstants.autoConnectSeconds - elapsed)) { autoConnectProgress = 1 }
     }
 
     private func buttonLabel(_ title: String) -> some View {

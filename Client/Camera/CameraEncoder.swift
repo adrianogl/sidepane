@@ -6,6 +6,7 @@ final class CameraEncoder: @unchecked Sendable {
     private let onFrame: @Sendable (CameraEncodedFrame) -> Void
     private let onFailure: @Sendable () -> Void
     private let lock = NSLock()
+    private let cropper = CameraCropper()
     private var session: VTCompressionSession?
     private var width: Int32
     private var height: Int32
@@ -36,7 +37,7 @@ final class CameraEncoder: @unchecked Sendable {
     }
 
     func encode(_ sampleBuffer: CMSampleBuffer) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let captured = CMSampleBufferGetImageBuffer(sampleBuffer), let pixelBuffer = cropper.landscape(captured) else { return }
         let bufferWidth = Int32(CVPixelBufferGetWidth(pixelBuffer))
         let bufferHeight = Int32(CVPixelBufferGetHeight(pixelBuffer))
         if bufferWidth != width || bufferHeight != height {

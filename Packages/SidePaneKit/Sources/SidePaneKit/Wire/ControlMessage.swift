@@ -26,4 +26,6 @@ public enum ControlMessage: Sendable, Equatable {
     case clipboardOffer(transferID: UInt32, kind: ClipboardKind, totalLength: UInt32)
     case clipboardChunk(transferID: UInt32, offset: UInt32, data: Data)
     case clipboardSync(enabled: Bool)
+    case displayChange(sequence: UInt16, display: ClientDisplay)
+    case displayChanged(sequence: UInt16, displayWidth: UInt16, displayHeight: UInt16)
 }

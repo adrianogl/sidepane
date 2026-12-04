@@ -25,9 +25,11 @@ struct MainView: View {
                 telemetry: model.telemetry,
                 isCameraOn: model.isCameraOn,
                 isAudioOn: model.isAudioOn,
+                locksLandscape: model.locksLandscape,
                 notice: model.streamNotice,
                 onToggleCamera: { model.toggleCamera() },
                 onToggleAudio: { model.toggleAudio() },
+                onToggleLandscapeLock: { model.toggleLandscapeLock() },
                 onDisconnect: { model.disconnect() }
             )
         }

@@ -77,6 +77,17 @@ final class AudioStreamer: @unchecked Sendable {
         }
     }
 
+    func restartCapture() {
+        queue.async { [self] in
+            guard isActive else { return }
+            NSLog("SidePane: restarting system audio capture after display change")
+            restartAttempts = 0
+            let capturer = capturer
+            enqueue { await capturer?.stop() }
+            enqueueCaptureStart(after: nil)
+        }
+    }
+
     private func enqueueCaptureStart(after delay: Duration?) {
         let capturer = capturer
         let displayID = preferredDisplayID()

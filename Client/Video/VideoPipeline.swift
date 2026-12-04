@@ -19,6 +19,8 @@ final class VideoPipeline {
     private var lossReportTimer: DispatchSourceTimer?
     private var snapshotTimer: DispatchSourceTimer?
     private var publishesSnapshots = false
+    private var awaitedFrameSize: CGSize?
+    private var onAwaitedFrame: (() -> Void)?
     var onSnapshot: (@Sendable (TelemetrySnapshot) -> Void)?
 
     init(renderer: AVSampleBufferVideoRenderer, clock: SharedClock) {
@@ -47,6 +49,13 @@ final class VideoPipeline {
             decoder.prepareForNewStream()
             telemetry.reset()
             startTimers()
+        }
+    }
+
+    func notifyFirstFrame(of size: CGSize, handler: @escaping () -> Void) {
+        queue.async { [self] in
+            awaitedFrameSize = size
+            onAwaitedFrame = handler
         }
     }
 
@@ -114,6 +123,12 @@ final class VideoPipeline {
 
     private func record(_ timing: FrameTiming) {
         telemetry.record(timing, captureInClientTime: clock.hostToClient(timing.captureTimestamp))
+        if let awaitedFrameSize, awaitedFrameSize == CGSize(width: timing.pixelWidth, height: timing.pixelHeight) {
+            let handler = onAwaitedFrame
+            self.awaitedFrameSize = nil
+            onAwaitedFrame = nil
+            handler?()
+        }
     }
 
     private func sendLossReport() {

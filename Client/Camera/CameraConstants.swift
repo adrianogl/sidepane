@@ -5,6 +5,8 @@ import Foundation
 enum CameraConstants {
     static let width: Int32 = 1920
     static let height: Int32 = 1080
+    static let landscapeAspectWidth = 16
+    static let landscapeAspectHeight = 9
     static let frameRate: Int32 = 30
     static let bitRate = 8_000_000
     static let keyFrameIntervalFrames = 30 * 60

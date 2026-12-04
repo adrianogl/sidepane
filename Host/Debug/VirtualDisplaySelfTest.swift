@@ -12,7 +12,7 @@ enum VirtualDisplaySelfTest {
     static func run(output: URL) {
         var lines = ["start \(onlineDisplays())"]
         let serial = UInt32(UserDefaults.standard.integer(forKey: "selfTestSerial"))
-        var display = try? VirtualDisplay(mode: VirtualDisplayConstants.defaultDisplay, serialNumber: serial == 0 ? VirtualDisplay.nextSerialNumber() : serial)
+        var display = try? VirtualDisplay(panel: VirtualDisplayConstants.defaultDisplay, orientation: .landscape, serialNumber: serial == 0 ? VirtualDisplay.nextSerialNumber() : serial)
         lines.append("created id=\(display?.displayID ?? 0) \(onlineDisplays())")
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             display = nil

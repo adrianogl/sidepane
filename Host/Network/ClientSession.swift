@@ -216,6 +216,9 @@ final class ClientSession {
             clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
         case let .clipboardChunk(transferID, offset, data):
             handleClipboardChunk(transferID: transferID, offset: offset, data: data)
+        case let .displayChange(sequence, display):
+            guard case .streaming = phase else { return }
+            server.requestDisplayChange(DisplayChangeRequest(sequence: sequence, display: display), from: self)
         case .bye:
             close(bye: nil)
         default:
@@ -367,7 +370,7 @@ final class ClientSession {
             host: host,
             port: port,
             videoKey: handshake.videoKey,
-            requestKeyframe: { [weak pipeline] in pipeline?.requestKeyframe() },
+            requestKeyframe: { [weak server = self.server] in queue.async { server?.pipeline?.requestKeyframe() } },
             onFailure: { [weak self] in queue.async { self?.videoFailed() } },
             onFrameRate: { [weak self] framesPerSecond in
                 queue.async {
@@ -401,6 +404,27 @@ final class ClientSession {
         NSLog("SidePane: host details sent model=%@ tailscale=%@ artwork=%d bytes", details.modelName ?? "none", details.tailscaleName ?? "none", details.artwork.count)
         isClipboardEnabled = server.isClipboardEnabled
         send(.clipboardSync(enabled: isClipboardEnabled))
+    }
+
+    func pipelineReplaced(sequence: UInt16?) {
+        guard !isClosed, case .streaming = phase, let pipeline = server.pipeline, let display = server.display else { return }
+        if let profile {
+            pipeline.apply(profile: profile, isDegraded: isDegraded)
+        }
+        if let sequence {
+            sendDisplayChanged(sequence: sequence, display: display)
+        }
+        pipeline.start()
+        pipeline.requestKeyframe()
+        if audioPort != 0 {
+            audioStreamer?.restartCapture()
+        }
+    }
+
+    func sendDisplayChanged(sequence: UInt16, display: ClientDisplay) {
+        guard !isClosed, case .streaming = phase else { return }
+        NSLog("SidePane: displayChanged seq=%d display=%dx%d", sequence, display.pixelWidth, display.pixelHeight)
+        send(.displayChanged(sequence: sequence, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
     }
 
     private func deadlineReached() {

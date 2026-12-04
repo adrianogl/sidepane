@@ -117,7 +117,8 @@ final class HostState {
         guard virtualDisplay == nil else { return }
         let display: VirtualDisplay
         do {
-            display = try createdDisplays[displayMode] ?? VirtualDisplay(mode: displayMode)
+            display = try createdDisplays[displayMode.panel] ?? VirtualDisplay(panel: displayMode.panel, orientation: displayMode.orientation)
+            createdDisplays[displayMode.panel] = display
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
@@ -129,9 +130,13 @@ final class HostState {
             refreshStatus()
             return
         }
-        createdDisplays[displayMode] = display
         virtualDisplay = display
         showOnlyVirtualDisplay(display.displayID)
+        do {
+            try display.apply(orientation: displayMode.orientation)
+        } catch {
+            NSLog("SidePane: virtual display %u rotation failed: %@", display.displayID, String(describing: error))
+        }
         lastError = nil
         NSLog(
             "SidePane: virtual display ready id=%u size=%dx%d scale=%d",
@@ -249,32 +254,42 @@ final class HostState {
 
     private func installPipeline(source: VideoSource, display: ClientDisplay) {
         guard let server else { return }
+        guard let pipeline = makePipeline(source: source) else {
+            server.setPipeline(nil, display: nil)
+            return
+        }
+        server.setPipeline(pipeline, display: display)
+    }
+
+    private func makePipeline(source: VideoSource) -> VideoPipeline? {
+        guard let server else { return nil }
         do {
-            let pipeline = try VideoPipeline(source: source) { [weak server] frame in
+            return try VideoPipeline(source: source) { [weak server] frame in
                 server?.deliver(frame)
             }
-            server.setPipeline(pipeline, display: display)
         } catch {
             lastError = "Não deu para preparar o vídeo da tela extra."
             NSLog("SidePane: video pipeline failed: %@", String(describing: error))
-            server.setPipeline(nil, display: nil)
+            return nil
         }
     }
 
     private func resizeDisplay(to requested: ClientDisplay) {
-        guard requested != displayMode else {
+        let shownMode = isSynthetic ? nil : virtualDisplay?.currentMode
+        guard requested != displayMode || (shownMode != nil && shownMode != requested) else {
             server?.displayUnchanged()
+            return
+        }
+        if !isSynthetic, let virtualDisplay, virtualDisplay.panel == requested.panel {
+            server?.suspendPipeline()
+            rotate(virtualDisplay, to: requested, sequence: nil)
             return
         }
         NSLog(
             "SidePane: recreating display %dx%d -> %dx%d scale=%d",
             displayMode.pixelWidth, displayMode.pixelHeight, requested.pixelWidth, requested.pixelHeight, requested.scale
         )
-        displayMode = requested
-        UserDefaults.standard.set(
-            [Int(requested.pixelWidth), Int(requested.pixelHeight), Int(requested.scale)],
-            forKey: VirtualDisplayConstants.lastDisplayModeDefaultsKey
-        )
+        storeDisplayMode(requested)
         if isSynthetic {
             startSynthetic()
         } else if virtualDisplay != nil {
@@ -283,6 +298,69 @@ final class HostState {
         } else {
             server?.setPipeline(nil, display: nil)
         }
+    }
+
+    private func changeDisplay(to request: DisplayChangeRequest) {
+        guard let server else { return }
+        let requested = request.display
+        if isSynthetic {
+            let source = SyntheticFrameSource(pixelWidth: Int(requested.pixelWidth), pixelHeight: Int(requested.pixelHeight))
+            NSLog("SidePane: synthetic source created size=%dx%d", source.pixelWidth, source.pixelHeight)
+            server.suspendPipeline()
+            guard let pipeline = makePipeline(source: source) else {
+                server.resumePipeline(sequence: request.sequence)
+                return
+            }
+            storeDisplayMode(requested)
+            server.replacePipeline(pipeline, display: requested, sequence: request.sequence)
+            return
+        }
+        guard let virtualDisplay, virtualDisplay.panel == requested.panel else {
+            server.resumePipeline(sequence: request.sequence)
+            return
+        }
+        server.suspendPipeline()
+        rotate(virtualDisplay, to: requested, sequence: request.sequence)
+    }
+
+    private func rotate(_ display: VirtualDisplay, to requested: ClientDisplay, sequence: UInt16?) {
+        guard let server else { return }
+        let previous = display.mode
+        let started = DispatchTime.now().uptimeNanoseconds
+        do {
+            try display.apply(orientation: requested.orientation)
+        } catch {
+            NSLog("SidePane: virtual display %u rotation failed: %@", display.displayID, String(describing: error))
+            server.resumePipeline(sequence: sequence)
+            return
+        }
+        NSLog(
+            "SidePane: virtual display ready id=%u size=%dx%d scale=%d rotated in %llu ms",
+            display.displayID, requested.pixelWidth, requested.pixelHeight, requested.scale,
+            (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+        )
+        let capturer = DisplayCapturer(displayID: display.displayID, pixelWidth: Int(requested.pixelWidth), pixelHeight: Int(requested.pixelHeight))
+        guard let pipeline = makePipeline(source: capturer) else {
+            guard (try? display.apply(orientation: previous.orientation)) != nil else {
+                server.setPipeline(nil, display: nil)
+                return
+            }
+            server.resumePipeline(sequence: sequence)
+            return
+        }
+        storeDisplayMode(requested)
+        server.replacePipeline(pipeline, display: requested, sequence: sequence)
+        if case .connected = status {
+            takeOverDisplays()
+        }
+    }
+
+    private func storeDisplayMode(_ mode: ClientDisplay) {
+        displayMode = mode
+        UserDefaults.standard.set(
+            [Int(mode.pixelWidth), Int(mode.pixelHeight), Int(mode.scale)],
+            forKey: VirtualDisplayConstants.lastDisplayModeDefaultsKey
+        )
     }
 
     private func showOnlyVirtualDisplay(_ shownID: CGDirectDisplayID?) {
@@ -344,6 +422,15 @@ final class HostState {
             showSpaceShortcutsWarning(!enabled)
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
+        case .displayChangeRequested(let request):
+            #if DEBUG
+            let delay = UserDefaults.standard.double(forKey: HostUIConstants.displayChangeDelayArgument)
+            if delay > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.changeDisplay(to: request) }
+                return
+            }
+            #endif
+            changeDisplay(to: request)
         case .camera(let cameraStatus):
             handleCamera(cameraStatus)
         case .audio(let audioState):

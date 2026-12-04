@@ -114,6 +114,8 @@ final class VideoDecoder {
     private func didDecode(status: OSStatus, imageBuffer: CVImageBuffer?, item: PendingFrame, startedAt: UInt64, sequence: Int) {
         let decodedAt = DispatchTime.now().uptimeNanoseconds
         let enqueuedAt = status == noErr ? imageBuffer.flatMap(display) : nil
+        let pixelWidth = imageBuffer.map(CVPixelBufferGetWidth) ?? 0
+        let pixelHeight = imageBuffer.map(CVPixelBufferGetHeight) ?? 0
         queue.async { [weak self] in
             guard let self, sequence == self.decodeSequence else { return }
             self.isDecoding = false
@@ -126,7 +128,9 @@ final class VideoDecoder {
                     receivedAt: item.receivedAt,
                     decodeStartedAt: startedAt,
                     decodedAt: decodedAt,
-                    enqueuedAt: enqueuedAt
+                    enqueuedAt: enqueuedAt,
+                    pixelWidth: pixelWidth,
+                    pixelHeight: pixelHeight
                 ))
             }
             guard !self.pending.isEmpty else { return }

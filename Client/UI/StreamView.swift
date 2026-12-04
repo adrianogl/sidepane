@@ -7,9 +7,11 @@ struct StreamView: View {
     @ObservedObject var telemetry: TelemetryModel
     let isCameraOn: Bool
     let isAudioOn: Bool
+    let locksLandscape: Bool
     let notice: String?
     let onToggleCamera: () -> Void
     let onToggleAudio: () -> Void
+    let onToggleLandscapeLock: () -> Void
     let onDisconnect: () -> Void
 
     var body: some View {
@@ -23,9 +25,11 @@ struct StreamView: View {
                 showsButtons: telemetry.isVisible && !status.isReconnecting,
                 isCameraOn: isCameraOn,
                 isAudioOn: isAudioOn,
+                locksLandscape: locksLandscape,
                 notice: notice,
                 onToggleCamera: onToggleCamera,
-                onToggleAudio: onToggleAudio
+                onToggleAudio: onToggleAudio,
+                onToggleLandscapeLock: onToggleLandscapeLock
             )
             if status.isReconnecting {
                 ReconnectingOverlay(hostName: status.hostName, notice: status.notice, onDisconnect: onDisconnect)

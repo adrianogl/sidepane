@@ -59,6 +59,10 @@ private let sampleMessages: [ControlMessage] = [
     .clipboardChunk(transferID: 1, offset: 0, data: Data([0x41])),
     .clipboardSync(enabled: true),
     .clipboardSync(enabled: false),
+    .displayChange(sequence: 1, display: ClientDisplay(pixelWidth: 2048, pixelHeight: 2732, scale: 2)),
+    .displayChange(sequence: .max, display: ipadAir13),
+    .displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732),
+    .displayChanged(sequence: 0, displayWidth: 2732, displayHeight: 2048),
 ]
 
 @Suite struct ControlMessageTests {
@@ -176,6 +180,36 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.clipboardChunk(transferID: 1, offset: 0x0000_8000, data: Data([9, 8])).encoded() == Data([24, 0, 0, 0, 1, 0, 0, 0x80, 0, 0, 2, 9, 8]))
         #expect(ControlMessage.clipboardSync(enabled: true).encoded() == Data([25, 1]))
         #expect(ControlMessage.clipboardSync(enabled: false).encoded() == Data([25, 0]))
+    }
+
+    @Test func displayMessagesUseTypesTwentySixAndTwentySeven() {
+        let portrait = ClientDisplay(pixelWidth: 2048, pixelHeight: 2732, scale: 2)
+        #expect(ControlMessage.displayChange(sequence: 0x0102, display: portrait).encoded() == Data([0x1A, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC, 0x02]))
+        #expect(ControlMessage.displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732).encoded() == Data([0x1B, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC]))
+    }
+
+    @Test func truncatedDisplayChangeThrowsTruncated() {
+        let encoded = ControlMessage.displayChange(sequence: 1, display: ipadAir13).encoded()
+        for length in 1..<encoded.count {
+            #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: encoded.prefix(length)) }
+        }
+        let changed = ControlMessage.displayChanged(sequence: 1, displayWidth: 2732, displayHeight: 2048).encoded()
+        for length in 1..<changed.count {
+            #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: changed.prefix(length)) }
+        }
+    }
+
+    @Test(arguments: [
+        ClientDisplay(pixelWidth: 638, pixelHeight: 1640, scale: 2),
+        ClientDisplay(pixelWidth: 2048, pixelHeight: 2731, scale: 1),
+        ClientDisplay(pixelWidth: 2048, pixelHeight: 2732, scale: 0),
+        ClientDisplay(pixelWidth: 2048, pixelHeight: 2732, scale: 3),
+    ])
+    func displayChangeWithInvalidDisplayThrows(_ display: ClientDisplay) {
+        let encoded = ControlMessage.displayChange(sequence: 1, display: display).encoded()
+        #expect(throws: ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)) {
+            try ControlMessage(decoding: encoded)
+        }
     }
 
     @Test func fullClipboardChunkRoundTripsAndFitsInFrame() throws {

@@ -24,4 +24,6 @@ enum ControlMessageType: UInt8 {
     case clipboardOffer = 23
     case clipboardChunk = 24
     case clipboardSync = 25
+    case displayChange = 26
+    case displayChanged = 27
 }

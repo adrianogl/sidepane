@@ -11,6 +11,8 @@ enum VirtualDisplayConstants {
     static let productID: UInt32 = 0x0001
     static let firstSerialNumber: UInt32 = 0x0001
     static let serialNumberDefaultsKey = "virtualDisplaySerialNumber"
+    static let modeSettleTimeout: TimeInterval = 1
+    static let modeSettlePollInterval: TimeInterval = 0.01
     static let lastDisplayModeDefaultsKey = "lastDisplayMode"
     static let disabledDisplaysDefaultsKey = "disabledPhysicalDisplays"
     static let skyLightPath = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"

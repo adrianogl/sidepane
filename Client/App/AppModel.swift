@@ -28,7 +28,8 @@ final class AppModel: ObservableObject {
     private var wifiSubnet = WiFiSubnet.current()
     private let clock = SharedClock()
     private let identity: ClientIdentity
-    private let display = ClientDisplay(nativeOf: UIScreen.main)
+    private let nativeDisplay = ClientDisplay(nativeOf: UIScreen.main)
+    private var display: ClientDisplay
     private let pipeline: VideoPipeline
     private let clipboard = ClientClipboard()
     private var discovered: [DiscoveredHost] = []
@@ -44,14 +45,19 @@ final class AppModel: ObservableObject {
     private var isAudioEnabled = UserDefaults.standard.object(forKey: AppConstants.audioEnabledKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(isAudioEnabled, forKey: AppConstants.audioEnabledKey) }
     }
+    @Published private(set) var locksLandscape = OrientationLock.locksLandscape
+    private var rotationStartedAt: ContinuousClock.Instant?
+    private var rotationNoticeTask: Task<Void, Never>?
 
     init() {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
+        display = nativeDisplay
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
         touchInputView.onInputs = { [weak self] events in self?.connection?.sendInputs(events) }
         touchInputView.swapsCommandAndOption = swapsCommandAndOption
         touchInputView.onKey = { [weak self] usage, isDown in self?.connection?.sendKey(usage: usage, isDown: isDown) }
+        touchInputView.onOrientationChange = { [weak self] orientation in self?.orientationChanged(orientation) }
         pipeline.onSnapshot = { [weak telemetry] snapshot in
             Task { @MainActor in telemetry?.update(snapshot) }
         }
@@ -144,7 +150,15 @@ final class AppModel: ObservableObject {
         screen = .hosts
     }
 
+    func toggleLandscapeLock() {
+        locksLandscape.toggle()
+        UserDefaults.standard.set(locksLandscape, forKey: AppConstants.locksLandscapeKey)
+        EventLog.write("landscape lock \(locksLandscape ? "on" : "off")")
+        OrientationLock.apply()
+    }
+
     func disconnect() {
+        finishRotation()
         pairingFallback = nil
         reconnectingSince = nil
         reconnectTask?.cancel()
@@ -174,6 +188,7 @@ final class AppModel: ObservableObject {
         switch phase {
         case .background:
             EventLog.write("app went to background, leaving session")
+            finishRotation()
             reconnectingSince = nil
             reconnectTask?.cancel()
             reconnectTask = nil
@@ -213,6 +228,7 @@ final class AppModel: ObservableObject {
     }
 
     private func makeConnection(endpoint: NWEndpoint, mode: HostConnectionMode) -> HostConnection {
+        display = nativeDisplay.oriented(locksLandscape ? .landscape : OrientationLock.interfaceOrientation())
         let connection = HostConnection(endpoint: endpoint, mode: mode, identity: identity, display: display, pipeline: pipeline, clock: clock) { [weak self] sender, event in
             self?.handle(event, from: sender)
         }
@@ -272,12 +288,56 @@ final class AppModel: ObservableObject {
             clipboard.syncChanged(enabled)
         case let .clipboard(item):
             clipboard.apply(item)
+        case let .displayChangeRequested(sequence):
+            rotationStarted(sequence: sequence)
+        case let .displayChanged(sequence, videoSize):
+            rotationApplied(sequence: sequence, videoSize: videoSize)
+        case let .displayChangeRefused(_, videoSize):
+            finishRotation()
+            touchInputView.videoSize = videoSize
+            showNotice(AppConstants.rotationRefusedNotice)
         case let .failed(failure):
+            finishRotation()
             connection = nil
             isCameraOn = false
             isAudioOn = false
             clipboard.sessionEnded()
             handleFailure(failure)
+        }
+    }
+
+    private func orientationChanged(_ orientation: DisplayOrientation) {
+        display = nativeDisplay.oriented(locksLandscape ? .landscape : orientation)
+        connection?.requestDisplay(display)
+    }
+
+    private func rotationStarted(sequence: UInt16) {
+        rotationStartedAt = .now
+        touchInputView.isInputSuspended = true
+        rotationNoticeTask?.cancel()
+        rotationNoticeTask = Task { [weak self] in
+            try? await Task.sleep(for: AppConstants.rotationNoticeDelay)
+            guard !Task.isCancelled else { return }
+            self?.showNotice(AppConstants.rotatingNotice)
+        }
+    }
+
+    private func rotationApplied(sequence: UInt16, videoSize: CGSize) {
+        let startedAt = rotationStartedAt ?? .now
+        finishRotation()
+        touchInputView.videoSize = videoSize
+        pipeline.notifyFirstFrame(of: videoSize) {
+            EventLog.write("rotation seq=\(sequence) first frame +\(Int((ContinuousClock.now - startedAt) / .milliseconds(1)))ms")
+        }
+    }
+
+    private func finishRotation() {
+        rotationStartedAt = nil
+        rotationNoticeTask?.cancel()
+        rotationNoticeTask = nil
+        touchInputView.isInputSuspended = false
+        if streamNotice == AppConstants.rotatingNotice {
+            showNotice(nil)
         }
     }
 

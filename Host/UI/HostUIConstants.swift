@@ -8,6 +8,7 @@ enum HostUIConstants {
     static let autoAcceptPairingArgument = "autoAcceptPairing"
     static let startDisplayArgument = "startDisplay"
     static let tabletProbeArgument = "tabletProbe"
+    static let displayChangeDelayArgument = "displayChangeDelay"
     static let restoringSignals: [Int32] = [SIGTERM, SIGINT, SIGHUP]
     static let takeOverRetryDelays: [TimeInterval] = [1, 3]
     static let disablesOtherDisplaysDefaultsKey = "disablesOtherDisplays"

@@ -61,6 +61,8 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: O SidePane procura o seu Mac na rede local.

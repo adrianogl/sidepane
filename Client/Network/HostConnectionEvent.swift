@@ -12,5 +12,8 @@ enum HostConnectionEvent {
     case audioChoice(Bool)
     case clipboardSync(Bool)
     case clipboard(ClipboardItem)
+    case displayChangeRequested(sequence: UInt16)
+    case displayChanged(sequence: UInt16, videoSize: CGSize)
+    case displayChangeRefused(sequence: UInt16, videoSize: CGSize)
     case failed(ConnectionFailure)
 }

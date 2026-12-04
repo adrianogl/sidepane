@@ -32,6 +32,17 @@ final class CameraStashWindow: NSWindow {
         }
     }
 
+    func followScreenChange() {
+        guard isVisible else { return }
+        if isStashed, let visible = edgeScreen()?.visibleFrame {
+            move(toX: visible.maxX - CameraConstants.stashVisibleWidth, within: visible)
+            return
+        }
+        guard !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) else { return }
+        isStashed = false
+        center()
+    }
+
     func attachRevealGesture(to view: NSView) {
         view.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(revealClicked)))
     }

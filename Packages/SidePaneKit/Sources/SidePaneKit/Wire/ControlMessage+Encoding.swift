@@ -116,6 +116,17 @@ extension ControlMessage {
         case let .clipboardSync(enabled):
             writer.write(ControlMessageType.clipboardSync.rawValue)
             writer.write(enabled)
+        case let .displayChange(sequence, display):
+            writer.write(ControlMessageType.displayChange.rawValue)
+            writer.write(sequence)
+            writer.write(display.pixelWidth)
+            writer.write(display.pixelHeight)
+            writer.write(display.scale)
+        case let .displayChanged(sequence, displayWidth, displayHeight):
+            writer.write(ControlMessageType.displayChanged.rawValue)
+            writer.write(sequence)
+            writer.write(displayWidth)
+            writer.write(displayHeight)
         }
         return writer.data
     }
@@ -204,6 +215,10 @@ extension ControlMessage {
             return .clipboardChunk(transferID: transferID, offset: offset, data: data)
         case .clipboardSync:
             return try .clipboardSync(enabled: reader.readBool())
+        case .displayChange:
+            return try .displayChange(sequence: reader.read(), display: decodeClientDisplay(from: &reader))
+        case .displayChanged:
+            return try .displayChanged(sequence: reader.read(), displayWidth: reader.read(), displayHeight: reader.read())
         }
     }
 

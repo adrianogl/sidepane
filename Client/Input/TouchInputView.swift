@@ -7,7 +7,14 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     var onInput: ((InputEvent) -> Void)?
     var onInputs: (([InputEvent]) -> Void)?
     var onKey: ((UInt16, Bool) -> Void)?
+    var onOrientationChange: ((DisplayOrientation) -> Void)?
     var videoSize = CGSize.zero
+    var isInputSuspended = false {
+        didSet {
+            guard isInputSuspended, !oldValue else { return }
+            cancelPointerInput()
+        }
+    }
     var swapsCommandAndOption = false {
         didSet {
             guard swapsCommandAndOption != oldValue else { return }
@@ -32,6 +39,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private var pencilTouch: UITouch?
     private var ignoredTouches = Set<UITouch>()
     private let pencilTapHandler = PencilTapHandler()
+    private var lastOrientation: DisplayOrientation?
 
     private var videoRect: CGRect {
         guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
@@ -67,6 +75,15 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     }
 
     override var canBecomeFirstResponder: Bool { true }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let orientation = DisplayOrientation(width: Double(bounds.width), height: Double(bounds.height))
+        guard orientation != lastOrientation else { return }
+        lastOrientation = orientation
+        onOrientationChange?(orientation)
+    }
 
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
@@ -111,6 +128,10 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     required init?(coder: NSCoder) { nil }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !isInputSuspended else {
+            ignoredTouches.formUnion(touches)
+            return
+        }
         let pencil = touches.filter { $0.type == .pencil }
         if let touch = pencil.first, pencilTouch == nil {
             beginPencil(touch)
@@ -184,12 +205,18 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         guard newWindow == nil else { return }
+        cancelPointerInput()
+        ignoredTouches.removeAll()
+        releaseAllKeys()
+        lastOrientation = nil
+    }
+
+    private func cancelPointerInput() {
         feed(.cancelled, timestamp: uptimeNanoseconds())
         endPointer(pointerTouches.union(secondaryPointerTouches))
         sendPencil(pencilInput.leave(timestamp: uptimeNanoseconds()))
         pencilTouch = nil
-        ignoredTouches.removeAll()
-        releaseAllKeys()
+        ignoredTouches.formUnion(activeTouches)
         activeTouches.removeAll()
         touchOrder.removeAll()
         momentum.stop()
@@ -290,16 +317,21 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     }
 
     @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
-        guard recognizer.state == .began || recognizer.state == .changed, pointerTouches.isEmpty else { return }
+        guard !isInputSuspended, recognizer.state == .began || recognizer.state == .changed, pointerTouches.isEmpty else { return }
         let point = normalized(recognizer.location(in: self))
         onInput?(InputEvent(kind: .touchMove, x: point.x, y: point.y, timestamp: uptimeNanoseconds()))
     }
 
     @objc private func pencilHovered(_ recognizer: UIHoverGestureRecognizer) {
+        guard !isInputSuspended else { return }
         sendPencil(pencilInput.hovered(recognizer, in: self, videoRect: videoRect, timestamp: uptimeNanoseconds()))
     }
 
     @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
+        guard !isInputSuspended else {
+            momentum.stop()
+            return
+        }
         let now = uptimeNanoseconds()
         switch recognizer.state {
         case .began:
@@ -337,7 +369,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     }
 
     private func sendTrackpad(_ event: InputEvent?) {
-        guard let event else { return }
+        guard !isInputSuspended, let event else { return }
         momentum.stop()
         onInput?(event)
     }

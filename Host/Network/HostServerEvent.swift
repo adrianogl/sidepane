@@ -8,6 +8,7 @@ enum HostServerEvent: Sendable {
     case frameRate(Double)
     case listenerFailed
     case displayRequested(ClientDisplay)
+    case displayChangeRequested(DisplayChangeRequest)
     case camera(CameraStatus)
     case audio(HostAudioState)
     case clipboard(ClipboardItem)

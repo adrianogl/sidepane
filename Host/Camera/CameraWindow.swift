@@ -4,12 +4,20 @@ import AVFoundation
 final class CameraWindow {
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var window: CameraStashWindow?
+    private var screenObserver: NSObjectProtocol?
 
     var renderer: AVSampleBufferVideoRenderer { displayLayer.sampleBufferRenderer }
 
     init() {
         displayLayer.videoGravity = .resizeAspect
         displayLayer.backgroundColor = NSColor.black.cgColor
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.window?.followScreenChange() }
+        }
+    }
+
+    deinit {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
     }
 
     var windowID: CGWindowID? {

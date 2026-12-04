@@ -16,6 +16,8 @@ final class HostConnection: @unchecked Sendable {
     }
     private let identity: ClientIdentity
     private let display: ClientDisplay
+    private var displayTracker = DisplayChangeTracker()
+    private var displayRequestedAt: ContinuousClock.Instant?
     private let pipeline: VideoPipeline
     private let clock: SharedClock
     private let onEvent: (HostConnection, HostConnectionEvent) -> Void
@@ -159,6 +161,14 @@ final class HostConnection: @unchecked Sendable {
         }
     }
 
+    func requestDisplay(_ requested: ClientDisplay) {
+        queue.async {
+            guard self.phase != .closed else { return }
+            guard let request = self.displayTracker.want(requested, now: .now), self.phase == .established else { return }
+            self.sendDisplayChange(request)
+        }
+    }
+
     func leave() {
         queue.async {
             guard self.phase != .closed else { return }
@@ -273,7 +283,7 @@ final class HostConnection: @unchecked Sendable {
             deviceName: identity.deviceName,
             clientNonce: clientNonce,
             videoPort: videoPort,
-            display: display
+            display: displayTracker.desired ?? display
         ))
     }
 
@@ -345,6 +355,8 @@ final class HostConnection: @unchecked Sendable {
             clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
         case let (.established, .clipboardChunk(transferID, offset, data)):
             clipboardChunkReceived(transferID: transferID, offset: offset, data: data)
+        case let (.established, .displayChanged(sequence, displayWidth, displayHeight)):
+            displayChangedReceived(sequence: sequence, width: displayWidth, height: displayHeight)
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
@@ -457,6 +469,40 @@ final class HostConnection: @unchecked Sendable {
             applyAudio()
         }
         pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize)
+        let shown = ClientDisplay(pixelWidth: UInt16(videoSize.width), pixelHeight: UInt16(videoSize.height), scale: display.scale)
+        if let request = displayTracker.reset(current: shown, now: .now) {
+            sendDisplayChange(request)
+        }
+    }
+
+    private func sendDisplayChange(_ request: DisplayChangeRequest) {
+        displayRequestedAt = .now
+        EventLog.write("rotation seq=\(request.sequence) requested \(request.display.pixelWidth)x\(request.display.pixelHeight)")
+        send(.displayChange(sequence: request.sequence, display: request.display))
+        emit(.displayChangeRequested(sequence: request.sequence))
+    }
+
+    private func displayChangedReceived(sequence: UInt16, width: UInt16, height: UInt16) {
+        let outcome = displayTracker.received(sequence: sequence, width: width, height: height, now: .now)
+        let elapsed = displayRequestedAt.map { ContinuousClock.now - $0 } ?? .zero
+        let next: DisplayChangeRequest?
+        switch outcome {
+        case .stale:
+            EventLog.write("rotation seq=\(sequence) stale response ignored")
+            return
+        case let .applied(shown, request):
+            EventLog.write("rotation seq=\(sequence) acknowledged \(width)x\(height) +\(Int(elapsed / .milliseconds(1)))ms")
+            emit(.displayChanged(sequence: sequence, videoSize: CGSize(width: Int(shown.pixelWidth), height: Int(shown.pixelHeight))))
+            next = request
+        case let .refused(shown, request):
+            EventLog.write("rotation seq=\(sequence) refused, host kept \(width)x\(height) +\(Int(elapsed / .milliseconds(1)))ms")
+            emit(.displayChangeRefused(sequence: sequence, videoSize: CGSize(width: Int(shown.pixelWidth), height: Int(shown.pixelHeight))))
+            next = request
+        }
+        displayRequestedAt = nil
+        if let next {
+            sendDisplayChange(next)
+        }
     }
 
     private func cameraOnReceived(videoPort: UInt16) {
@@ -638,6 +684,11 @@ final class HostConnection: @unchecked Sendable {
 
     private func pingTick() {
         guard phase == .established else { return }
+        guard !displayTracker.isOverdue(now: .now) else {
+            EventLog.write("rotation seq=\(displayTracker.pending?.sequence ?? 0) unanswered after \(SidePaneConstants.displayChangeTimeout), reconnecting")
+            fail(.dropped)
+            return
+        }
         guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= pongTimeoutNanoseconds else {
             EventLog.write("pong timeout after \((DispatchTime.now().uptimeNanoseconds - lastPongAt) / 1_000_000) ms")
             fail(.dropped)

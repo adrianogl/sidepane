@@ -30,6 +30,8 @@ final class HostServer: @unchecked Sendable {
     private var isPairingWindowOpen = false
     private(set) var isClipboardEnabled = false
     private var didCheckSpaceShortcuts = false
+    private var isChangingDisplay = false
+    private var pendingDisplayChange: DisplayChangeRequest?
 
     init(
         identity: HostIdentity,
@@ -93,8 +95,64 @@ final class HostServer: @unchecked Sendable {
                 activeSession?.close(bye: newPipeline == nil ? .displayUnavailable : .closing)
                 previous?.stop()
             }
+            isChangingDisplay = false
+            pendingDisplayChange = nil
             resumeSessionsAwaitingDisplay()
         }
+    }
+
+    func suspendPipeline() {
+        queue.async { [self] in pipeline?.stop() }
+    }
+
+    func replacePipeline(_ newPipeline: VideoPipeline, display newDisplay: ClientDisplay, sequence: UInt16?) {
+        queue.async { [self] in
+            let previous = pipeline
+            pipeline = newPipeline
+            display = newDisplay
+            if previous !== newPipeline {
+                previous?.stop()
+            }
+            NSLog("SidePane: pipeline replaced display=%dx%d", newDisplay.pixelWidth, newDisplay.pixelHeight)
+            finishDisplayChange(sequence: sequence)
+        }
+    }
+
+    func resumePipeline(sequence: UInt16?) {
+        queue.async { [self] in
+            NSLog("SidePane: display change failed, keeping the previous display")
+            finishDisplayChange(sequence: sequence)
+        }
+    }
+
+    func requestDisplayChange(_ request: DisplayChangeRequest, from session: ClientSession) {
+        guard activeSession === session, let display else { return }
+        guard !isChangingDisplay else {
+            pendingDisplayChange = request
+            return
+        }
+        guard request.display != display else {
+            session.sendDisplayChanged(sequence: request.sequence, display: display)
+            return
+        }
+        NSLog(
+            "SidePane: client asked to change display to %dx%d@%dx seq=%d",
+            request.display.pixelWidth, request.display.pixelHeight, request.display.scale, request.sequence
+        )
+        isChangingDisplay = true
+        onEvent(.displayChangeRequested(request))
+    }
+
+    private func finishDisplayChange(sequence: UInt16?) {
+        pointer.releaseButton()
+        activeSession?.pipelineReplaced(sequence: sequence)
+        resumeSessionsAwaitingDisplay()
+        guard sequence != nil else { return }
+        isChangingDisplay = false
+        let pending = pendingDisplayChange
+        pendingDisplayChange = nil
+        guard let pending, let activeSession else { return }
+        requestDisplayChange(pending, from: activeSession)
     }
 
     func setInputDisplay(_ displayID: CGDirectDisplayID?) {
@@ -240,6 +298,7 @@ final class HostServer: @unchecked Sendable {
         }
         guard activeSession === session else { return }
         activeSession = nil
+        pendingDisplayChange = nil
         pointer.releaseAll()
         pointer.endGestures()
         keyboard.releaseAll()

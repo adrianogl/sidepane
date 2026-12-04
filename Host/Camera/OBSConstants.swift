@@ -7,6 +7,7 @@ enum OBSConstants {
     static let sourceName = "Janela da câmera do iPad"
     static let captureInputKind = "screen_capture"
     static let windowCaptureType = 1
+    static let noWindow = 0
     static let boundsScaleInner = "OBS_BOUNDS_SCALE_INNER"
     static let alignTopLeft = 5
     static let boundsAlignCenter = 0
@@ -30,6 +31,9 @@ enum OBSConstants {
     static let collectionSwitchDelay: Duration = .seconds(2)
     static let virtualCameraWarmUp: Duration = .seconds(3)
     static let virtualCameraCheckDelay: Duration = .seconds(1)
+    static let stopTimeout: Duration = .seconds(3)
+    static let quitTimeout: TimeInterval = 10
+    static let quitPollInterval: Duration = .milliseconds(250)
     static let windowListPollInterval: Duration = .milliseconds(250)
     static let windowListSettleDelay: Duration = .milliseconds(500)
     static let launchArguments = [

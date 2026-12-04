@@ -28,9 +28,26 @@ enum OBSRemote {
         NSLog("SidePane: could not control OBS: %@", String(describing: lastError))
     }
 
+    static func stopVirtualCamera(settings: OBSWebSocketSettings) async {
+        guard let client = try? OBSWebSocketClient(port: settings.port) else { return }
+        defer { client.close() }
+        do {
+            try await withTaskCancellationHandler {
+                try await client.identify(password: settings.password)
+                if try await isVirtualCameraActive(client) {
+                    try require(await client.request("StopVirtualCam"), "StopVirtualCam")
+                }
+            } onCancel: {
+                client.close()
+            }
+        } catch {
+            NSLog("SidePane: could not stop OBS virtual camera: %@", String(describing: error))
+        }
+    }
+
     private static func waitUntilCapturable(_ windowID: CGWindowID, deadline: Date) async {
         while Date() < deadline, !Task.isCancelled {
-            if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+            if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
                content.windows.contains(where: { $0.windowID == windowID }) {
                 try? await Task.sleep(for: OBSConstants.windowListSettleDelay)
                 return
@@ -93,11 +110,15 @@ enum OBSRemote {
         try require(inputs, "GetInputList")
         let names = (inputs.data["inputs"] as? [[String: Any]] ?? []).compactMap { $0["inputName"] as? String }
         if names.contains(OBSConstants.sourceName) {
-            try require(await client.request("SetInputSettings", data: [
-                "inputName": OBSConstants.sourceName,
-                "inputSettings": captureSettings,
-                "overlay": true
-            ]), "SetInputSettings")
+            var resetSettings = captureSettings
+            resetSettings["window"] = OBSConstants.noWindow
+            for settings in [resetSettings, captureSettings] {
+                try require(await client.request("SetInputSettings", data: [
+                    "inputName": OBSConstants.sourceName,
+                    "inputSettings": settings,
+                    "overlay": true
+                ]), "SetInputSettings")
+            }
             return
         }
         let created = try await client.request("CreateInput", data: [

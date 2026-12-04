@@ -22,6 +22,7 @@ final class HostServer: @unchecked Sendable {
     private var inputDisplayID: CGDirectDisplayID?
     private var activeSender: VideoSender?
     private var listener: NWListener?
+    private var isListenerFailing = false
     private let wiredMonitor = NWPathMonitor(requiredInterfaceType: .wiredEthernet)
     private var advertisementTimer: DispatchSourceTimer?
     private var sessions: [ClientSession] = []
@@ -353,7 +354,7 @@ final class HostServer: @unchecked Sendable {
             listener = try NWListener(using: parameters, on: port)
         } catch {
             NSLog("SidePane: listener failed: %@", String(describing: error))
-            onEvent(.listenerFailed)
+            listenerFailed()
             return
         }
         listener.service = makeService()
@@ -367,13 +368,26 @@ final class HostServer: @unchecked Sendable {
         switch state {
         case .ready:
             NSLog("SidePane: listening on %d pk=%@", SidePaneConstants.controlPort, identity.fingerprint)
+            guard isListenerFailing else { return }
+            isListenerFailing = false
+            onEvent(.listenerReady)
         case .failed(let error):
             NSLog("SidePane: listener failed: %@", String(describing: error))
             listener?.cancel()
             listener = nil
-            onEvent(.listenerFailed)
+            listenerFailed()
         default:
             break
+        }
+    }
+
+    private func listenerFailed() {
+        if !isListenerFailing {
+            isListenerFailing = true
+            onEvent(.listenerFailed)
+        }
+        queue.asyncAfter(deadline: .now() + NetworkConstants.listenerRetryInterval) { [weak self] in
+            self?.startListener()
         }
     }
 

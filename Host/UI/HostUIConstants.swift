@@ -1,6 +1,7 @@
 import Foundation
 
 enum HostUIConstants {
+    static let listenerFailedMessage = "O iPad e o iPhone não conseguem achar este Mac. Feche outros SidePane abertos e tente de novo."
     static let pairingWindowID = "pairing"
     static let pairingWindowTitle = "Parear iPad ou iPhone"
     static let genericDeviceName = "aparelho"

@@ -499,7 +499,11 @@ final class HostState {
         case .mic(let micState):
             handleMic(micState)
         case .listenerFailed:
-            lastError = "O iPad e o iPhone não conseguem achar este Mac. Feche outros SidePane abertos e tente de novo."
+            lastError = HostUIConstants.listenerFailedMessage
+        case .listenerReady:
+            if lastError == HostUIConstants.listenerFailedMessage {
+                lastError = nil
+            }
         }
     }
 

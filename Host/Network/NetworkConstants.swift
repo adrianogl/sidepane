@@ -4,6 +4,7 @@ import SidePaneKit
 enum NetworkConstants {
     static let receiveChunkSize = 64 * 1024
     static let maxPendingSessions = 4
+    static let listenerRetryInterval = DispatchTimeInterval.seconds(2)
     static let handshakeTimeout = DispatchTimeInterval.seconds(5)
     static let pairingConfirmTimeout = DispatchTimeInterval.seconds(Int(SidePaneConstants.pairingWindow.components.seconds))
     static let idleTimeout = DispatchTimeInterval.seconds(3)

@@ -3,4 +3,5 @@ public enum ByeReason: UInt8, Sendable, Equatable, CaseIterable {
     case unknownDevice = 1
     case unsupportedVersion = 2
     case displayUnavailable = 3
+    case replaced = 4
 }

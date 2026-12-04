@@ -16,6 +16,9 @@ enum UIConstants {
     static let hudNameWidth = 10
     static let hudValueWidth = 10
     static let hudTogglePointerCount = 3
+    static let hudHoldPointerCount = 2
+    static let hudHoldDuration: Double = 0.7
+    static let hudHoldAllowableMovement: CGFloat = 8
     static let cameraButtonMargin: CGFloat = 16
     static let streamButtonSpacing: CGFloat = 12
     static let cameraNoticePadding: CGFloat = 12
@@ -52,6 +55,10 @@ enum UIConstants {
     static let hostListSectionSpacing: CGFloat = 28
     static let hostListHorizontalPadding: CGFloat = 48
     static let hostListVerticalPadding: CGFloat = 32
+    static let hostListCompactHorizontalPadding: CGFloat = 24
+    static let hostListCompactVerticalPadding: CGFloat = 16
+    static let hostArtworkCompactWideWidth: CGFloat = 200
+    static let hostArtworkCompactWideHeight: CGFloat = 150
     static let settingsRowHeight: CGFloat = 52
     static let settingsCornerRadius: CGFloat = 12
     static let logoSize: CGFloat = 44

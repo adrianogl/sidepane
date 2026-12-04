@@ -34,6 +34,7 @@ final class ClientSession {
     private var isClipboardChunkInFlight = false
     private var clipboardChunkInterval = ClipboardConstants.localChunkInterval
     private(set) var deviceName = ""
+    private(set) var deviceID: UUID?
 
     var isAwaitingHandshake: Bool {
         switch phase {
@@ -321,6 +322,7 @@ final class ClientSession {
             return
         }
         self.deviceName = deviceName
+        self.deviceID = deviceID
         let request = SessionRequest(
             deviceName: deviceName,
             pairingKey: device.symmetricKey,
@@ -330,7 +332,7 @@ final class ClientSession {
         )
         guard server.display == display else {
             phase = .awaitingDisplay(request)
-            server.requestDisplay(display)
+            server.requestDisplay(display, deviceID: deviceID)
             return
         }
         finishHello(request)
@@ -347,11 +349,11 @@ final class ClientSession {
             close(bye: .closing)
             return
         }
-        NSLog("SidePane: helloAck display=%dx%d", display.pixelWidth, display.pixelHeight)
-        send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
+        NSLog("SidePane: helloAck display=%dx%d", display.streamWidth, display.streamHeight)
+        send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.streamWidth, displayHeight: display.streamHeight))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
-        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient))
+        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient))
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
@@ -397,7 +399,11 @@ final class ClientSession {
         audioKey = handshake.audioKey
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
-        NSLog("SidePane: session authenticated device=%@ video=%@:%d", handshake.deviceName, String(describing: host), handshake.videoPort)
+        NSLog(
+            "SidePane: session authenticated device=%@ display=%dx%d@%d video=%@:%d",
+            handshake.deviceName, handshake.display.pixelWidth, handshake.display.pixelHeight, handshake.display.scale,
+            String(describing: host), handshake.videoPort
+        )
         server.sessionAuthenticated(self, sender: sender)
         let details = server.machineDetails
         send(.hostDetails(modelName: details.modelName ?? "", tailscaleName: details.tailscaleName ?? "", artwork: details.artwork))
@@ -423,8 +429,8 @@ final class ClientSession {
 
     func sendDisplayChanged(sequence: UInt16, display: ClientDisplay) {
         guard !isClosed, case .streaming = phase else { return }
-        NSLog("SidePane: displayChanged seq=%d display=%dx%d", sequence, display.pixelWidth, display.pixelHeight)
-        send(.displayChanged(sequence: sequence, displayWidth: display.pixelWidth, displayHeight: display.pixelHeight))
+        NSLog("SidePane: displayChanged seq=%d display=%dx%d", sequence, display.streamWidth, display.streamHeight)
+        send(.displayChanged(sequence: sequence, displayWidth: display.streamWidth, displayHeight: display.streamHeight))
     }
 
     private func deadlineReached() {

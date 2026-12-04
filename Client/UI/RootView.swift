@@ -4,17 +4,25 @@ struct RootView: View {
     @ObservedObject var model: AppModel
     @State private var isAddingAddress = false
     @State private var showsEmptyState = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: UIConstants.hostListSectionSpacing) {
                 header
                 hosts
-                keyboardSettings
+                if model.device.supportsMoreSpace {
+                    displaySettings
+                }
+                if !model.device.isPhone {
+                    keyboardSettings
+                }
             }
             .frame(maxWidth: UIConstants.contentMaxWidth)
-            .padding(.horizontal, UIConstants.hostListHorizontalPadding)
-            .padding(.vertical, UIConstants.hostListVerticalPadding)
+            .padding(.horizontal, isCompactHeight ? UIConstants.hostListCompactHorizontalPadding : UIConstants.hostListHorizontalPadding)
+            .padding(.vertical, isCompactHeight ? UIConstants.hostListCompactVerticalPadding : UIConstants.hostListVerticalPadding)
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
@@ -103,6 +111,25 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, minHeight: UIConstants.hostArtworkWideHeight)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIConstants.hostCardCornerRadius, style: .continuous))
+        }
+    }
+
+    private var displaySettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Tela")
+                .font(.headline)
+                .padding(.horizontal)
+            Toggle("Mais espaço", isOn: Binding(
+                get: { model.prefersMoreSpace },
+                set: { model.setPrefersMoreSpace($0) }
+            ))
+            .padding(.horizontal)
+            .frame(minHeight: UIConstants.settingsRowHeight)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous))
+            Text("O Mac usa 1434×660 pontos em vez de 956×440. Cabe mais coisa, com texto menor.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
         }
     }
 

@@ -33,7 +33,7 @@ struct PairingView: View {
             Button("Cancelar") { state.cancelPairing() }
                 .keyboardShortcut(.cancelAction)
         case .waitingForDevice, nil:
-            Text("Abra o SidePane no iPad e escolha este Mac")
+            Text("Abra o SidePane no iPad ou no iPhone e escolha este Mac")
                 .font(.headline)
                 .multilineTextAlignment(.center)
             ProgressView()

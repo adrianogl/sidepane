@@ -7,7 +7,7 @@ enum HostServerEvent: Sendable {
     case disconnected
     case frameRate(Double)
     case listenerFailed
-    case displayRequested(ClientDisplay)
+    case displayRequested(ClientDisplay, replacesActive: Bool)
     case displayChangeRequested(DisplayChangeRequest)
     case camera(CameraStatus)
     case audio(HostAudioState)

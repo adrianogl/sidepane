@@ -65,6 +65,9 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~iphone:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: O SidePane procura o seu Mac na rede local.
         NSCameraUsageDescription: O SidePane usa a câmera frontal para mandar o seu vídeo para o Mac.
         NSBonjourServices:
@@ -74,7 +77,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.aglv.sidepane
         PRODUCT_NAME: SidePane
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
   SidePaneTests:
     type: bundle.unit-test

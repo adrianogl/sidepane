@@ -18,6 +18,7 @@ final class HostConnection: @unchecked Sendable {
     private let display: ClientDisplay
     private var displayTracker = DisplayChangeTracker()
     private var displayRequestedAt: ContinuousClock.Instant?
+    private var helloDisplay: ClientDisplay
     private let pipeline: VideoPipeline
     private let clock: SharedClock
     private let onEvent: (HostConnection, HostConnectionEvent) -> Void
@@ -65,6 +66,7 @@ final class HostConnection: @unchecked Sendable {
         self.mode = mode
         self.identity = identity
         self.display = display
+        helloDisplay = display
         self.pipeline = pipeline
         self.clock = clock
         self.onEvent = onEvent
@@ -275,6 +277,7 @@ final class HostConnection: @unchecked Sendable {
 
     private func sendHello() {
         clientNonce = SessionKeys.makeNonce()
+        helloDisplay = displayTracker.desired ?? display
         phase = .awaitingHelloAck
         scheduleTimeout(NetworkConstants.connectTimeout)
         send(.hello(
@@ -283,7 +286,7 @@ final class HostConnection: @unchecked Sendable {
             deviceName: identity.deviceName,
             clientNonce: clientNonce,
             videoPort: videoPort,
-            display: displayTracker.desired ?? display
+            display: helloDisplay
         ))
     }
 
@@ -327,7 +330,7 @@ final class HostConnection: @unchecked Sendable {
         case let (.confirmingCode, .pairConfirm(accepted)):
             remoteConfirmed(accepted)
         case let (.awaitingHelloAck, .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)):
-            helloAckReceived(hostNonce: hostNonce, hostFingerprint: hostFingerprint, videoSize: CGSize(width: Int(displayWidth), height: Int(displayHeight)))
+            helloAckReceived(hostNonce: hostNonce, hostFingerprint: hostFingerprint, videoWidth: displayWidth, videoHeight: displayHeight)
         case let (.established, .pong(clientTime, hostTime)):
             let now = DispatchTime.now().uptimeNanoseconds
             clock.record(t0: clientTime, t1: hostTime, t2: now)
@@ -430,10 +433,11 @@ final class HostConnection: @unchecked Sendable {
         emit(.paired(pendingHost, address))
     }
 
-    private func helloAckReceived(hostNonce: Data, hostFingerprint: String, videoSize: CGSize) {
+    private func helloAckReceived(hostNonce: Data, hostFingerprint: String, videoWidth: UInt16, videoHeight: UInt16) {
+        let videoSize = CGSize(width: Int(videoWidth), height: Int(videoHeight))
         guard case let .session(expected) = mode else { return }
         guard let host = expected.fingerprint == hostFingerprint ? expected : knownHosts.first(where: { $0.fingerprint == hostFingerprint }) else {
-            EventLog.write("host \(hostFingerprint) is not paired with this iPad")
+            EventLog.write("host \(hostFingerprint) is not paired with this \(identity.deviceName)")
             fail(.notRecognized)
             return
         }
@@ -469,7 +473,8 @@ final class HostConnection: @unchecked Sendable {
             applyAudio()
         }
         pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: videoSize)
-        let shown = ClientDisplay(pixelWidth: UInt16(videoSize.width), pixelHeight: UInt16(videoSize.height), scale: display.scale)
+        let shown = helloDisplay.resolving(streamWidth: videoWidth, streamHeight: videoHeight)
+        EventLog.write("helloAck video \(videoWidth)x\(videoHeight) display \(shown.pixelWidth)x\(shown.pixelHeight)@\(shown.scale)")
         if let request = displayTracker.reset(current: shown, now: .now) {
             sendDisplayChange(request)
         }
@@ -477,7 +482,7 @@ final class HostConnection: @unchecked Sendable {
 
     private func sendDisplayChange(_ request: DisplayChangeRequest) {
         displayRequestedAt = .now
-        EventLog.write("rotation seq=\(request.sequence) requested \(request.display.pixelWidth)x\(request.display.pixelHeight)")
+        EventLog.write("rotation seq=\(request.sequence) requested \(request.display.pixelWidth)x\(request.display.pixelHeight)@\(request.display.scale)")
         send(.displayChange(sequence: request.sequence, display: request.display))
         emit(.displayChangeRequested(sequence: request.sequence))
     }
@@ -490,13 +495,13 @@ final class HostConnection: @unchecked Sendable {
         case .stale:
             EventLog.write("rotation seq=\(sequence) stale response ignored")
             return
-        case let .applied(shown, request):
+        case .applied(_, let request):
             EventLog.write("rotation seq=\(sequence) acknowledged \(width)x\(height) +\(Int(elapsed / .milliseconds(1)))ms")
-            emit(.displayChanged(sequence: sequence, videoSize: CGSize(width: Int(shown.pixelWidth), height: Int(shown.pixelHeight))))
+            emit(.displayChanged(sequence: sequence, videoSize: CGSize(width: Int(width), height: Int(height))))
             next = request
-        case let .refused(shown, request):
+        case .refused(_, let request):
             EventLog.write("rotation seq=\(sequence) refused, host kept \(width)x\(height) +\(Int(elapsed / .milliseconds(1)))ms")
-            emit(.displayChangeRefused(sequence: sequence, videoSize: CGSize(width: Int(shown.pixelWidth), height: Int(shown.pixelHeight))))
+            emit(.displayChangeRefused(sequence: sequence, videoSize: CGSize(width: Int(width), height: Int(height))))
             next = request
         }
         displayRequestedAt = nil
@@ -596,7 +601,7 @@ final class HostConnection: @unchecked Sendable {
     private func audioUnavailableOnIPad() {
         stopAudio()
         send(.audioStatus(enabled: false, port: 0))
-        emit(.audio(isOn: false, notice: "Não deu para tocar o som no iPad."))
+        emit(.audio(isOn: false, notice: "Não deu para tocar o som no \(identity.deviceName)."))
     }
 
     private func stopAudio() {
@@ -670,6 +675,7 @@ final class HostConnection: @unchecked Sendable {
         case (_, .displayUnavailable): fail(.displayUnavailable)
         case (_, .unknownDevice): fail(.notRecognized)
         case (_, .unsupportedVersion): fail(.protocolError)
+        case (_, .replaced): fail(.replaced)
         default: fail(.dropped)
         }
     }

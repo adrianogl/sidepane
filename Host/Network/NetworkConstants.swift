@@ -37,4 +37,5 @@ enum NetworkConstants {
     static let linkLocalIPv4Prefix = "169.254."
     static let controlQueueLabel = "dev.aglv.sidepane.control"
     static let videoQueueLabel = "dev.aglv.sidepane.video"
+    static let iPhoneDeviceNamePrefix = "iPhone"
 }

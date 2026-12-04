@@ -19,7 +19,7 @@ enum HostStatus {
     var title: String {
         switch self {
         case .off: "Tela extra desligada"
-        case .waiting: "Aguardando o iPad"
+        case .waiting: "Aguardando o iPad ou o iPhone"
         case let .connected(deviceName, framesPerSecond?): "Conectado a \(deviceName) · \(framesPerSecond) fps"
         case let .connected(deviceName, nil): "Conectado a \(deviceName)"
         }

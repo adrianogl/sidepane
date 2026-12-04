@@ -37,4 +37,31 @@ import Testing
         #expect(portrait.panel == landscape)
         #expect(portrait.panel.scale == 2)
     }
+
+    @Test func streamSizeIsTwiceThePointsFromScaleTwoUp() {
+        let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
+        let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
+        #expect(phoneDefault.streamWidth == 1912 && phoneDefault.streamHeight == 880)
+        #expect(phoneDefault.pointWidth == 956 && phoneDefault.pointHeight == 440)
+        #expect(phoneMoreSpace.streamWidth == 2868 && phoneMoreSpace.streamHeight == 1320)
+        #expect(phoneMoreSpace.pointWidth == 1434 && phoneMoreSpace.pointHeight == 660)
+        #expect(landscape.streamWidth == 2732 && landscape.streamHeight == 2048)
+        let plain = ClientDisplay(pixelWidth: 1280, pixelHeight: 720, scale: 1)
+        #expect(plain.streamWidth == 1280 && plain.streamHeight == 720)
+    }
+
+    @Test func phonePanelIsValidAtScaleTwoAndThree() {
+        #expect(ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3).isValid)
+        #expect(ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2).isValid)
+    }
+
+    @Test func resolvingFindsTheDisplayBehindAStreamSize() {
+        let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
+        let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
+        #expect(phoneDefault.resolving(streamWidth: 1912, streamHeight: 880) == phoneDefault)
+        #expect(phoneDefault.resolving(streamWidth: 2868, streamHeight: 1320) == phoneMoreSpace)
+        #expect(phoneMoreSpace.resolving(streamWidth: 1912, streamHeight: 880) == phoneDefault)
+        #expect(landscape.resolving(streamWidth: 2048, streamHeight: 2732) == portrait)
+        #expect(landscape.resolving(streamWidth: 1000, streamHeight: 800) == ClientDisplay(pixelWidth: 1000, pixelHeight: 800, scale: 2))
+    }
 }

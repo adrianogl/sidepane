@@ -23,6 +23,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         }
     }
     private(set) var didSwipeWithThreeFingers = false
+    var isTwoFingerGestureActive: Bool { classifier.isTwoFingerGestureActive }
 
     private var classifier = TouchGestureClassifier(viewWidth: 0, viewHeight: 0)
     private var momentum = ScrollMomentum()
@@ -40,6 +41,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private var ignoredTouches = Set<UITouch>()
     private let pencilTapHandler = PencilTapHandler()
     private var lastOrientation: DisplayOrientation?
+    private var isIgnoringUntilLift = false
 
     private var videoRect: CGRect {
         guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
@@ -143,7 +145,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         }
         let touches = touches.subtracting(pointer).subtracting(pencil)
         guard !touches.isEmpty else { return }
-        guard pencilTouch == nil else {
+        guard pencilTouch == nil, !isIgnoringUntilLift else {
             ignoredTouches.formUnion(touches)
             return
         }
@@ -176,6 +178,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         endPointer(touches)
         let direct = directTouches(in: touches)
         ignoredTouches.subtract(touches)
+        finishIgnoringIfLifted()
         let touches = direct
         guard !touches.isEmpty else { return }
         let timestamp = timestamp(of: touches)
@@ -194,6 +197,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         endPointer(touches)
         let direct = directTouches(in: touches)
         ignoredTouches.subtract(touches)
+        finishIgnoringIfLifted()
         let touches = direct
         guard !touches.isEmpty else { return }
         feed(.cancelled, timestamp: timestamp(of: touches))
@@ -207,8 +211,25 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         guard newWindow == nil else { return }
         cancelPointerInput()
         ignoredTouches.removeAll()
+        isIgnoringUntilLift = false
         releaseAllKeys()
         lastOrientation = nil
+    }
+
+    func ignoreUntilLift() {
+        guard !activeTouches.isEmpty else { return }
+        isIgnoringUntilLift = true
+        feed(.cancelled, timestamp: uptimeNanoseconds())
+        ignoredTouches.formUnion(activeTouches)
+        activeTouches.removeAll()
+        touchOrder.removeAll()
+        momentum.stop()
+        stopDisplayLinkIfIdle()
+    }
+
+    private func finishIgnoringIfLifted() {
+        guard isIgnoringUntilLift, activeTouches.isEmpty, ignoredTouches.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) else { return }
+        isIgnoringUntilLift = false
     }
 
     private func cancelPointerInput() {

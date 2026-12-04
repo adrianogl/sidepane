@@ -5,7 +5,7 @@ final class OrientationLock: NSObject, UIApplicationDelegate {
     static var locksLandscape: Bool { UserDefaults.standard.bool(forKey: AppConstants.locksLandscapeKey) }
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        Self.locksLandscape ? .landscape : .all
+        Self.locksLandscape || ClientDevice.current.isPhone ? .landscape : .all
     }
 
     @MainActor

@@ -11,7 +11,7 @@ struct SidePaneHostApp: App {
             Image(state.status.menuBarImageName)
         }
 
-        Window("Parear iPad", id: HostUIConstants.pairingWindowID) {
+        Window(HostUIConstants.pairingWindowTitle, id: HostUIConstants.pairingWindowID) {
             PairingView(state: state)
         }
         .windowResizability(.contentSize)

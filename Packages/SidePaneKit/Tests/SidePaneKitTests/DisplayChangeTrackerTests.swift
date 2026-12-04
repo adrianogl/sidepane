@@ -117,4 +117,24 @@ import Testing
             target = target == portrait ? landscape : portrait
         }
     }
+
+    @Test func phoneScaleChangeIsAppliedByStreamSize() {
+        let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
+        let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
+        var tracker = DisplayChangeTracker()
+        _ = tracker.reset(current: phoneMoreSpace, now: start)
+        #expect(tracker.want(phoneDefault, now: start) == DisplayChangeRequest(sequence: 1, display: phoneDefault))
+        #expect(tracker.received(sequence: 1, width: 1912, height: 880, now: start) == .applied(phoneDefault, next: nil))
+        #expect(tracker.current == phoneDefault)
+    }
+
+    @Test func phoneScaleChangeRefusedKeepsPreviousDisplay() {
+        let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
+        let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
+        var tracker = DisplayChangeTracker()
+        _ = tracker.reset(current: phoneDefault, now: start)
+        _ = tracker.want(phoneMoreSpace, now: start)
+        #expect(tracker.received(sequence: 1, width: 1912, height: 880, now: start) == .refused(phoneDefault, next: nil))
+        #expect(tracker.current == phoneDefault)
+    }
 }

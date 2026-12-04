@@ -15,6 +15,7 @@ final class HostState {
     private(set) var audioWarning: String?
     private(set) var clipboardNotice: String?
     private(set) var spaceShortcutsWarning: String?
+    private(set) var connectedDevice: DeviceKind?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
@@ -50,10 +51,11 @@ final class HostState {
     @ObservationIgnored private var isSynthetic = false
     @ObservationIgnored private var autoAcceptsPairing = false
     @ObservationIgnored private var displayMode = VirtualDisplayConstants.defaultDisplay
-    @ObservationIgnored private var createdDisplays: [ClientDisplay: VirtualDisplay] = [:]
+    @ObservationIgnored private var createdDisplays: [DisplayPanel: VirtualDisplay] = [:]
     @ObservationIgnored private var disabledVirtualDisplays: Set<CGDirectDisplayID> = []
 
     private var isServingVideo: Bool { isSynthetic || isDisplayOn }
+    private var deviceLabel: String { connectedDevice?.displayName ?? HostUIConstants.genericDeviceName }
 
     init() {
         let defaults = UserDefaults.standard
@@ -114,11 +116,16 @@ final class HostState {
     }
 
     func startDisplay() {
+        startDisplay(closing: .closing)
+    }
+
+    private func startDisplay(closing reason: ByeReason) {
         guard virtualDisplay == nil else { return }
+        let panel = DisplayPanel(displayMode)
         let display: VirtualDisplay
         do {
-            display = try createdDisplays[displayMode.panel] ?? VirtualDisplay(panel: displayMode.panel, orientation: displayMode.orientation)
-            createdDisplays[displayMode.panel] = display
+            display = try createdDisplays[panel] ?? VirtualDisplay(mode: displayMode)
+            createdDisplays[panel] = display
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
@@ -133,9 +140,9 @@ final class HostState {
         virtualDisplay = display
         showOnlyVirtualDisplay(display.displayID)
         do {
-            try display.apply(orientation: displayMode.orientation)
+            try display.apply(displayMode)
         } catch {
-            NSLog("SidePane: virtual display %u rotation failed: %@", display.displayID, String(describing: error))
+            NSLog("SidePane: virtual display %u mode change failed: %@", display.displayID, String(describing: error))
         }
         lastError = nil
         NSLog(
@@ -147,10 +154,10 @@ final class HostState {
         server?.setInputDisplay(display.displayID)
         let capturer = DisplayCapturer(
             displayID: display.displayID,
-            pixelWidth: Int(display.mode.pixelWidth),
-            pixelHeight: Int(display.mode.pixelHeight)
+            pixelWidth: Int(display.mode.streamWidth),
+            pixelHeight: Int(display.mode.streamHeight)
         )
-        installPipeline(source: capturer, display: display.mode)
+        installPipeline(source: capturer, display: display.mode, closing: reason)
         if case .connected = status {
             takeOverDisplays()
         }
@@ -244,21 +251,21 @@ final class HostState {
         server?.setClipboardEnabled(isClipboardEnabled)
     }
 
-    private func startSynthetic() {
+    private func startSynthetic(closing reason: ByeReason = .closing) {
         isSynthetic = true
-        let source = SyntheticFrameSource(pixelWidth: Int(displayMode.pixelWidth), pixelHeight: Int(displayMode.pixelHeight))
+        let source = SyntheticFrameSource(pixelWidth: Int(displayMode.streamWidth), pixelHeight: Int(displayMode.streamHeight))
         NSLog("SidePane: synthetic source created size=%dx%d", source.pixelWidth, source.pixelHeight)
-        installPipeline(source: source, display: displayMode)
+        installPipeline(source: source, display: displayMode, closing: reason)
         refreshStatus()
     }
 
-    private func installPipeline(source: VideoSource, display: ClientDisplay) {
+    private func installPipeline(source: VideoSource, display: ClientDisplay, closing reason: ByeReason) {
         guard let server else { return }
         guard let pipeline = makePipeline(source: source) else {
             server.setPipeline(nil, display: nil)
             return
         }
-        server.setPipeline(pipeline, display: display)
+        server.setPipeline(pipeline, display: display, closing: reason)
     }
 
     private func makePipeline(source: VideoSource) -> VideoPipeline? {
@@ -274,13 +281,13 @@ final class HostState {
         }
     }
 
-    private func resizeDisplay(to requested: ClientDisplay) {
+    private func resizeDisplay(to requested: ClientDisplay, replacesActive: Bool) {
         let shownMode = isSynthetic ? nil : virtualDisplay?.currentMode
         guard requested != displayMode || (shownMode != nil && shownMode != requested) else {
             server?.displayUnchanged()
             return
         }
-        if !isSynthetic, let virtualDisplay, virtualDisplay.panel == requested.panel {
+        if !isSynthetic, let virtualDisplay, virtualDisplay.supports(requested) {
             server?.suspendPipeline()
             rotate(virtualDisplay, to: requested, sequence: nil)
             return
@@ -290,11 +297,12 @@ final class HostState {
             displayMode.pixelWidth, displayMode.pixelHeight, requested.pixelWidth, requested.pixelHeight, requested.scale
         )
         storeDisplayMode(requested)
+        let reason: ByeReason = replacesActive ? .replaced : .closing
         if isSynthetic {
-            startSynthetic()
+            startSynthetic(closing: reason)
         } else if virtualDisplay != nil {
             virtualDisplay = nil
-            startDisplay()
+            startDisplay(closing: reason)
         } else {
             server?.setPipeline(nil, display: nil)
         }
@@ -304,7 +312,7 @@ final class HostState {
         guard let server else { return }
         let requested = request.display
         if isSynthetic {
-            let source = SyntheticFrameSource(pixelWidth: Int(requested.pixelWidth), pixelHeight: Int(requested.pixelHeight))
+            let source = SyntheticFrameSource(pixelWidth: Int(requested.streamWidth), pixelHeight: Int(requested.streamHeight))
             NSLog("SidePane: synthetic source created size=%dx%d", source.pixelWidth, source.pixelHeight)
             server.suspendPipeline()
             guard let pipeline = makePipeline(source: source) else {
@@ -315,7 +323,7 @@ final class HostState {
             server.replacePipeline(pipeline, display: requested, sequence: request.sequence)
             return
         }
-        guard let virtualDisplay, virtualDisplay.panel == requested.panel else {
+        guard let virtualDisplay, virtualDisplay.supports(requested) else {
             server.resumePipeline(sequence: request.sequence)
             return
         }
@@ -328,20 +336,20 @@ final class HostState {
         let previous = display.mode
         let started = DispatchTime.now().uptimeNanoseconds
         do {
-            try display.apply(orientation: requested.orientation)
+            try display.apply(requested)
         } catch {
-            NSLog("SidePane: virtual display %u rotation failed: %@", display.displayID, String(describing: error))
+            NSLog("SidePane: virtual display %u mode change failed: %@", display.displayID, String(describing: error))
             server.resumePipeline(sequence: sequence)
             return
         }
         NSLog(
-            "SidePane: virtual display ready id=%u size=%dx%d scale=%d rotated in %llu ms",
-            display.displayID, requested.pixelWidth, requested.pixelHeight, requested.scale,
+            "SidePane: virtual display ready id=%u size=%dx%d scale=%d stream=%dx%d changed in %llu ms",
+            display.displayID, requested.pixelWidth, requested.pixelHeight, requested.scale, requested.streamWidth, requested.streamHeight,
             (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
         )
-        let capturer = DisplayCapturer(displayID: display.displayID, pixelWidth: Int(requested.pixelWidth), pixelHeight: Int(requested.pixelHeight))
+        let capturer = DisplayCapturer(displayID: display.displayID, pixelWidth: Int(requested.streamWidth), pixelHeight: Int(requested.streamHeight))
         guard let pipeline = makePipeline(source: capturer) else {
-            guard (try? display.apply(orientation: previous.orientation)) != nil else {
+            guard (try? display.apply(previous)) != nil else {
                 server.setPipeline(nil, display: nil)
                 return
             }
@@ -400,7 +408,9 @@ final class HostState {
             }
             closePairing()
         case .connected(let deviceName):
-            status = .connected(deviceName: deviceName, framesPerSecond: nil)
+            let device = DeviceKind(deviceName: deviceName)
+            connectedDevice = device
+            status = .connected(deviceName: device.displayName, framesPerSecond: nil)
             closeCamera()
             stopAudio()
             clipboardNotice = nil
@@ -410,6 +420,7 @@ final class HostState {
             guard case let .connected(deviceName, _) = status else { return }
             status = .connected(deviceName: deviceName, framesPerSecond: Int(framesPerSecond.rounded()))
         case .disconnected:
+            connectedDevice = nil
             status = isServingVideo ? .waiting : .off
             releaseDisplays()
             closeCamera()
@@ -420,8 +431,8 @@ final class HostState {
             clipboard.apply(item)
         case .spaceShortcuts(let enabled):
             showSpaceShortcutsWarning(!enabled)
-        case .displayRequested(let requested):
-            resizeDisplay(to: requested)
+        case let .displayRequested(requested, replacesActive):
+            resizeDisplay(to: requested, replacesActive: replacesActive)
         case .displayChangeRequested(let request):
             #if DEBUG
             let delay = UserDefaults.standard.double(forKey: HostUIConstants.displayChangeDelayArgument)
@@ -436,7 +447,7 @@ final class HostState {
         case .audio(let audioState):
             handleAudio(audioState)
         case .listenerFailed:
-            lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
+            lastError = "O iPad e o iPhone não conseguem achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
     }
 
@@ -451,7 +462,7 @@ final class HostState {
         case .on:
             isCameraOn = true
             lastError = nil
-            cameraWindow.show()
+            cameraWindow.show(deviceName: deviceLabel)
             if let windowID = cameraWindow.windowID {
                 OBSLauncher.cameraTurnedOn(windowID: windowID)
             }
@@ -461,10 +472,10 @@ final class HostState {
             closeCamera()
         case .denied:
             closeCamera()
-            lastError = "O iPad não deu permissão para a câmera. Libere em Ajustes › Privacidade › Câmera no iPad."
+            lastError = "O \(deviceLabel) não deu permissão para a câmera. Libere em Ajustes › Privacidade › Câmera no \(deviceLabel)."
         case .unavailable:
             closeCamera()
-            lastError = "Não deu para ligar a câmera do iPad."
+            lastError = "Não deu para ligar a câmera do \(deviceLabel)."
         }
     }
 
@@ -510,7 +521,7 @@ final class HostState {
         }
         scheduleTakeOverRetries(for: virtualDisplay.displayID)
         guard MainDisplay.make(virtualDisplay.displayID) else {
-            lastError = "Não deu para usar a tela do iPad como principal."
+            lastError = "Não deu para usar a tela do \(deviceLabel) como principal."
             return
         }
         lastError = nil

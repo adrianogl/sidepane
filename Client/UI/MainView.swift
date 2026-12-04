@@ -26,10 +26,13 @@ struct MainView: View {
                 isCameraOn: model.isCameraOn,
                 isAudioOn: model.isAudioOn,
                 locksLandscape: model.locksLandscape,
+                device: model.device,
+                prefersMoreSpace: model.prefersMoreSpace,
                 notice: model.streamNotice,
                 onToggleCamera: { model.toggleCamera() },
                 onToggleAudio: { model.toggleAudio() },
                 onToggleLandscapeLock: { model.toggleLandscapeLock() },
+                onToggleMoreSpace: { model.setPrefersMoreSpace(!model.prefersMoreSpace) },
                 onDisconnect: { model.disconnect() }
             )
         }

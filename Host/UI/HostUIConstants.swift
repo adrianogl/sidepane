@@ -2,6 +2,8 @@ import Foundation
 
 enum HostUIConstants {
     static let pairingWindowID = "pairing"
+    static let pairingWindowTitle = "Parear iPad ou iPhone"
+    static let genericDeviceName = "aparelho"
     static let pairingWindowSeconds = 120.0
     static let syntheticArgument = "synthetic"
     static let pairingWindowOpenArgument = "pairingWindowOpen"

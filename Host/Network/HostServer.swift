@@ -86,13 +86,17 @@ final class HostServer: @unchecked Sendable {
         return NWListener.Service(type: SidePaneConstants.bonjourServiceType, txtRecord: txtRecord)
     }
 
-    func setPipeline(_ newPipeline: VideoPipeline?, display newDisplay: ClientDisplay?) {
+    func setPipeline(_ newPipeline: VideoPipeline?, display newDisplay: ClientDisplay?, closing reason: ByeReason = .closing) {
         queue.async { [self] in
             if pipeline !== newPipeline {
                 let previous = pipeline
                 pipeline = newPipeline
                 display = newPipeline == nil ? nil : newDisplay
-                activeSession?.close(bye: newPipeline == nil ? .displayUnavailable : .closing)
+                let bye: ByeReason = newPipeline == nil ? .displayUnavailable : reason
+                if let activeSession, bye == .replaced {
+                    NSLog("SidePane: bye replaced device=%@", activeSession.deviceName)
+                }
+                activeSession?.close(bye: bye)
                 previous?.stop()
             }
             isChangingDisplay = false
@@ -113,7 +117,7 @@ final class HostServer: @unchecked Sendable {
             if previous !== newPipeline {
                 previous?.stop()
             }
-            NSLog("SidePane: pipeline replaced display=%dx%d", newDisplay.pixelWidth, newDisplay.pixelHeight)
+            NSLog("SidePane: pipeline replaced display=%dx%d", newDisplay.streamWidth, newDisplay.streamHeight)
             finishDisplayChange(sequence: sequence)
         }
     }
@@ -218,9 +222,10 @@ final class HostServer: @unchecked Sendable {
         queue.async { [self] in resumeSessionsAwaitingDisplay() }
     }
 
-    func requestDisplay(_ requested: ClientDisplay) {
+    func requestDisplay(_ requested: ClientDisplay, deviceID: UUID) {
         NSLog("SidePane: client asked for display %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
-        onEvent(.displayRequested(requested))
+        let replacesActive = activeSession.map { $0.deviceID != deviceID } ?? false
+        onEvent(.displayRequested(requested, replacesActive: replacesActive))
     }
 
     func setPairingWindowOpen(_ open: Bool) {
@@ -278,7 +283,11 @@ final class HostServer: @unchecked Sendable {
             pointer.releaseAll()
             pointer.endGestures()
             keyboard.releaseAll()
-            previous.close(bye: .closing)
+            let reason: ByeReason = previous.deviceID == session.deviceID ? .closing : .replaced
+            if reason == .replaced {
+                NSLog("SidePane: bye replaced device=%@", previous.deviceName)
+            }
+            previous.close(bye: reason)
         }
         pipeline?.start()
         pipeline?.requestKeyframe()

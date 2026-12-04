@@ -24,9 +24,10 @@ final class CameraWindow {
         window.flatMap { $0.windowNumber > 0 ? CGWindowID(exactly: $0.windowNumber) : nil }
     }
 
-    func show() {
+    func show(deviceName: String) {
         let window = window ?? makeWindow()
         self.window = window
+        window.title = CameraConstants.windowTitlePrefix + deviceName
         window.ensureReachable()
         window.orderFrontRegardless()
     }
@@ -46,7 +47,6 @@ final class CameraWindow {
             backing: .buffered,
             defer: true
         )
-        window.title = CameraConstants.windowTitle
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }

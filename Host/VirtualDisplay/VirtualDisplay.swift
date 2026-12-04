@@ -6,26 +6,23 @@ enum VirtualDisplayError: Error {
     case creationFailed
     case settingsRejected
     case modeNotApplied
+    case modeUnsupported
 }
 
 final class VirtualDisplay {
-    let panel: ClientDisplay
+    let panel: DisplayPanel
+    let modes: [ClientDisplay]
     private(set) var mode: ClientDisplay
     private let display: CGVirtualDisplay
 
     var displayID: CGDirectDisplayID { display.displayID }
 
     var currentMode: ClientDisplay {
-        let scale = Int(panel.scale)
-        if let systemMode = CGDisplayCopyDisplayMode(displayID), systemMode.pixelWidth > 0, systemMode.pixelHeight > 0,
-           let width = UInt16(exactly: systemMode.pixelWidth), let height = UInt16(exactly: systemMode.pixelHeight) {
-            return ClientDisplay(pixelWidth: width, pixelHeight: height, scale: panel.scale)
-        }
-        let bounds = CGDisplayBounds(displayID)
-        return panel.oriented(DisplayOrientation(width: bounds.width * Double(scale), height: bounds.height * Double(scale)))
+        modes.first { isShowing($0) } ?? mode
     }
 
-    init(panel: ClientDisplay, orientation: DisplayOrientation, serialNumber: UInt32 = VirtualDisplay.nextSerialNumber()) throws {
+    init(mode: ClientDisplay, serialNumber: UInt32 = VirtualDisplay.nextSerialNumber()) throws {
+        let panel = DisplayPanel(mode)
         let side = UInt32(max(panel.pixelWidth, panel.pixelHeight))
         let descriptor = CGVirtualDisplayDescriptor()
         descriptor.queue = DispatchQueue(label: "dev.aglv.sidepane.virtual-display")
@@ -42,16 +39,20 @@ final class VirtualDisplay {
         descriptor.terminationHandler = { _, _ in }
 
         guard let display = CGVirtualDisplay(descriptor: descriptor) else { throw VirtualDisplayError.creationFailed }
-        let mode = panel.oriented(orientation)
         guard display.apply(Self.settings(for: mode)) else { throw VirtualDisplayError.settingsRejected }
         self.panel = panel
+        self.modes = panel.modes(including: mode)
         self.mode = mode
         self.display = display
     }
 
-    func apply(orientation: DisplayOrientation) throws {
-        let target = panel.oriented(orientation)
-        guard currentMode != target else {
+    func supports(_ target: ClientDisplay) -> Bool {
+        modes.contains(target)
+    }
+
+    func apply(_ target: ClientDisplay) throws {
+        guard supports(target) else { throw VirtualDisplayError.modeUnsupported }
+        guard !isShowing(target) else {
             mode = target
             return
         }
@@ -60,9 +61,20 @@ final class VirtualDisplay {
         mode = target
     }
 
+    func isShowing(_ target: ClientDisplay) -> Bool {
+        if let systemMode = CGDisplayCopyDisplayMode(displayID), systemMode.pixelWidth > 0, systemMode.pixelHeight > 0 {
+            return systemMode.width == Int(target.pointWidth)
+                && systemMode.height == Int(target.pointHeight)
+                && systemMode.pixelWidth == Int(target.streamWidth)
+                && systemMode.pixelHeight == Int(target.streamHeight)
+        }
+        let bounds = CGDisplayBounds(displayID)
+        return Int(bounds.width) == Int(target.pointWidth) && Int(bounds.height) == Int(target.pointHeight)
+    }
+
     private func waitUntilApplied(_ target: ClientDisplay) throws {
         let deadline = Date().addingTimeInterval(VirtualDisplayConstants.modeSettleTimeout)
-        while currentMode != target {
+        while !isShowing(target) {
             guard Date() < deadline else { throw VirtualDisplayError.modeNotApplied }
             Thread.sleep(forTimeInterval: VirtualDisplayConstants.modeSettlePollInterval)
         }
@@ -81,8 +93,8 @@ final class VirtualDisplay {
         settings.hiDPI = mode.scale > 1 ? 1 : 0
         settings.modes = [
             CGVirtualDisplayMode(
-                width: UInt32(mode.pixelWidth) / UInt32(mode.scale),
-                height: UInt32(mode.pixelHeight) / UInt32(mode.scale),
+                width: UInt32(mode.pointWidth),
+                height: UInt32(mode.pointHeight),
                 refreshRate: VirtualDisplayConstants.refreshRate
             )
         ]

@@ -3,7 +3,7 @@ import CoreVideo
 import Foundation
 
 enum CameraConstants {
-    static let windowTitle = "Câmera do iPad"
+    static let windowTitlePrefix = "Câmera do "
     static let windowDefaultSize = CGSize(width: 640, height: 360)
     static let windowAspectRatio = CGSize(width: 16, height: 9)
     static let windowAutosaveName = "SidePaneCameraWindow"

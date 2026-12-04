@@ -8,6 +8,7 @@ struct ReconnectingOverlay: View {
     var body: some View {
         ZStack {
             Color.black.opacity(UIConstants.reconnectingOverlayOpacity)
+                .ignoresSafeArea()
             VStack(spacing: UIConstants.reconnectingSpacing) {
                 ProgressView()
                     .controlSize(.large)

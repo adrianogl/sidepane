@@ -30,6 +30,7 @@ private let sampleMessages: [ControlMessage] = [
     .bye(.unknownDevice),
     .bye(.unsupportedVersion),
     .bye(.displayUnavailable),
+    .bye(.replaced),
     .lossReport(received: 60, lost: 0),
     .lossReport(received: 0, lost: 3),
     .lossReport(received: .max, lost: .max),
@@ -188,6 +189,17 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732).encoded() == Data([0x1B, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC]))
     }
 
+    @Test func phoneScaleChangeBytesMatchProtocolExamples() {
+        let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
+        let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
+        #expect(ControlMessage.displayChange(sequence: 1, display: phoneMoreSpace).encoded() == Data([0x1A, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28, 0x02]))
+        #expect(ControlMessage.displayChanged(sequence: 1, displayWidth: phoneMoreSpace.streamWidth, displayHeight: phoneMoreSpace.streamHeight).encoded()
+            == Data([0x1B, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28]))
+        #expect(ControlMessage.displayChange(sequence: 2, display: phoneDefault).encoded() == Data([0x1A, 0x00, 0x02, 0x0B, 0x34, 0x05, 0x28, 0x03]))
+        #expect(ControlMessage.displayChanged(sequence: 2, displayWidth: phoneDefault.streamWidth, displayHeight: phoneDefault.streamHeight).encoded()
+            == Data([0x1B, 0x00, 0x02, 0x07, 0x78, 0x03, 0x70]))
+    }
+
     @Test func truncatedDisplayChangeThrowsTruncated() {
         let encoded = ControlMessage.displayChange(sequence: 1, display: ipadAir13).encoded()
         for length in 1..<encoded.count {
@@ -277,6 +289,7 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.pairConfirm(accepted: true).encoded() == Data([4, 1]))
         #expect(ControlMessage.bye(.closing).encoded() == Data([11, 0]))
         #expect(ControlMessage.bye(.displayUnavailable).encoded() == Data([11, 3]))
+        #expect(ControlMessage.bye(.replaced).encoded() == Data([0x0B, 0x04]))
     }
 
     @Test func lossReportIsTypeTwelveWithBigEndianCounts() {

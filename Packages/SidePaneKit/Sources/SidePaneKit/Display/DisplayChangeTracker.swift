@@ -27,13 +27,14 @@ public struct DisplayChangeTracker: Sendable {
         guard let request = pending, request.sequence == sequence else { return .stale }
         pending = nil
         pendingSince = nil
-        let shown = ClientDisplay(pixelWidth: width, pixelHeight: height, scale: request.display.scale)
-        current = shown
-        guard shown == request.display else {
+        guard request.display.streams(width: width, height: height) else {
+            let shown = (current ?? request.display).resolving(streamWidth: width, streamHeight: height)
+            current = shown
             let next = desired == request.display ? nil : issueIfNeeded(now: now)
             return .refused(shown, next: next)
         }
-        return .applied(shown, next: issueIfNeeded(now: now))
+        current = request.display
+        return .applied(request.display, next: issueIfNeeded(now: now))
     }
 
     public func isOverdue(now: ContinuousClock.Instant) -> Bool {

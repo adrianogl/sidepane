@@ -6,6 +6,17 @@ struct PairingView: View {
     let onAccept: () -> Void
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView {
+                content
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private var content: some View {
         VStack(spacing: UIConstants.pairingSpacing) {
             VStack(spacing: 8) {
                 Text("Confira o código")
@@ -36,8 +47,7 @@ struct PairingView: View {
         }
         .frame(maxWidth: UIConstants.pairingMaxWidth)
         .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .frame(maxWidth: .infinity)
     }
 
     private var subtitle: String {

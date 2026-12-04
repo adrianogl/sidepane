@@ -20,7 +20,7 @@ Conexão aberta pelo cliente. Cada mensagem é um `ControlMessage` codificado e 
 
 ### Pareamento (só com a janela de pareamento aberta no host)
 
-1. Cliente → `pairRequest(deviceID, deviceName, publicKey, commitment)`, com `commitment = PairingCommitment.make(clientPublic:clientPairNonce:)`.
+1. Cliente → `pairRequest(deviceID, deviceName, publicKey, commitment)`. O `deviceName` é o modelo genérico do aparelho (`UIDevice.current.model`: "iPad" ou "iPhone"), igual no `hello`. O host usa esse nome nos textos do menu e no log. O `commitment` é `PairingCommitment.make(clientPublic:clientPairNonce:)`.
 2. Host → `pairResponse(hostName, publicKey, hostPairNonce)`. Só envia depois de receber o `pairRequest`. Se a janela estiver fechada, manda `bye(closing)` e fecha a conexão.
 3. Cliente → `pairReveal(clientPairNonce)`.
 4. O host chama `PairingCommitment.verify`. Se falhar, manda `bye(closing)` e fecha. Os dois calculam `PairingSecret.derive` e `PairingCode.make` e mostram o código.
@@ -32,8 +32,8 @@ Gravação no Keychain:
 
 ### Sessão
 
-1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)`, com `clientNonce = SessionKeys.makeNonce()`. O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do iPad em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No fio vão depois do `videoPort`, como u16, u16 e u8.
-2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels da tela que vai de fato para o iPad. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
+1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels do vídeo que vai de fato para o aparelho (ver [Tamanho da tela](#tamanho-da-tela)). Para o iPhone @3: `helloAck(..., 1912, 880)`. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
@@ -60,11 +60,18 @@ Gravação no Keychain:
 
 ### Tamanho da tela
 
-Se o `display` do `hello` for diferente da tela atual (tamanho ou escala), o host recria a tela virtual, o capturador e o encoder nesse tamanho antes de mandar o `helloAck`. A tela virtual usa modo HiDPI com pontos = pixels / escala, e cada tela nova ganha um número de série novo, porque no macOS 27 a tela liberada pode continuar registrada e criar outra com o mesmo número falha. Com `-synthetic YES`, a fonte sintética é recriada no tamanho pedido. Se a sessão de outro iPad estiver ativa, ela é fechada com `bye(closing)`. Se a recriação falhar, o `hello` recebe `bye(displayUnavailable)`.
+Se o `display` do `hello` for diferente da tela atual (tamanho ou escala), o host recria a tela virtual, o capturador e o encoder nesse tamanho antes de mandar o `helloAck`. A tela virtual usa modo HiDPI com pontos = pixels / escala, e cada tela nova ganha um número de série novo, porque no macOS 27 a tela liberada pode continuar registrada e criar outra com o mesmo número falha. Com `-synthetic YES`, a fonte sintética é recriada no tamanho do vídeo. Se a sessão de outro aparelho (outro `deviceID`) estiver ativa, ela é fechada com `bye(replaced)`; se for o mesmo aparelho reconectando, com `bye(closing)`. Se a recriação falhar, o `hello` recebe `bye(displayUnavailable)`.
+
+A tela virtual tem `pixels / escala` pontos e é HiDPI quando a escala é maior que 1. O macOS só desenha em 1x ou 2x, então o vídeo tem `pontos × 2` pixels quando a escala é 2 ou 3, e `pixels` quando é 1 (`ClientDisplay.streamWidth`/`streamHeight`). O capturador, o encoder, o `helloAck` e o `displayChanged` usam esse tamanho. No iPhone 16 Pro Max (2868×1320): @3 é 956×440 pt com vídeo de 1912×880, ampliado 1,5x no aparelho; @2 ("Mais espaço") é 1434×660 pt com vídeo de 2868×1320, pixel a pixel. No iPad (2732×2048 @2) o vídeo é 2732×2048.
+
+Cada painel (largura × altura em paisagem) tem uma tela virtual só, com os modos das duas orientações vezes as escalas válidas para ele: 2 sempre, e 3 quando largura e altura dividem por 3. Trocar a escala ou a orientação no mesmo painel troca o modo da tela que já existe.
 
 Se só a orientação muda (mesmo painel, largura e altura trocadas), o host não cria outra tela: troca o modo da tela virtual que já existe e recria só o capturador e o encoder. Antes de decidir, ele lê o modo atual da tela no sistema (`CGDisplayCopyDisplayMode`), porque `CGRestorePermanentDisplayConfiguration` pode ter voltado a tela para paisagem quando a sessão anterior caiu.
 
-Durante a sessão, o iPad pede outro tamanho com `displayChange`. Na mesma tela virtual, o host troca o modo (não cria outra) e responde com `displayChanged`.
+Durante a sessão, o aparelho pede outro tamanho com `displayChange`, seja para girar, seja para trocar a escala ("Mais espaço" no iPhone). Na mesma tela virtual, o host troca o modo (não cria outra) e responde com `displayChanged`. Exemplos da troca de escala no iPhone (`sequence` 1 e 2):
+
+- para 2x: `1A 00 01 0B 34 05 28 02` → `1B 00 01 0B 34 05 28`;
+- de volta a 3x: `1A 00 02 0B 34 05 28 03` → `1B 00 02 07 78 03 70`.
 
 O cliente desenha o vídeo em tela cheia com `resizeAspect`, sem proporção fixa.
 
@@ -93,9 +100,9 @@ Regras:
 3. A `sequence` começa em 1 a cada sessão e soma 1 a cada pedido, com estouro. O host devolve o mesmo valor no `displayChanged`.
 4. O cliente só manda outro `displayChange` depois do `displayChanged` do anterior (`DisplayChangeTracker`). Um giro feito antes do `helloAck` vira vontade: o `hello` já leva esse tamanho e, se o `helloAck` vier com outro, o pedido sai logo depois. No host, um pedido que chega com outro em andamento substitui o pendente, e só o último recebe resposta, depois que o atual termina.
 5. Se o `display` pedido já é a tela atual, a resposta vem na hora, sem mexer no vídeo.
-6. O `displayChanged` leva sempre o tamanho que de fato vai para o iPad. Se for diferente do pedido, o host não conseguiu girar e continua no tamanho anterior. O iPad mostra "Não deu para girar a tela do Mac." e só pede de novo no próximo giro.
+6. O `displayChanged` leva sempre o tamanho do vídeo que de fato vai para o aparelho. O cliente compara com `streamWidth`/`streamHeight` do pedido: se for diferente, o host não conseguiu trocar e continua no tamanho anterior. No giro, o aparelho mostra "Não deu para girar a tela do Mac." e só pede de novo no próximo giro. Na troca de escala, mostra "Não deu para mudar o tamanho da tela do Mac." e a escolha de "Mais espaço" volta ao valor anterior.
 7. O fluxo UDP, o `frameID` e o contador da cifra do vídeo continuam. O host para o pipeline antigo, troca o modo da tela, cria o capturador e o encoder novos, aplica o perfil e a redução atuais da sessão, manda o `displayChanged` e, por fim, liga o pipeline novo com frame-chave. Alguns P-frames antigos ainda podem chegar antes do frame-chave; o decoder troca de sessão quando os parameter sets mudam. O pedido de frame-chave vindo do `VideoSender` vai sempre para o pipeline atual.
-8. Depois da troca, o host solta o botão do mouse, reinicia a captura do som (sem contar como falha), chama de novo o "Desligar monitores com o iPad" se estiver ligado, e a janela "Câmera do iPad" recolhida volta à borda direita nova.
+8. Depois da troca, o host solta o botão do mouse, reinicia a captura do som (sem contar como falha), chama de novo o "Desligar monitores durante a sessão" se estiver ligado, e a janela da câmera recolhida volta à borda direita nova.
 9. Se a troca falhar, o host liga de novo o pipeline antigo e responde com o tamanho antigo. Se nem isso der, fecha a sessão com `bye(displayUnavailable)`.
 10. Se o `displayChanged` não chegar em 5 s, o cliente derruba a sessão e reconecta, e o `hello` novo já leva a orientação atual.
 11. Do pedido até a resposta, o iPad solta o arrasto em andamento e ignora toque, trackpad e caneta. O teclado continua. Se passar de 1 s, o iPad mostra "Girando a tela do Mac…".
@@ -112,6 +119,9 @@ O `bye` leva um byte com o motivo (`ByeReason`). O cliente usa o motivo para dec
 | 1 | `unknownDevice` | Pede para parear de novo |
 | 2 | `unsupportedVersion` | Pede para atualizar o SidePane |
 | 3 | `displayUnavailable` | Avisa que a tela extra está desligada e tenta de novo a cada 1 s |
+| 4 | `replaced` | Outro aparelho assumiu a tela. Volta para a lista e avisa, sem reconectar |
+
+Bytes do `bye(replaced)`: `0B 04`. O host manda `replaced` quando fecha a sessão ativa porque um aparelho com outro `deviceID` abriu sessão, seja na autenticação, seja na recriação da tela pedida pelo `hello` desse outro aparelho.
 
 Um motivo desconhecido é erro de decodificação (`ControlMessageError.unknownByeReason`).
 
@@ -421,12 +431,12 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 13 |
+| Versão do protocolo (`protocolVersion`) | 14 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |
-| Escala aceita no `hello` | 1...3 |
+| Escala aceita no `hello` | 1...3 (o vídeo sai em 2x quando a escala é 3) |
 | Porta UDP da câmera no Mac | qualquer, informada no `cameraOn` |
 | Câmera do iPad | HEVC 1920×1080, 30 fps, 8 Mbps |
 | Porta UDP do som no iPad | qualquer, informada no `audioStatus` |

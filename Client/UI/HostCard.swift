@@ -7,6 +7,9 @@ struct HostCard: View {
     let isConnecting: Bool
     let onConnect: () -> Void
     let onForget: () -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         Group {
@@ -14,7 +17,10 @@ struct HostCard: View {
             case .wide:
                 HStack(alignment: .center, spacing: UIConstants.hostCardWideSpacing) {
                     artwork
-                        .frame(width: UIConstants.hostArtworkWideWidth, height: UIConstants.hostArtworkWideHeight)
+                        .frame(
+                            width: isCompactHeight ? UIConstants.hostArtworkCompactWideWidth : UIConstants.hostArtworkWideWidth,
+                            height: isCompactHeight ? UIConstants.hostArtworkCompactWideHeight : UIConstants.hostArtworkWideHeight
+                        )
                     details
                 }
             case .compact:

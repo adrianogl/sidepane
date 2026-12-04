@@ -28,7 +28,6 @@ final class AppModel: ObservableObject {
     private var wifiSubnet = WiFiSubnet.current()
     private let clock = SharedClock()
     private let identity: ClientIdentity
-    private let nativeDisplay = ClientDisplay(nativeOf: UIScreen.main)
     private var display: ClientDisplay
     private let pipeline: VideoPipeline
     private let clipboard = ClientClipboard()
@@ -46,12 +45,25 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(isAudioEnabled, forKey: AppConstants.audioEnabledKey) }
     }
     @Published private(set) var locksLandscape = OrientationLock.locksLandscape
+    @Published private(set) var prefersMoreSpace = UserDefaults.standard.bool(forKey: AppConstants.prefersMoreSpaceKey) {
+        didSet { UserDefaults.standard.set(prefersMoreSpace, forKey: AppConstants.prefersMoreSpaceKey) }
+    }
+    let device = ClientDevice.current
     private var rotationStartedAt: ContinuousClock.Instant?
     private var rotationNoticeTask: Task<Void, Never>?
+    private var moreSpaceBeforeResize: Bool?
+
+    private var nativeDisplay: ClientDisplay {
+        ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: prefersMoreSpace)
+    }
+
+    private var locksToLandscape: Bool {
+        locksLandscape || device.isPhone
+    }
 
     init() {
-        identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
-        display = nativeDisplay
+        identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.model, privateKey: store.privateKey)
+        display = ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: UserDefaults.standard.bool(forKey: AppConstants.prefersMoreSpaceKey))
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
         touchInputView.onInputs = { [weak self] events in self?.connection?.sendInputs(events) }
@@ -157,6 +169,17 @@ final class AppModel: ObservableObject {
         OrientationLock.apply()
     }
 
+    func setPrefersMoreSpace(_ value: Bool) {
+        guard value != prefersMoreSpace else { return }
+        let previous = prefersMoreSpace
+        prefersMoreSpace = value
+        EventLog.write("more space \(value ? "on" : "off")")
+        guard let connection, case .stream = screen else { return }
+        moreSpaceBeforeResize = moreSpaceBeforeResize ?? previous
+        display = nativeDisplay.oriented(locksToLandscape ? .landscape : OrientationLock.interfaceOrientation())
+        connection.requestDisplay(display)
+    }
+
     func disconnect() {
         finishRotation()
         pairingFallback = nil
@@ -228,7 +251,7 @@ final class AppModel: ObservableObject {
     }
 
     private func makeConnection(endpoint: NWEndpoint, mode: HostConnectionMode) -> HostConnection {
-        display = nativeDisplay.oriented(locksLandscape ? .landscape : OrientationLock.interfaceOrientation())
+        display = nativeDisplay.oriented(locksToLandscape ? .landscape : OrientationLock.interfaceOrientation())
         let connection = HostConnection(endpoint: endpoint, mode: mode, identity: identity, display: display, pipeline: pipeline, clock: clock) { [weak self] sender, event in
             self?.handle(event, from: sender)
         }
@@ -293,9 +316,17 @@ final class AppModel: ObservableObject {
         case let .displayChanged(sequence, videoSize):
             rotationApplied(sequence: sequence, videoSize: videoSize)
         case let .displayChangeRefused(_, videoSize):
+            let revertsMoreSpace = moreSpaceBeforeResize
             finishRotation()
             touchInputView.videoSize = videoSize
-            showNotice(AppConstants.rotationRefusedNotice)
+            guard let revertsMoreSpace else {
+                showNotice(AppConstants.rotationRefusedNotice)
+                return
+            }
+            prefersMoreSpace = revertsMoreSpace
+            display = nativeDisplay.oriented(locksToLandscape ? .landscape : OrientationLock.interfaceOrientation())
+            connection?.requestDisplay(display)
+            showNotice(AppConstants.resizeRefusedNotice)
         case let .failed(failure):
             finishRotation()
             connection = nil
@@ -307,7 +338,7 @@ final class AppModel: ObservableObject {
     }
 
     private func orientationChanged(_ orientation: DisplayOrientation) {
-        display = nativeDisplay.oriented(locksLandscape ? .landscape : orientation)
+        display = nativeDisplay.oriented(locksToLandscape ? .landscape : orientation)
         connection?.requestDisplay(display)
     }
 
@@ -317,8 +348,8 @@ final class AppModel: ObservableObject {
         rotationNoticeTask?.cancel()
         rotationNoticeTask = Task { [weak self] in
             try? await Task.sleep(for: AppConstants.rotationNoticeDelay)
-            guard !Task.isCancelled else { return }
-            self?.showNotice(AppConstants.rotatingNotice)
+            guard !Task.isCancelled, let self else { return }
+            self.showNotice(self.moreSpaceBeforeResize == nil ? AppConstants.rotatingNotice : AppConstants.resizingNotice)
         }
     }
 
@@ -335,8 +366,9 @@ final class AppModel: ObservableObject {
         rotationStartedAt = nil
         rotationNoticeTask?.cancel()
         rotationNoticeTask = nil
+        moreSpaceBeforeResize = nil
         touchInputView.isInputSuspended = false
-        if streamNotice == AppConstants.rotatingNotice {
+        if streamNotice == AppConstants.rotatingNotice || streamNotice == AppConstants.resizingNotice {
             showNotice(nil)
         }
     }
@@ -375,7 +407,7 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        let pathFailed = failure != .displayUnavailable
+        let pathFailed = failure != .displayUnavailable && failure != .replaced
         if pathFailed { failuresSinceStreaming += 1 }
         let wiredKeepsFailing = pathFailed && (failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback)
         if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoints.first {
@@ -413,6 +445,13 @@ final class AppModel: ObservableObject {
         NSLog("SidePane: connection failed %@", "\(failure)")
         connectingTargetID = nil
         activeSession = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectingSince = nil
+        isCameraOn = false
+        isAudioOn = false
+        clipboard.sessionEnded()
+        pipeline.stop()
         screen = .hosts
         alertMessage = failure.message
     }

@@ -8,34 +8,48 @@ struct StreamView: View {
     let isCameraOn: Bool
     let isAudioOn: Bool
     let locksLandscape: Bool
+    let device: ClientDevice
+    let prefersMoreSpace: Bool
     let notice: String?
     let onToggleCamera: () -> Void
     let onToggleAudio: () -> Void
     let onToggleLandscapeLock: () -> Void
+    let onToggleMoreSpace: () -> Void
     let onDisconnect: () -> Void
 
     var body: some View {
         ZStack {
             Color.black
+                .ignoresSafeArea()
             DisplayView(view: displayView)
+                .ignoresSafeArea()
             TouchInputOverlay(view: touchInputView)
+                .ignoresSafeArea()
             TelemetryHUD(telemetry: telemetry)
-            ThreeFingerTap(isSuppressed: { touchInputView.didSwipeWithThreeFingers }) { telemetry.toggle() }
+            ThreeFingerTap(
+                isSuppressed: { touchInputView.didSwipeWithThreeFingers || touchInputView.isTwoFingerGestureActive },
+                onHold: {
+                    telemetry.toggle()
+                    touchInputView.ignoreUntilLift()
+                }
+            ) { telemetry.toggle() }
             StreamOverlay(
                 showsButtons: telemetry.isVisible && !status.isReconnecting,
                 isCameraOn: isCameraOn,
                 isAudioOn: isAudioOn,
                 locksLandscape: locksLandscape,
+                device: device,
+                prefersMoreSpace: prefersMoreSpace,
                 notice: notice,
                 onToggleCamera: onToggleCamera,
                 onToggleAudio: onToggleAudio,
-                onToggleLandscapeLock: onToggleLandscapeLock
+                onToggleLandscapeLock: onToggleLandscapeLock,
+                onToggleMoreSpace: onToggleMoreSpace
             )
             if status.isReconnecting {
                 ReconnectingOverlay(hostName: status.hostName, notice: status.notice, onDisconnect: onDisconnect)
             }
         }
-        .ignoresSafeArea()
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)

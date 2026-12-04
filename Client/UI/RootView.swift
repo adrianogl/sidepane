@@ -41,7 +41,7 @@ struct RootView: View {
             isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } }),
             presenting: model.alertMessage
         ) { _ in
-            Button("Tentar de novo") { model.retryLastConnection() }
+            Button(model.alertRetryTitle) { model.retryLastConnection() }
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)

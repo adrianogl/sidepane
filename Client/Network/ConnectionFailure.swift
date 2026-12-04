@@ -1,4 +1,4 @@
-enum ConnectionFailure: Error {
+enum ConnectionFailure: Error, Equatable {
     case unreachable
     case dropped
     case videoUnavailable
@@ -10,6 +10,7 @@ enum ConnectionFailure: Error {
     case pairingFailed
     case protocolError
     case replaced
+    case busy(deviceName: String)
 
     @MainActor
     var message: String {
@@ -26,6 +27,22 @@ enum ConnectionFailure: Error {
         case .pairingFailed: "Não deu para parear com esse Mac. Tente de novo."
         case .protocolError: "O Mac respondeu de um jeito inesperado. Atualize o SidePane no Mac e no \(device)."
         case .replaced: "O Mac passou a mostrar a tela em outro aparelho."
+        case let .busy(deviceName) where !NetworkConstants.knownDeviceNames.contains(deviceName): "O Mac está mostrando a tela em outro aparelho."
+        case let .busy(deviceName): "O Mac está mostrando a tela no \(deviceName)."
+        }
+    }
+
+    var retryTitle: String {
+        switch self {
+        case .busy: "Usar aqui"
+        default: "Tentar de novo"
+        }
+    }
+
+    var suppressesAutoConnect: Bool {
+        switch self {
+        case .replaced, .busy: true
+        default: false
         }
     }
 

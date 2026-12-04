@@ -40,6 +40,7 @@ final class ClientSession {
     private var clipboardChunkInterval = ClipboardConstants.localChunkInterval
     private(set) var deviceName = ""
     private(set) var deviceID: UUID?
+    private var isAutomatic = false
 
     var isAwaitingHandshake: Bool {
         switch phase {
@@ -96,11 +97,11 @@ final class ClientSession {
         }
     }
 
-    func close(bye reason: ByeReason?) {
+    func close(bye reason: ByeReason?, deviceName busyDeviceName: String = "") {
         guard !isClosed else { return }
         markClosed()
         if let reason {
-            send(.bye(reason))
+            send(.bye(reason, deviceName: busyDeviceName))
         }
         let connection = connection
         connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
@@ -180,7 +181,8 @@ final class ClientSession {
         switch (phase, message) {
         case let (.awaitingFirstMessage, .pairRequest(deviceID, deviceName, publicKey, commitment)):
             beginPairing(deviceID: deviceID, deviceName: deviceName, publicKey: publicKey, commitment: commitment)
-        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display)):
+        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic)):
+            self.isAutomatic = isAutomatic
             beginSession(protocolVersion: protocolVersion, deviceID: deviceID, deviceName: deviceName, clientNonce: clientNonce, videoPort: videoPort, display: display)
         case let (.awaitingReveal(handshake), .pairReveal(clientPairNonce)):
             reveal(handshake, clientPairNonce: clientPairNonce)
@@ -326,6 +328,7 @@ final class ClientSession {
             close(bye: .unknownDevice)
             return
         }
+        guard !refusesAsBusy(deviceID: deviceID) else { return }
         guard server.display != nil, videoPort != 0 else {
             NSLog("SidePane: hello refused, no video source")
             close(bye: .displayUnavailable)
@@ -366,7 +369,15 @@ final class ClientSession {
         phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient, micKey: keys.audioClientToHost))
     }
 
+    private func refusesAsBusy(deviceID: UUID?) -> Bool {
+        guard isAutomatic, let deviceID, let busyDeviceName = server.activeDeviceName(other: deviceID) else { return false }
+        NSLog("SidePane: automatic hello refused, busy with device=%@", busyDeviceName)
+        close(bye: .busy, deviceName: busyDeviceName)
+        return true
+    }
+
     private func authenticate(_ handshake: SessionHandshake) {
+        guard !refusesAsBusy(deviceID: deviceID) else { return }
         guard case let .hostPort(host, _) = connection.endpoint,
               let port = NWEndpoint.Port(rawValue: handshake.videoPort)
         else {

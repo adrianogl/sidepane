@@ -2,6 +2,7 @@ import Foundation
 import SidePaneKit
 
 enum NetworkConstants {
+    static let knownDeviceNames: Set<String> = ["iPad", "iPhone"]
     static let keychainService = "dev.aglv.sidepane.client"
     static let privateKeyAccount = "privateKey"
     static let deviceIDAccount = "deviceID"

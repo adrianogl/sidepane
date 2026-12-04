@@ -21,7 +21,7 @@ extension ControlMessage {
         case let .pairConfirm(accepted):
             writer.write(ControlMessageType.pairConfirm.rawValue)
             writer.write(accepted)
-        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display):
+        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic):
             writer.write(ControlMessageType.hello.rawValue)
             writer.write(protocolVersion)
             writer.write(deviceID)
@@ -31,6 +31,7 @@ extension ControlMessage {
             writer.write(display.pixelWidth)
             writer.write(display.pixelHeight)
             writer.write(display.scale)
+            writer.write(isAutomatic)
         case let .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight):
             writer.write(ControlMessageType.helloAck.rawValue)
             writer.write(hostNonce)
@@ -61,9 +62,12 @@ extension ControlMessage {
                 writer.write(event.pencil.rotation)
                 writer.write(event.pencil.flags.rawValue)
             }
-        case let .bye(reason):
+        case let .bye(reason, deviceName):
             writer.write(ControlMessageType.bye.rawValue)
             writer.write(reason.rawValue)
+            if reason == .busy {
+                writer.write(deviceName)
+            }
         case let .lossReport(received, lost):
             writer.write(ControlMessageType.lossReport.rawValue)
             writer.write(received)
@@ -173,7 +177,8 @@ extension ControlMessage {
                 deviceName: reader.readString(),
                 clientNonce: reader.readData(),
                 videoPort: reader.read(),
-                display: decodeClientDisplay(from: &reader)
+                display: decodeClientDisplay(from: &reader),
+                isAutomatic: reader.readBool()
             )
         case .helloAck:
             return try .helloAck(hostNonce: reader.readData(), hostFingerprint: reader.readString(), displayWidth: reader.read(), displayHeight: reader.read())
@@ -188,7 +193,8 @@ extension ControlMessage {
         case .bye:
             let rawReason: UInt8 = try reader.read()
             guard let reason = ByeReason(rawValue: rawReason) else { throw ControlMessageError.unknownByeReason(rawReason) }
-            return .bye(reason)
+            guard reason == .busy else { return .bye(reason) }
+            return try .bye(reason, deviceName: reader.readString())
         case .lossReport:
             return try .lossReport(received: reader.read(), lost: reader.read())
         case .key:

@@ -4,4 +4,5 @@ public enum ByeReason: UInt8, Sendable, Equatable, CaseIterable {
     case unsupportedVersion = 2
     case displayUnavailable = 3
     case replaced = 4
+    case busy = 5
 }

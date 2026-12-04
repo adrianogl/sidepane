@@ -243,6 +243,11 @@ final class HostServer: @unchecked Sendable {
         queue.async { [self] in resumeSessionsAwaitingDisplay() }
     }
 
+    func activeDeviceName(other deviceID: UUID) -> String? {
+        guard let activeSession, activeSession.deviceID != deviceID else { return nil }
+        return activeSession.deviceName
+    }
+
     func requestDisplay(_ requested: ClientDisplay, deviceID: UUID) {
         NSLog("SidePane: client asked for display %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
         let replacesActive = activeSession.map { $0.deviceID != deviceID } ?? false

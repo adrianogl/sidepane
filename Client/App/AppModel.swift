@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
             }
         }
     }
+    @Published private(set) var alertRetryTitle = ConnectionFailure.dropped.retryTitle
     @Published private(set) var isCameraOn = false
     @Published private(set) var cameraPreviewSession: AVCaptureSession?
     @Published private(set) var isAudioOn = false {
@@ -73,6 +74,8 @@ final class AppModel: ObservableObject {
     private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
     private var isAutoConnectArmed = false
+    private var suppressesAutoConnect = false
+    private var isAutomaticAttempt = false
     private var autoConnectTask: Task<Void, Never>?
     private var wentToBackgroundOnHosts = false
     private var isHostSheetPresented = false
@@ -157,8 +160,13 @@ final class AppModel: ObservableObject {
     }
 
     func connect(_ target: HostTarget) {
+        connect(target, isAutomatic: false)
+    }
+
+    private func connect(_ target: HostTarget, isAutomatic: Bool) {
         guard connection == nil else { return }
         cancelAutoConnect()
+        startAttempt(isAutomatic: isAutomatic)
         lastAttempt = .target(target)
         failuresSinceStreaming = 0
         connectingTargetID = target.id
@@ -173,6 +181,7 @@ final class AppModel: ObservableObject {
     func connect(to address: HostAddress) {
         guard connection == nil else { return }
         cancelAutoConnect()
+        startAttempt(isAutomatic: false)
         lastAttempt = .address(address)
         failuresSinceStreaming = 0
         connectingTargetID = address.host
@@ -187,6 +196,13 @@ final class AppModel: ObservableObject {
         EventLog.write("new address \(address.host), trying paired hosts before pairing")
         pairingFallback = address
         startSession(ActiveSession(host: anyHost, endpoint: address.endpoint))
+    }
+
+    private func startAttempt(isAutomatic: Bool) {
+        isAutomaticAttempt = isAutomatic
+        if !isAutomatic {
+            suppressesAutoConnect = false
+        }
     }
 
     func retryLastConnection() {
@@ -336,7 +352,7 @@ final class AppModel: ObservableObject {
             cancelAutoConnect()
         case .active where wentToBackgroundOnHosts:
             wentToBackgroundOnHosts = false
-            guard connection == nil, alertMessage == nil, !isHostSheetPresented else { return }
+            guard connection == nil, alertMessage == nil, !isHostSheetPresented, !suppressesAutoConnect else { return }
             armAutoConnect()
         default:
             break
@@ -373,7 +389,7 @@ final class AppModel: ObservableObject {
     private func fireAutoConnect(fingerprint: String) {
         guard autoConnectFingerprint == fingerprint, let target = targets.first(where: { $0.savedHost?.fingerprint == fingerprint }) else { return }
         EventLog.write("auto connect \(target.name)")
-        connect(target)
+        connect(target, isAutomatic: true)
     }
 
     private func stopAutoConnectCountdown() {
@@ -398,6 +414,7 @@ final class AppModel: ObservableObject {
         if !session.fallbackEndpoints.isEmpty {
             connection.connectTimeout = NetworkConstants.connectTimeoutWithFallback
         }
+        connection.isAutomatic = isAutomaticAttempt
         self.connection = connection
         connection.start()
     }
@@ -424,6 +441,7 @@ final class AppModel: ObservableObject {
             rebuildTargets()
             connection = nil
             screen = .hosts
+            isAutomaticAttempt = false
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
         case let .streaming(host, address, videoSize):
             EventLog.write("streaming from \(sender.endpoint)")
@@ -632,7 +650,10 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        let pathFailed = failure != .displayUnavailable && failure != .replaced
+        let pathFailed = failure != .displayUnavailable && !failure.suppressesAutoConnect
+        if failure.suppressesAutoConnect {
+            suppressesAutoConnect = true
+        }
         if pathFailed { failuresSinceStreaming += 1 }
         let wiredKeepsFailing = pathFailed && (failure == .unreachable || failuresSinceStreaming >= NetworkConstants.failuresBeforeBonjourFallback)
         if wiredKeepsFailing, let session = activeSession, let fallbackEndpoint = session.fallbackEndpoints.first {
@@ -651,6 +672,7 @@ final class AppModel: ObservableObject {
             activeSession = nil
             pipeline.stop()
             screen = .hosts
+            alertRetryTitle = failure.retryTitle
             alertMessage = failure.message
             return
         }
@@ -679,6 +701,7 @@ final class AppModel: ObservableObject {
         clipboard.sessionEnded()
         pipeline.stop()
         screen = .hosts
+        alertRetryTitle = failure.retryTitle
         alertMessage = failure.message
     }
 
@@ -702,6 +725,7 @@ final class AppModel: ObservableObject {
 
     private func reconnect() {
         guard connection == nil, let activeSession, case .stream = screen else { return }
+        isAutomaticAttempt = true
         startSession(activeSession)
     }
 

@@ -10,6 +10,7 @@ final class HostConnection: @unchecked Sendable {
     var knownHosts: [SavedHost] = []
     var connectTimeout = NetworkConstants.connectTimeout
     var wantsAudio = true
+    var isAutomatic = false
     private var pendingStream: PendingStream?
 
     private var pongTimeoutNanoseconds: UInt64 {
@@ -317,7 +318,8 @@ final class HostConnection: @unchecked Sendable {
             deviceName: identity.deviceName,
             clientNonce: clientNonce,
             videoPort: videoPort,
-            display: helloDisplay
+            display: helloDisplay,
+            isAutomatic: isAutomatic
         ))
     }
 
@@ -400,8 +402,8 @@ final class HostConnection: @unchecked Sendable {
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
-        case let (_, .bye(reason)):
-            byeReceived(reason)
+        case let (_, .bye(reason, deviceName)):
+            byeReceived(reason, deviceName: deviceName)
         default:
             break
         }
@@ -777,7 +779,7 @@ final class HostConnection: @unchecked Sendable {
         isClipboardChunkInFlight = false
     }
 
-    private func byeReceived(_ reason: ByeReason) {
+    private func byeReceived(_ reason: ByeReason, deviceName: String) {
         EventLog.write("bye \(reason) in phase \(phase)")
         switch (phase, reason) {
         case (.awaitingPairResponse, _): fail(.pairingUnavailable)
@@ -786,6 +788,7 @@ final class HostConnection: @unchecked Sendable {
         case (_, .unknownDevice): fail(.notRecognized)
         case (_, .unsupportedVersion): fail(.protocolError)
         case (_, .replaced): fail(.replaced)
+        case (_, .busy): fail(.busy(deviceName: deviceName))
         default: fail(.dropped)
         }
     }

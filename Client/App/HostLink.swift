@@ -11,6 +11,14 @@ enum HostLink {
         }
     }
 
+    var connectedTitle: String {
+        switch self {
+        case .wired: "Conectado pelo cabo de rede"
+        case .wifi: "Conectado pelo Wi-Fi"
+        case .tailscale: "Conectado pelo Tailscale"
+        }
+    }
+
     var systemImage: String? {
         switch self {
         case .wired: "cable.connector"

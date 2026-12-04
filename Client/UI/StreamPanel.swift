@@ -1,0 +1,223 @@
+import SwiftUI
+
+struct StreamPanel: View {
+    let hostName: String
+    @ObservedObject var model: AppModel
+    @ObservedObject var telemetry: TelemetryModel
+
+    private let accent = Color(uiColor: UIColor(hex: UIConstants.accentHex))
+    private let secondary = Color(uiColor: UIColor(hex: UIConstants.secondaryTextHex))
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content(fillsHeight: true)
+            ScrollView {
+                content(fillsHeight: false)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .foregroundStyle(Color(uiColor: UIColor(hex: UIConstants.primaryTextHex)))
+        .background(
+            Color(uiColor: UIColor(hex: UIConstants.panelBackgroundHex)).opacity(UIConstants.panelBackgroundOpacity),
+            in: RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
+                .strokeBorder(.white.opacity(UIConstants.panelBorderOpacity))
+        )
+        .shadow(color: .black.opacity(UIConstants.panelShadowOpacity), radius: UIConstants.panelShadowRadius, y: UIConstants.panelShadowY)
+        .frame(maxWidth: UIConstants.panelWidth)
+    }
+
+    private func content(fillsHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: UIConstants.panelSpacing) {
+            header
+            section("Tela") {
+                keyboardRow
+                if !model.device.isPhone {
+                    separator
+                    toggleRow("Girar com o iPad", isOn: !model.locksLandscape) { model.toggleLandscapeLock() }
+                }
+                if model.device.supportsMoreSpace {
+                    separator
+                    toggleRow("Mais espaço", isOn: model.prefersMoreSpace) { model.setPrefersMoreSpace(!model.prefersMoreSpace) }
+                }
+            }
+            section("Áudio e vídeo") {
+                toggleRow("Som do Mac no \(model.device.name)", isOn: model.isAudioOn) { model.toggleAudio() }
+                separator
+                toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn) { model.toggleMic() }
+                separator
+                toggleRow("Câmera do \(model.device.name) no Mac", isOn: model.isCameraOn) { model.toggleCamera() }
+            }
+            section("Conexão") {
+                metrics
+            }
+            if fillsHeight {
+                Spacer(minLength: 0)
+            }
+            Button(role: .destructive) {
+                model.disconnect()
+            } label: {
+                Text("Desconectar")
+                    .font(.system(size: UIConstants.panelRowFontSize, weight: .semibold))
+                    .foregroundStyle(Color(uiColor: UIColor(hex: UIConstants.destructiveHex)))
+                    .frame(maxWidth: .infinity, minHeight: UIConstants.panelDisconnectHeight)
+                    .background(
+                        Color(uiColor: UIColor(hex: UIConstants.destructiveHex)).opacity(UIConstants.panelDisconnectBackgroundOpacity),
+                        in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, UIConstants.panelVerticalPadding)
+        .padding(.horizontal, UIConstants.panelHorizontalPadding)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: UIConstants.panelHeaderSpacing) {
+            HStack(spacing: UIConstants.panelHeaderSpacing) {
+                Image("Logo")
+                    .resizable()
+                    .frame(width: UIConstants.panelLogoSize, height: UIConstants.panelLogoSize)
+                    .clipShape(RoundedRectangle(cornerRadius: UIConstants.panelLogoCornerRadius, style: .continuous))
+                    .accessibilityHidden(true)
+                Text("SidePane")
+                    .font(.system(size: UIConstants.panelRowFontSize, weight: .semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                closeButton
+            }
+            hostArtwork
+            VStack(alignment: .leading, spacing: UIConstants.panelHeaderTitleSpacing) {
+                Text(hostName)
+                    .font(.system(size: UIConstants.panelTitleSize, weight: .bold))
+                    .lineLimit(1)
+                Text(model.connectionPath?.connectedTitle ?? "Conectado")
+                    .font(.system(size: UIConstants.panelCaptionSize))
+                    .foregroundStyle(secondary)
+            }
+        }
+        .padding(.horizontal, UIConstants.panelHeaderInset)
+    }
+
+    private var hostArtwork: some View {
+        ZStack {
+            if let image = model.connectedArtwork {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: UIConstants.panelArtworkSymbolSize, weight: .ultraLight))
+                    .foregroundStyle(secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: UIConstants.panelArtworkHeight)
+        .background(.white.opacity(UIConstants.panelGroupOpacity), in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private var closeButton: some View {
+        Button {
+            telemetry.setVisible(false)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: UIConstants.panelCloseIconSize, weight: .semibold))
+                .frame(width: UIConstants.panelCloseSize, height: UIConstants.panelCloseSize)
+                .background(.white.opacity(UIConstants.panelCloseBackgroundOpacity), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Fechar")
+    }
+
+    private var keyboardRow: some View {
+        HStack(spacing: UIConstants.panelRowSpacing) {
+            Text("Teclado na tela")
+                .font(.system(size: UIConstants.panelRowFontSize))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.hasHardwareKeyboard {
+                Text("Use o teclado físico")
+                    .font(.system(size: UIConstants.panelCaptionSize))
+                    .foregroundStyle(secondary)
+            } else {
+                keyboardButton
+            }
+        }
+        .padding(.horizontal, UIConstants.panelRowInset)
+        .frame(height: UIConstants.settingsRowHeight)
+    }
+
+    private var keyboardButton: some View {
+        Button {
+            model.isKeyboardOpen ? model.closeKeyboard() : model.openKeyboard()
+        } label: {
+            Text(model.isKeyboardOpen ? "Fechar" : "Abrir")
+                .font(.system(size: UIConstants.panelButtonFontSize, weight: .semibold))
+                .foregroundStyle(Color(uiColor: UIColor(hex: UIConstants.accentForegroundHex)))
+                .padding(.horizontal, UIConstants.panelRowInset)
+                .frame(height: UIConstants.panelButtonHeight)
+                .background(accent, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toggleRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { _ in action() })) {
+            Text(title)
+                .font(.system(size: UIConstants.panelRowFontSize))
+        }
+        .tint(accent)
+        .padding(.horizontal, UIConstants.panelRowInset)
+        .frame(height: UIConstants.settingsRowHeight)
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(.white.opacity(UIConstants.panelSeparatorOpacity))
+            .frame(height: 1)
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: UIConstants.panelSectionSpacing) {
+            Text(title)
+                .font(.system(size: UIConstants.panelCaptionSize))
+                .foregroundStyle(secondary)
+                .padding(.horizontal, UIConstants.panelSectionLabelInset)
+            VStack(spacing: 0) {
+                content()
+            }
+            .background(.white.opacity(UIConstants.panelGroupOpacity), in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous))
+        }
+    }
+
+    private var metrics: some View {
+        let snapshot = telemetry.snapshot
+        let latency = snapshot.total.p50.map { "\(Int((Double($0) / UIConstants.nanosecondsPerMillisecond).rounded())) ms" } ?? "—"
+        let loss = snapshot.lossPercent.formatted(.number.precision(.fractionLength(1))) + "%"
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: UIConstants.panelMetricSpacing, alignment: .leading), count: UIConstants.panelMetricCount),
+            alignment: .leading,
+            spacing: UIConstants.panelMetricSpacing
+        ) {
+            metric(String(format: "%.0f", snapshot.framesPerSecond), label: "fps")
+            metric(latency, label: "atraso")
+            metric(loss, label: "perda")
+        }
+        .padding(.vertical, UIConstants.panelMetricsVerticalPadding)
+        .padding(.horizontal, UIConstants.panelMetricsHorizontalPadding)
+    }
+
+    private func metric(_ value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: UIConstants.panelMetricLabelSpacing) {
+            Text(value)
+                .font(.system(size: UIConstants.panelMetricValueSize, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.system(size: UIConstants.panelMetricLabelSize))
+                .foregroundStyle(secondary)
+        }
+    }
+}

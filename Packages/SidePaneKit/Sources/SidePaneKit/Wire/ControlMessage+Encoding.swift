@@ -136,6 +136,9 @@ extension ControlMessage {
         case let .micStatus(status):
             writer.write(ControlMessageType.micStatus.rawValue)
             writer.write(status.rawValue)
+        case let .text(text):
+            writer.write(ControlMessageType.text.rawValue)
+            writer.write(text)
         }
         return writer.data
     }
@@ -238,6 +241,11 @@ extension ControlMessage {
             let rawStatus: UInt8 = try reader.read()
             guard let status = MicStatus(rawValue: rawStatus) else { throw ControlMessageError.unknownMicStatus(rawStatus) }
             return .micStatus(status)
+        case .text:
+            let text = try reader.readString()
+            let byteCount = text.utf8.count
+            guard (1...ControlConstants.maxTextByteCount).contains(byteCount) else { throw ControlMessageError.invalidTextLength(byteCount) }
+            return .text(text)
         }
     }
 

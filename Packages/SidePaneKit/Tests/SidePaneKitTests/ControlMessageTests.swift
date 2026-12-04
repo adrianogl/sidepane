@@ -74,6 +74,9 @@ private let sampleMessages: [ControlMessage] = [
     .micStatus(.on),
     .micStatus(.denied),
     .micStatus(.unavailable),
+    .text("a"),
+    .text("Olá, ção 🇧🇷"),
+    .text(String(repeating: "x", count: ControlConstants.maxTextByteCount)),
 ]
 
 @Suite struct ControlMessageTests {
@@ -315,6 +318,31 @@ private let sampleMessages: [ControlMessage] = [
     @Test func invalidUTF8Throws() {
         let encoded = Data([2, 0, 2, 0xC3, 0x28, 0, 0])
         #expect(throws: ControlMessageError.invalidUTF8) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func textIsTypeThirtyOneWithLengthPrefixedUTF8() {
+        #expect(ControlMessage.text("ã").encoded() == Data([0x1F, 0x00, 0x02, 0xC3, 0xA3]))
+    }
+
+    @Test func emptyTextThrows() {
+        #expect(throws: ControlMessageError.invalidTextLength(0)) { try ControlMessage(decoding: Data([0x1F, 0x00, 0x00])) }
+    }
+
+    @Test func textOverLimitThrows() {
+        let encoded = ControlMessage.text(String(repeating: "x", count: ControlConstants.maxTextByteCount + 1)).encoded()
+        #expect(throws: ControlMessageError.invalidTextLength(ControlConstants.maxTextByteCount + 1)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func textWithInvalidUTF8Throws() {
+        #expect(throws: ControlMessageError.invalidUTF8) { try ControlMessage(decoding: Data([0x1F, 0x00, 0x02, 0xC3, 0x28])) }
+    }
+
+    @Test func textWithTrailingBytesThrows() {
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.text("a").encoded() + Data([0])) }
+    }
+
+    @Test func typeAfterTextIsUnknown() {
+        #expect(throws: ControlMessageError.unknownType(32)) { try ControlMessage(decoding: Data([32])) }
     }
 
     @Test func invalidBoolThrows() {

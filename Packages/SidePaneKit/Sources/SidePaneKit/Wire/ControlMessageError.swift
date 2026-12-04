@@ -12,6 +12,7 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case invalidClipboardLength(kind: ClipboardKind, length: UInt32)
     case invalidClipboardChunk(Int)
     case invalidUTF8
+    case invalidTextLength(Int)
     case invalidBool(UInt8)
     case invalidDisplay(width: UInt16, height: UInt16, scale: UInt8)
     case trailingBytes

@@ -38,6 +38,21 @@ final class KeyboardInjector {
         }
     }
 
+    func type(_ text: String) {
+        var chunk: [UniChar] = []
+        for character in text {
+            let units = Array(String(character).utf16)
+            if !chunk.isEmpty, chunk.count + units.count > InputConstants.maxUnicodeStringLength {
+                postUnicode(chunk)
+                chunk = []
+            }
+            chunk += units
+        }
+        if !chunk.isEmpty {
+            postUnicode(chunk)
+        }
+    }
+
     func releaseAll() {
         stopRepeating()
         let held = pressed
@@ -87,6 +102,17 @@ final class KeyboardInjector {
             event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
         }
         event.post(tap: .cghidEventTap)
+    }
+
+    private func postUnicode(_ units: [UniChar]) {
+        for isDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: InputConstants.unicodeTextVirtualKey, keyDown: isDown) else { continue }
+            event.flags = []
+            units.withUnsafeBufferPointer { buffer in
+                event.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
+            }
+            event.post(tap: .cghidEventTap)
+        }
     }
 
     private func postFlagsChanged(_ virtualKey: UInt16) {

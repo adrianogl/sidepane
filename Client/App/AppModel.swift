@@ -1,3 +1,4 @@
+import GameController
 import Network
 import SidePaneKit
 import SwiftUI
@@ -23,6 +24,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var isAudioOn = false
     @Published private(set) var isMicOn = false
     @Published private(set) var streamNotice: String?
+    @Published private(set) var isKeyboardOpen = false
+    @Published private(set) var connectionPath: HostLink?
+    @Published private(set) var connectedArtwork: UIImage?
+    @Published private(set) var hasHardwareKeyboard = false
     @Published var swapsCommandAndOption = UserDefaults.standard.bool(forKey: AppConstants.swapsCommandAndOptionKey) {
         didSet {
             UserDefaults.standard.set(swapsCommandAndOption, forKey: AppConstants.swapsCommandAndOptionKey)
@@ -32,6 +37,13 @@ final class AppModel: ObservableObject {
 
     let displayView = VideoDisplayView()
     let touchInputView = TouchInputView()
+    private(set) lazy var softKeyboardView: SoftKeyboardInputView = {
+        let view = SoftKeyboardInputView()
+        view.onOutputs = { [weak self] outputs in self?.sendKeyboard(outputs) }
+        view.onClose = { [weak self] in self?.keyboardClosed() }
+        touchInputView.addSubview(view)
+        return view
+    }()
     let telemetry = TelemetryModel()
     private let store = HostStore()
     private let browser = HostBrowser()
@@ -67,6 +79,7 @@ final class AppModel: ObservableObject {
     private var rotationStartedAt: ContinuousClock.Instant?
     private var rotationNoticeTask: Task<Void, Never>?
     private var moreSpaceBeforeResize: Bool?
+    private var isObservingHardwareKeyboard = false
 
     private var nativeDisplay: ClientDisplay {
         ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: prefersMoreSpace)
@@ -104,6 +117,7 @@ final class AppModel: ObservableObject {
 
     func appeared() {
         browser.start()
+        observeHardwareKeyboard()
         guard !didHandleLaunchOptions else { return }
         didHandleLaunchOptions = true
         if LaunchOptions.showTelemetryHUD {
@@ -212,7 +226,25 @@ final class AppModel: ObservableObject {
         connection.requestDisplay(display)
     }
 
+    func openKeyboard() {
+        guard !hasHardwareKeyboard else { return }
+        telemetry.setVisible(false)
+        isKeyboardOpen = softKeyboardView.becomeFirstResponder()
+    }
+
+    func closeKeyboard() {
+        guard isKeyboardOpen else { return }
+        guard softKeyboardView.isFirstResponder else {
+            keyboardClosed()
+            return
+        }
+        _ = softKeyboardView.resignFirstResponder()
+    }
+
     func disconnect() {
+        closeKeyboard()
+        connectionPath = nil
+        connectedArtwork = nil
         finishRotation()
         pairingFallback = nil
         reconnectingSince = nil
@@ -388,9 +420,14 @@ final class AppModel: ObservableObject {
                 store.setLastAddress(address, for: host.fingerprint)
                 rebuildTargets()
             }
+            connectionPath = link(for: sender.endpoint, address: address)
+            connectedArtwork = store.artwork(for: host.fingerprint)
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
         case let .hostDetails(fingerprint, modelName, tailscaleName, artwork):
             store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)
+            if fingerprint == activeSession?.host.fingerprint {
+                connectedArtwork = store.artwork(for: fingerprint)
+            }
             if !tailscaleName.isEmpty {
                 store.setLastAddress(HostAddress(host: tailscaleName), for: fingerprint)
             }
@@ -445,6 +482,51 @@ final class AppModel: ObservableObject {
     private func orientationChanged(_ orientation: DisplayOrientation) {
         display = nativeDisplay.oriented(locksToLandscape ? .landscape : orientation)
         connection?.requestDisplay(display)
+    }
+
+    private func sendKeyboard(_ outputs: [SoftKeyboardOutput]) {
+        for output in outputs {
+            switch output {
+            case let .text(text):
+                connection?.sendText(text)
+            case let .key(stroke):
+                connection?.sendKey(usage: stroke.usage, isDown: stroke.isDown)
+            }
+        }
+    }
+
+    private func observeHardwareKeyboard() {
+        guard !isObservingHardwareKeyboard else { return }
+        isObservingHardwareKeyboard = true
+        hasHardwareKeyboard = GCKeyboard.coalesced != nil
+        for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hardwareKeyboardChanged() }
+            }
+        }
+    }
+
+    private func hardwareKeyboardChanged() {
+        hasHardwareKeyboard = GCKeyboard.coalesced != nil
+        if hasHardwareKeyboard {
+            closeKeyboard()
+        }
+    }
+
+    private func keyboardClosed() {
+        isKeyboardOpen = false
+        touchInputView.becomeFirstResponder()
+    }
+
+    private func link(for endpoint: NWEndpoint, address: HostAddress?) -> HostLink? {
+        if address?.isTailscale == true || HostAddress(endpoint: endpoint)?.isTailscale == true {
+            return .tailscale
+        }
+        guard case let .target(target) = lastAttempt else { return nil }
+        if target.wiredEndpoint == endpoint {
+            return .wired
+        }
+        return target.origin == .localNetwork ? .wifi : nil
     }
 
     private func rotationStarted(sequence: UInt16) {

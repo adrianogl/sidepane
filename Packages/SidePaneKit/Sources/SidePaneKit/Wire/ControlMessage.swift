@@ -31,4 +31,5 @@ public enum ControlMessage: Sendable, Equatable {
     case micOn(port: UInt16)
     case micOff(reason: MicOffReason)
     case micStatus(MicStatus)
+    case text(String)
 }

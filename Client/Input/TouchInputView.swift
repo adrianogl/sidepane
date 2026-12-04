@@ -84,8 +84,9 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let orientation = DisplayOrientation(width: Double(bounds.width), height: Double(bounds.height))
+        let screen = window?.bounds ?? bounds
+        guard screen.width > 0, screen.height > 0 else { return }
+        let orientation = DisplayOrientation(width: Double(screen.width), height: Double(screen.height))
         guard orientation != lastOrientation else { return }
         lastOrientation = orientation
         onOrientationChange?(orientation)

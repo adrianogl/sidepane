@@ -51,6 +51,7 @@ Gravação no Keychain:
    - `input(InputEvent)` para cada evento de toque ou do trackpad (ver [Input](#input)).
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
+   - `text(String)` para o texto digitado no teclado na tela (ver [Teclado na tela](#teclado-na-tela)).
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
    - `micOn`, `micOff` e `micStatus` para o microfone do iPad (ver [Microfone do iPad](#microfone-do-ipad)).
@@ -160,7 +161,7 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 - No `magnify`, `deltaX` é a magnificação deste evento (`novaEscala/escalaAnterior − 1`). No `rotate`, `deltaX` são os graus deste evento, anti-horário positivo (convenção do `NSEvent`). O `rotate` só começa depois que a rotação acumulada passa de 12°, e o primeiro leva tudo o que acumulou. `deltaY` vale 0 nos dois.
 - A fase do gesto é implícita: o host abre a ampliação ou a rotação no primeiro `magnify` ou `rotate` depois de um `gestureEnd` e manda `changed` nos seguintes. Sem `magnify` nem `rotate` por 300 ms, o host fecha os gestos abertos com `ended`. O host descarta `magnify` com `|deltaX| > 0,5` e `rotate` com `|deltaX| > 45`.
 - Antes de abrir o gesto, o host move o cursor para o ponto da pinça, porque o gesto vai para a janela sob o cursor. A injeção usa um `CGEvent` com campos privados do CGS (55 = 29, 110 = 8 ou 5, 113 ampliação, 114 rotação, 132 fase) em `.cghidEventTap`. É API não documentada e pode quebrar numa atualização do macOS.
-- Três dedos que se deslocam 60 pt, com o eixo dominante pelo menos 1,5 vez o outro, mandam um `spaceSwipe` e ficam ignorados até todos os dedos saírem. `x`, `y` é o centro inicial. `deltaX` é −1 (esquerda) ou +1 (direita) e `deltaY` é −1 (cima) ou +1 (baixo), um dos dois sempre 0; outro vetor é ignorado. Três dedos com um toque rápido, sem deslocamento, não mandam nada e abrem a HUD do cliente. Quatro dedos ou mais não geram evento.
+- Três dedos que se deslocam 60 pt, com o eixo dominante pelo menos 1,5 vez o outro, mandam um `spaceSwipe` e ficam ignorados até todos os dedos saírem. `x`, `y` é o centro inicial. `deltaX` é −1 (esquerda) ou +1 (direita) e `deltaY` é −1 (cima) ou +1 (baixo), um dos dois sempre 0; outro vetor é ignorado. Três dedos com um toque rápido, sem deslocamento, não mandam nada e abrem o painel do cliente. Quatro dedos ou mais não geram evento.
 - O host traduz o `spaceSwipe` em atalho de teclado no sentido do macOS: dedos para a esquerda mandam Ctrl+→ (Space da direita), para a direita Ctrl+←, para cima Ctrl+↑ (Mission Control) e para baixo Ctrl+↓ (janelas do app). Antes, move o cursor até o ponto do swipe para a ação cair na tela do iPad, e ignora swipe repetido em menos de 300 ms. O host lê os IDs 79, 81, 32 e 33 de `com.apple.symbolichotkeys` na abertura e no primeiro `spaceSwipe` da sessão; com algum desligado, o menu avisa.
 - Um terceiro dedo durante a pinça manda `gestureEnd`. Um dedo a mais durante um arrasto solta o botão. Toque cancelado pelo sistema também solta o botão e fecha a pinça.
 - O host mapeia para `CGDisplayBounds` da tela virtual. Com `-synthetic YES` não há tela para mapear e o input é descartado.
@@ -240,6 +241,20 @@ O host passa todo `input` pelo `PencilTracker`, com os estados `outOfProximity`,
 - Quando a sessão ativa fecha ou é substituída, o host solta as teclas apertadas. O cliente manda a soltura de todas as teclas quando a view sai da janela.
 - O iPadOS consome alguns atalhos antes do app (⌘Tab, ⌘Espaço, a tecla Globo), e eles não chegam ao Mac. O cliente oferece dois contornos: ⌥Tab e ⌥Espaço viram ⌘Tab e ⌘Espaço enquanto o ⌥ estiver pressionado, e a opção "Capa com ⌘ e ⌥ trocados" desfaz a troca feita em Ajustes › Teclas Modificadoras, para o ⌘ físico chegar ao Mac como ⌘ sem o iPadOS reconhecer o atalho.
 
+## Teclado na tela
+
+Para quando não há teclado físico. O painel de três dedos tem "Teclado na tela", que abre o teclado do iPadOS por cima da imagem, sem mudar o tamanho da tela do Mac. Com teclado físico conectado, o iPadOS não mostra o teclado na tela.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `text(String)` | 31 | iPad → Mac | texto UTF-8 com prefixo de tamanho u16, de 1 a 1024 bytes (`ControlConstants.maxTextByteCount`) |
+
+Exemplo: `text("ã")` = `1F 00 02 C3 A3`. Texto vazio ou acima do limite falha na decodificação com `invalidTextLength` e fecha a sessão, como qualquer mensagem inválida. Só vale cifrada, na sessão ativa.
+
+- Caractere comum vai como `text`, então o resultado independe do layout de teclado configurado no Mac. O cliente quebra texto longo (ditado, colar) em mensagens de até 1024 bytes, sem cortar caractere (`SoftKeyboard`).
+- Return e backspace vão como `key(usage, isDown)`, aperto e soltura.
+- O host injeta o `text` com `CGEvent(keyboardEventSource:virtualKey:keyDown:)` e `keyboardSetUnicodeString`, aperto e soltura, sem flags, em pedaços de até 20 unidades UTF-16 sem cortar caractere, na mesma fila do teclado físico.
+
 ## Vídeo
 
 - O payload do frame vem em Annex B (start code `00 00 00 01`). O frame-chave traz VPS/SPS/PPS (HEVC) ou SPS/PPS (H.264) antes do slice.
@@ -290,7 +305,7 @@ Ligar pelo menu do Mac ("Ligar câmera do iPad", só habilitado com iPad conecta
 3. Com permissão, o iPad liga a captura e o encoder e manda `cameraStatus(on)`. Se algo falhar, manda `cameraStatus(unavailable)`.
 4. Com `on`, o Mac abre a janela. Com `denied` ou `unavailable`, fecha a porta e mostra o erro no menu.
 
-Ligar pelo botão do iPad: o iPad pede a permissão e manda `cameraStatus(requested)`; o Mac segue do passo 1. Sem permissão, o iPad manda `cameraStatus(denied)` direto. O botão aparece junto com a HUD, no toque com três dedos.
+Ligar pelo botão do iPad: o iPad pede a permissão e manda `cameraStatus(requested)`; o Mac segue do passo 1. Sem permissão, o iPad manda `cameraStatus(denied)` direto. O switch fica no painel aberto pelo toque com três dedos.
 
 Desligar: o menu do Mac manda `cameraOff`, fecha a porta e a janela. O botão do iPad para a captura e manda `cameraStatus(off)`. Quando a sessão cai ou é substituída, os dois lados desligam a câmera, e ela não volta sozinha na reconexão.
 
@@ -395,7 +410,7 @@ Ligar pelo menu do Mac ("Ligar microfone do iPad", habilitado só com o aparelho
 3. Com permissão, o iPad configura a sessão de áudio, liga a captura e o envio e manda `micStatus(on)`. Se algo falhar, manda `micStatus(unavailable)`.
 4. Com `on`, o menu mostra o mic ligado. Com `denied` ou `unavailable`, o Mac fecha a porta, para o player e mostra o erro.
 
-Ligar pelo botão do iPad: o iPad pede a permissão; com ela, manda `micStatus(requested)` e o Mac segue do passo 1. Sem permissão, manda `micStatus(denied)` direto. Sem o BlackHole, o Mac responde `micOff(blackHoleMissing)`, e o iPad mostra "Instale o BlackHole no Mac para usar o microfone do iPad." O botão fica na HUD (toque com três dedos), entre os de som e câmera.
+Ligar pelo botão do iPad: o iPad pede a permissão; com ela, manda `micStatus(requested)` e o Mac segue do passo 1. Sem permissão, manda `micStatus(denied)` direto. Sem o BlackHole, o Mac responde `micOff(blackHoleMissing)`, e o iPad mostra "Instale o BlackHole no Mac para usar o microfone do iPad." O switch fica no painel (toque com três dedos), entre os de som e câmera.
 
 `micOn` repetido com a mesma porta enquanto o mic está ligado: o iPad responde `micStatus(on)` de novo. Com outra porta, troca o destino e responde `on`. O Mac ignora `micStatus(on)` sem listener aberto.
 
@@ -506,7 +521,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 15 |
+| Versão do protocolo (`protocolVersion`) | 16 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
@@ -525,3 +540,4 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo entre pedaços | 10 ms na rede local, 40 ms no Tailscale |
 | Teto da área de transferência | texto 4 MiB, imagem 16 MiB |
 | Polling do pasteboard no Mac | 500 ms |
+| Texto por mensagem `text` | 1...1024 bytes UTF-8 |

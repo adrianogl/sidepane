@@ -29,4 +29,5 @@ enum ControlMessageType: UInt8 {
     case micOn = 28
     case micOff = 29
     case micStatus = 30
+    case text = 31
 }

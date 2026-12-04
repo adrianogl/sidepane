@@ -210,6 +210,8 @@ final class ClientSession {
             server.injectInput(event, from: self)
         case let .key(usage, isDown):
             server.injectKey(usage: usage, isDown: isDown, from: self)
+        case let .text(text):
+            server.injectText(text, from: self)
         case let .nack(frameID, fragments):
             videoSender?.retransmit(frameID: frameID, fragments: fragments)
         case let .lossReport(received, lost):

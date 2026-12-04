@@ -128,7 +128,7 @@ struct HostCard: View {
     private var connectButton: some View {
         if isPrimary {
             Button(action: onConnect) {
-                buttonLabel("Conectar")
+                primaryConnectLabel
                     .foregroundStyle(Color(.systemBackground))
             }
             .buttonStyle(.borderedProminent)
@@ -143,6 +143,23 @@ struct HostCard: View {
                 .buttonBorderShape(.roundedRectangle(radius: UIConstants.hostButtonCornerRadius))
                 .disabled(isConnecting || !target.isAvailable)
         }
+    }
+
+    @ViewBuilder
+    private var primaryConnectLabel: some View {
+        if let startedAt = autoConnectStartedAt {
+            TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                buttonLabel("Conectar em \(autoConnectSecondsLeft(at: context.date, startedAt: startedAt))", showsSpinner: true)
+                    .monospacedDigit()
+            }
+        } else {
+            buttonLabel("Conectar")
+        }
+    }
+
+    private func autoConnectSecondsLeft(at date: Date, startedAt: Date) -> Int {
+        let remaining = AppConstants.autoConnectSeconds - date.timeIntervalSince(startedAt)
+        return max(Int(remaining.rounded(.up)), 1)
     }
 
     private var autoConnectFill: some View {
@@ -165,13 +182,20 @@ struct HostCard: View {
         withAnimation(.linear(duration: AppConstants.autoConnectSeconds - elapsed)) { autoConnectProgress = 1 }
     }
 
-    private func buttonLabel(_ title: String) -> some View {
+    private func buttonLabel(_ title: String, showsSpinner: Bool = false) -> some View {
         ZStack {
-            Text(title)
-                .font(.headline)
-                .opacity(isConnecting ? 0 : 1)
+            HStack(spacing: UIConstants.hostButtonSpinnerSpacing) {
+                if showsSpinner {
+                    ProgressView()
+                        .tint(Color(.systemBackground))
+                }
+                Text(title)
+                    .font(.headline)
+            }
+            .opacity(isConnecting ? 0 : 1)
             if isConnecting {
                 ProgressView()
+                    .tint(isPrimary ? Color(.systemBackground) : nil)
             }
         }
         .frame(maxWidth: .infinity, minHeight: UIConstants.hostButtonLabelHeight)

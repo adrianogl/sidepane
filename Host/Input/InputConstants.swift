@@ -7,6 +7,8 @@ enum InputConstants {
     static let edgeInsetPoints = 1.0
     static let nanosecondsPerSecond = 1_000_000_000.0
     static let minKeyRepeatIntervalSeconds = 0.015
+    static let maxUnicodeStringLength = 20
+    static let unicodeTextVirtualKey: CGKeyCode = 0
     static let gestureEventType: Int64 = 29
     static let gestureIdleTimeout: DispatchTimeInterval = .milliseconds(300)
     static let maxMagnification: Float = 0.5

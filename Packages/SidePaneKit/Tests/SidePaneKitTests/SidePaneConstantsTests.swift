@@ -4,7 +4,7 @@ import Testing
 
 @Test func bonjourServiceTypeMatchesInfoPlist() {
     #expect(SidePaneConstants.bonjourServiceType == "_sidepane._tcp")
-    #expect(SidePaneConstants.protocolVersion == 15)
+    #expect(SidePaneConstants.protocolVersion == 16)
     #expect(SidePaneConstants.displayChangeTimeout == .seconds(5))
 }
 

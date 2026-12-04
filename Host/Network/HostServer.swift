@@ -179,6 +179,11 @@ final class HostServer: @unchecked Sendable {
         keyboard.handle(usage: usage, isDown: isDown)
     }
 
+    func injectText(_ text: String, from session: ClientSession) {
+        guard activeSession === session else { return }
+        keyboard.type(text)
+    }
+
     func setCameraEnabled(_ enabled: Bool) {
         queue.async { [self] in
             if enabled {

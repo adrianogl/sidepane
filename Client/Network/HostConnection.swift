@@ -129,6 +129,13 @@ final class HostConnection: @unchecked Sendable {
         }
     }
 
+    func sendText(_ text: String) {
+        queue.async {
+            guard self.phase == .established else { return }
+            self.send(.text(text))
+        }
+    }
+
     func setCameraEnabled(_ enabled: Bool) {
         queue.async {
             guard self.phase == .established else { return }

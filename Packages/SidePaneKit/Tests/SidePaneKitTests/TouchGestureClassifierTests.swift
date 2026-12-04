@@ -14,7 +14,7 @@ struct TouchGestureClassifierTests {
 
     func startPair(_ c: inout TouchGestureClassifier, span: Double = 100, degrees: Double = 0) {
         _ = c.process(sample(.began, 0, 500, 250))
-        #expect(c.process(pair(.began, 1, 500, 250, span: span, degrees: degrees)).count == 0)
+        #expect(c.process(pair(.began, 1, 500, 250, span: span, degrees: degrees)).events.map(\.kind) == [.touchMove])
     }
 
     func kinds(_ outputs: [GestureOutput]) -> [InputEvent.Kind] {
@@ -82,7 +82,7 @@ struct TouchGestureClassifierTests {
         var c = make()
         _ = c.process(sample(.began, 0, 100, 50))
         let r12 = c.process(sample(.began, 5, 100, 50, 2))
-        #expect(r12.count == 0)
+        #expect(r12.events.map(\.kind) == [.touchMove])
         let out = c.process(sample(.moved, 10, 110, 40, 2)).events
         #expect(out.count == 1)
         #expect(out[0].kind == .scroll && out[0].deltaX == 10 && out[0].deltaY == -10)
@@ -97,7 +97,7 @@ struct TouchGestureClassifierTests {
         _ = c.process(sample(.began, 0, 100, 50))
         _ = c.process(sample(.moved, 10, 150, 50))
         let r15 = c.process(sample(.began, 20, 150, 50, 2))
-        #expect(r15.events.map(\.kind) == [.touchUp])
+        #expect(r15.events.map(\.kind) == [.touchUp, .touchMove])
     }
 
     @Test func fourFingersAreIgnoredUntilAllLift() {
@@ -212,6 +212,31 @@ struct TouchGestureClassifierTests {
         let total = events.reduce(Float(0)) { $0 + $1.deltaX }
         #expect(abs(total - 30) < 0.001)
         #expect(c.process(pair(.ended, 70, 500, 250, span: 100, degrees: -30)).events.map(\.kind) == [.gestureEnd])
+    }
+
+    @Test func rotationWithSpanJitterEmitsOnlyRotate() {
+        var c = make()
+        startPair(&c)
+        var outputs: [GestureOutput] = []
+        for step in 1...8 {
+            let span = step.isMultiple(of: 2) ? 103.0 : 97.0
+            outputs.append(c.process(pair(.moved, UInt64(step * 10), 500, 250, span: span, degrees: Double(-5 * step))))
+        }
+        let all = kinds(outputs)
+        #expect(!all.isEmpty)
+        #expect(all.allSatisfy { $0 == .rotate })
+    }
+
+    @Test func pinchWithAngleDriftEmitsOnlyMagnify() {
+        var c = make()
+        startPair(&c)
+        var outputs: [GestureOutput] = []
+        for step in 1...8 {
+            outputs.append(c.process(pair(.moved, UInt64(step * 10), 500, 250, span: 100 + Double(step) * 8, degrees: Double(-2 * step))))
+        }
+        let all = kinds(outputs)
+        #expect(!all.isEmpty)
+        #expect(all.allSatisfy { $0 == .magnify })
     }
 
     @Test func rotationAcrossHalfTurnDoesNotJump() {

@@ -26,6 +26,11 @@ public struct TouchGestureClassifier: Sendable {
     private var lastAngle = 0.0
     private var rotationTotal = 0.0
     private var isRotating = false
+    private var isRotationGesture = false
+
+    public var isTwoFingerGestureActive: Bool {
+        state == .scrolling || state == .transforming
+    }
 
     public init(viewWidth: Double, viewHeight: Double) {
         self.viewWidth = viewWidth
@@ -67,7 +72,7 @@ public struct TouchGestureClassifier: Sendable {
             if state == .twoFingerPending || state == .scrolling || state == .transforming {
                 return .none
             }
-            let output = closeCurrent(sample.timestamp)
+            let closing = closeCurrent(sample.timestamp).first
             state = .twoFingerPending
             startX = sample.x
             startY = sample.y
@@ -78,7 +83,9 @@ public struct TouchGestureClassifier: Sendable {
             lastAngle = sample.angle
             rotationTotal = 0
             isRotating = false
-            return output
+            isRotationGesture = false
+            let pointerMove = event(.touchMove, sample.x, sample.y, sample.timestamp)
+            return GestureOutput(closing ?? pointerMove, closing == nil ? nil : pointerMove)
         }
         state = .pending
         startX = sample.x
@@ -174,6 +181,9 @@ public struct TouchGestureClassifier: Sendable {
         let isPinch = scaleChange >= InputConstants.pinchMinScaleChange && spanChange > translation
         let isRotation = rotationDegrees >= InputConstants.rotationMinDegrees && arc > translation
         if isPinch || isRotation {
+            let pinchStrength = scaleChange / InputConstants.pinchMinScaleChange
+            let rotationStrength = rotationDegrees / InputConstants.rotationMinDegrees
+            isRotationGesture = isRotation && (!isPinch || rotationStrength > pinchStrength)
             state = .transforming
             return transform(sample, angleDelta: angleDelta)
         }
@@ -189,18 +199,19 @@ public struct TouchGestureClassifier: Sendable {
         if sample.span > 0 {
             lastSpan = sample.span
         }
-        var rotation = 0.0
+        lastX = sample.x
+        lastY = sample.y
+        guard isRotationGesture else {
+            return magnification == 0 ? .none : GestureOutput(event(.magnify, sample.x, sample.y, sample.timestamp, magnification))
+        }
+        let rotation: Double
         if isRotating {
             rotation = -angleDelta * InputConstants.degreesPerRadian
-        } else if abs(rotationTotal) * InputConstants.degreesPerRadian >= InputConstants.rotationMinDegrees {
+        } else {
             isRotating = true
             rotation = -rotationTotal * InputConstants.degreesPerRadian
         }
-        lastX = sample.x
-        lastY = sample.y
-        let magnify = magnification == 0 ? nil : event(.magnify, sample.x, sample.y, sample.timestamp, magnification)
-        let rotate = rotation == 0 ? nil : event(.rotate, sample.x, sample.y, sample.timestamp, rotation)
-        return GestureOutput(magnify ?? rotate, magnify == nil ? nil : rotate)
+        return rotation == 0 ? .none : GestureOutput(event(.rotate, sample.x, sample.y, sample.timestamp, rotation))
     }
 
     private mutating func decideSwipe(_ sample: TouchSample) -> GestureOutput {

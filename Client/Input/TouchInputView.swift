@@ -3,7 +3,7 @@ import QuartzCore
 import SidePaneKit
 import UIKit
 
-final class TouchInputView: UIView, UIPointerInteractionDelegate {
+final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecognizerDelegate {
     var onInput: ((InputEvent) -> Void)?
     var onKey: ((UInt16, Bool) -> Void)?
     var videoSize = CGSize.zero
@@ -14,10 +14,13 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
             remapper.swapsCommandAndOption = swapsCommandAndOption
         }
     }
+    private(set) var didSwipeWithThreeFingers = false
 
     private var classifier = TouchGestureClassifier(viewWidth: 0, viewHeight: 0)
     private var momentum = ScrollMomentum()
     private var activeTouches = Set<UITouch>()
+    private var touchOrder: [UITouch] = []
+    private var trackpadTransform = TrackpadTransform()
     private var pointerTouches = Set<UITouch>()
     private var secondaryPointerTouches = Set<UITouch>()
     private var pressedKeys = Set<UInt16>()
@@ -39,10 +42,28 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []
+        scroll.delegate = self
         addGestureRecognizer(scroll)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        let rotation = UIRotationGestureRecognizer(target: self, action: #selector(rotated(_:)))
+        for recognizer in [pinch, rotation] as [UIGestureRecognizer] {
+            recognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+            recognizer.cancelsTouchesInView = false
+            recognizer.delegate = self
+            addGestureRecognizer(recognizer)
+        }
     }
 
     override var canBecomeFirstResponder: Bool { true }
+
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -87,9 +108,11 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         guard !touches.isEmpty else { return }
         if activeTouches.isEmpty {
             momentum.stop()
+            didSwipeWithThreeFingers = false
             resetClassifierIfResized()
         }
         activeTouches.formUnion(touches)
+        touchOrder.append(contentsOf: touches.filter { !touchOrder.contains($0) }.sorted { $0.timestamp < $1.timestamp })
         feed(.began, timestamp: timestamp(of: touches))
         startDisplayLink()
     }
@@ -107,7 +130,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         guard !touches.isEmpty else { return }
         let timestamp = timestamp(of: touches)
         feed(.ended, timestamp: timestamp)
-        activeTouches.subtract(touches)
+        removeTouches(touches)
         guard activeTouches.isEmpty else { return }
         momentum.release(timestamp: timestamp)
         stopDisplayLinkIfIdle()
@@ -118,7 +141,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         let touches = touches.filter { $0.type != .indirectPointer }
         guard !touches.isEmpty else { return }
         feed(.cancelled, timestamp: timestamp(of: touches))
-        activeTouches.subtract(touches)
+        removeTouches(touches)
         momentum.stop()
         stopDisplayLinkIfIdle()
     }
@@ -130,9 +153,15 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         endPointer(pointerTouches.union(secondaryPointerTouches))
         releaseAllKeys()
         activeTouches.removeAll()
+        touchOrder.removeAll()
         momentum.stop()
         displayLink?.invalidate()
         displayLink = nil
+    }
+
+    private func removeTouches(_ touches: Set<UITouch>) {
+        activeTouches.subtract(touches)
+        touchOrder.removeAll { touches.contains($0) }
     }
 
     private func releaseKeys(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -224,6 +253,36 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
         }
     }
 
+    @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+        guard let phase = Self.phase(of: recognizer) else { return }
+        let point = normalized(recognizer.location(in: self))
+        let event = trackpadTransform.pinch(phase, scale: Double(recognizer.scale), x: point.x, y: point.y, timestamp: uptimeNanoseconds())
+        sendTrackpad(event)
+    }
+
+    @objc private func rotated(_ recognizer: UIRotationGestureRecognizer) {
+        guard let phase = Self.phase(of: recognizer) else { return }
+        let point = normalized(recognizer.location(in: self))
+        let event = trackpadTransform.rotation(phase, radians: Double(recognizer.rotation), x: point.x, y: point.y, timestamp: uptimeNanoseconds())
+        sendTrackpad(event)
+    }
+
+    private func sendTrackpad(_ event: InputEvent?) {
+        guard let event else { return }
+        momentum.stop()
+        onInput?(event)
+    }
+
+    private static func phase(of recognizer: UIGestureRecognizer) -> TouchPhase? {
+        switch recognizer.state {
+        case .began: .began
+        case .changed: .moved
+        case .ended: .ended
+        case .cancelled, .failed: .cancelled
+        default: nil
+        }
+    }
+
     private func normalized(_ location: CGPoint) -> (x: Float, y: Float) {
         let rect = videoRect
         guard rect.width > 0, rect.height > 0 else { return (0, 0) }
@@ -246,19 +305,39 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate {
             let location = touch.location(in: self)
             return CGPoint(x: partial.x + location.x, y: partial.y + location.y)
         }
+        let center = CGPoint(x: sum.x / count, y: sum.y / count)
+        let span = activeTouches.reduce(0.0) { partial, touch in
+            let location = touch.location(in: self)
+            return partial + Double(hypot(location.x - center.x, location.y - center.y))
+        } / Double(count)
         let sample = TouchSample(
             phase: phase,
             timestamp: timestamp,
-            x: Double(sum.x / count - rect.minX),
-            y: Double(sum.y / count - rect.minY),
-            touchCount: activeTouches.count
+            x: Double(center.x - rect.minX),
+            y: Double(center.y - rect.minY),
+            touchCount: activeTouches.count,
+            span: span,
+            angle: firstPairAngle()
         )
         send(classifier.process(sample))
     }
 
+    private func firstPairAngle() -> Double {
+        let pair = touchOrder.prefix(2).map { $0.location(in: self) }
+        guard pair.count == 2 else { return 0 }
+        return Double(atan2(pair[1].y - pair[0].y, pair[1].x - pair[0].x))
+    }
+
     private func send(_ output: GestureOutput) {
         for event in output.events {
-            momentum.track(event)
+            switch event.kind {
+            case .magnify, .rotate:
+                momentum.stop()
+            case .spaceSwipe:
+                didSwipeWithThreeFingers = true
+            default:
+                momentum.track(event)
+            }
             onInput?(event)
         }
     }

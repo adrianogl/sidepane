@@ -19,6 +19,10 @@ private let sampleMessages: [ControlMessage] = [
     .input(InputEvent(kind: .touchDown, x: 0.25, y: 0.75, timestamp: 1)),
     .input(InputEvent(kind: .scroll, x: 0.5, y: 0.5, deltaX: -12.5, deltaY: 33.25, timestamp: 99)),
     .input(InputEvent(kind: .secondaryClick, x: 1, y: 0, timestamp: .max)),
+    .input(InputEvent(kind: .magnify, x: 0.4, y: 0.6, deltaX: -0.125, timestamp: 5)),
+    .input(InputEvent(kind: .rotate, x: 0.4, y: 0.6, deltaX: 12.5, timestamp: 6)),
+    .input(InputEvent(kind: .gestureEnd, x: 0.4, y: 0.6, timestamp: 7)),
+    .input(InputEvent(kind: .spaceSwipe, x: 0.5, y: 0.5, deltaX: -1, timestamp: 8)),
     .bye(.closing),
     .bye(.unknownDevice),
     .bye(.unsupportedVersion),
@@ -80,6 +84,19 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func unknownTypeThrows() {
         #expect(throws: ControlMessageError.unknownType(0xEE)) { try ControlMessage(decoding: Data([0xEE])) }
+    }
+
+    @Test(arguments: InputEvent.Kind.allCases)
+    func everyInputKindHasTwentyFiveBytePayload(_ kind: InputEvent.Kind) {
+        let encoded = ControlMessage.input(InputEvent(kind: kind, x: 0.5, y: 0.5, deltaX: 0.1, deltaY: -1, timestamp: 9)).encoded()
+        #expect(encoded.count == 26)
+        #expect(encoded[1] == kind.rawValue)
+    }
+
+    @Test func firstUnreservedInputKindThrows() {
+        var encoded = ControlMessage.input(InputEvent(kind: .spaceSwipe, x: 0, y: 0, timestamp: 0)).encoded()
+        encoded[1] = 10
+        #expect(throws: ControlMessageError.unknownInputKind(10)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func unknownInputKindThrows() {

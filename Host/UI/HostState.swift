@@ -14,6 +14,7 @@ final class HostState {
     private(set) var isAudioOn = false
     private(set) var audioWarning: String?
     private(set) var clipboardNotice: String?
+    private(set) var spaceShortcutsWarning: String?
 
     var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
@@ -89,6 +90,7 @@ final class HostState {
             VirtualDisplaySelfTest.run(output: URL(fileURLWithPath: path))
             return
         }
+        showSpaceShortcutsWarning(!SymbolicHotKeys.areSpaceShortcutsEnabled())
         #if DEBUG
         autoAcceptsPairing = defaults.bool(forKey: HostUIConstants.autoAcceptPairingArgument)
         #endif
@@ -331,6 +333,8 @@ final class HostState {
             clipboard.sessionEnded()
         case .clipboard(let item):
             clipboard.apply(item)
+        case .spaceShortcuts(let enabled):
+            showSpaceShortcutsWarning(!enabled)
         case .displayRequested(let requested):
             resizeDisplay(to: requested)
         case .camera(let cameraStatus):
@@ -340,6 +344,12 @@ final class HostState {
         case .listenerFailed:
             lastError = "O iPad não consegue achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
+    }
+
+    private func showSpaceShortcutsWarning(_ isShown: Bool) {
+        spaceShortcutsWarning = isShown
+            ? "Para trocar de Space pelo iPad, ligue os atalhos do Mission Control em Ajustes do Sistema › Teclado › Atalhos de Teclado."
+            : nil
     }
 
     private func handleCamera(_ cameraStatus: CameraStatus) {

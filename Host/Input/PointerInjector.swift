@@ -16,9 +16,16 @@ final class PointerInjector {
     private var lastTrustCheck: UInt64 = 0
     private var didLogUntrusted = false
     private var didLogNoDisplay = false
+    private let gestures: GestureInjector
+    private let spaces = SpaceShortcutInjector()
+
+    init(queue: DispatchQueue) {
+        gestures = GestureInjector(queue: queue)
+    }
 
     func setDisplay(_ displayID: CGDirectDisplayID?) {
         releaseButton()
+        endGestures()
         self.displayID = displayID
         didLogNoDisplay = false
         NSLog("SidePane: input display %@", displayID.map { String($0) } ?? "none")
@@ -60,7 +67,19 @@ final class PointerInjector {
             post(.rightMouseUp, at: point, button: .right)
         case .scroll:
             postScroll(deltaX: event.deltaX, deltaY: event.deltaY)
+        case .magnify:
+            gestures.magnify(event.deltaX, at: point)
+        case .rotate:
+            gestures.rotate(event.deltaX, at: point)
+        case .gestureEnd:
+            gestures.endAll()
+        case .spaceSwipe:
+            spaces.swipe(deltaX: event.deltaX, deltaY: event.deltaY, at: point)
         }
+    }
+
+    func endGestures() {
+        gestures.endAll()
     }
 
     func releaseButton() {

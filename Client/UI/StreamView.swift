@@ -18,7 +18,7 @@ struct StreamView: View {
             DisplayView(view: displayView)
             TouchInputOverlay(view: touchInputView)
             TelemetryHUD(telemetry: telemetry)
-            ThreeFingerTap { telemetry.toggle() }
+            ThreeFingerTap(isSuppressed: { touchInputView.didSwipeWithThreeFingers }) { telemetry.toggle() }
             StreamOverlay(
                 showsButtons: telemetry.isVisible && !status.isReconnecting,
                 isCameraOn: isCameraOn,

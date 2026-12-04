@@ -15,7 +15,7 @@ final class HostServer: @unchecked Sendable {
     private(set) var machineDetails = MachineDetails.empty
     var audioDisplayID: CGDirectDisplayID? { audioDisplayLock.withLock { inputDisplayID } }
     private let onEvent: (HostServerEvent) -> Void
-    private let pointer = PointerInjector()
+    private lazy var pointer = PointerInjector(queue: queue)
     private lazy var keyboard = KeyboardInjector(queue: queue)
     private let senderLock = NSLock()
     private let audioDisplayLock = NSLock()
@@ -29,6 +29,7 @@ final class HostServer: @unchecked Sendable {
     private var pairingSession: ClientSession?
     private var isPairingWindowOpen = false
     private(set) var isClipboardEnabled = false
+    private var didCheckSpaceShortcuts = false
 
     init(
         identity: HostIdentity,
@@ -103,6 +104,10 @@ final class HostServer: @unchecked Sendable {
 
     func injectInput(_ event: InputEvent, from session: ClientSession) {
         guard activeSession === session else { return }
+        if event.kind == .spaceSwipe, !didCheckSpaceShortcuts {
+            didCheckSpaceShortcuts = true
+            onEvent(.spaceShortcuts(enabled: SymbolicHotKeys.areSpaceShortcutsEnabled()))
+        }
         pointer.inject(event)
     }
 
@@ -209,9 +214,11 @@ final class HostServer: @unchecked Sendable {
     func sessionAuthenticated(_ session: ClientSession, sender: VideoSender) {
         let previous = activeSession
         activeSession = session
+        didCheckSpaceShortcuts = false
         senderLock.withLock { activeSender = sender }
         if let previous, previous !== session {
             pointer.releaseButton()
+            pointer.endGestures()
             keyboard.releaseAll()
             previous.close(bye: .closing)
         }
@@ -234,6 +241,7 @@ final class HostServer: @unchecked Sendable {
         guard activeSession === session else { return }
         activeSession = nil
         pointer.releaseButton()
+        pointer.endGestures()
         keyboard.releaseAll()
         senderLock.withLock { activeSender = nil }
         pipeline?.stop()

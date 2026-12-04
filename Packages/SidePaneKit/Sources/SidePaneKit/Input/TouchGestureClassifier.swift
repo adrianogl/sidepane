@@ -1,10 +1,15 @@
+import Foundation
+
 public struct TouchGestureClassifier: Sendable {
     private enum State: Sendable {
         case idle
         case pending
         case dragging
         case longPressed
+        case twoFingerPending
         case scrolling
+        case transforming
+        case threeFingerPending
         case ignored
     }
 
@@ -16,6 +21,11 @@ public struct TouchGestureClassifier: Sendable {
     private var startTime: UInt64 = 0
     private var lastX = 0.0
     private var lastY = 0.0
+    private var startSpan = 0.0
+    private var lastSpan = 0.0
+    private var lastAngle = 0.0
+    private var rotationTotal = 0.0
+    private var isRotating = false
 
     public init(viewWidth: Double, viewHeight: Double) {
         self.viewWidth = viewWidth
@@ -39,18 +49,35 @@ public struct TouchGestureClassifier: Sendable {
 
     private mutating func began(_ sample: TouchSample) -> GestureOutput {
         if sample.touchCount >= InputConstants.ignoredTouchCount {
-            let output = releaseIfDragging(sample.timestamp)
+            let output = closeCurrent(sample.timestamp)
             state = .ignored
             return output
         }
-        if state == .ignored {
+        if state == .ignored || state == .threeFingerPending {
             return .none
         }
+        if sample.touchCount >= InputConstants.swipeTouchCount {
+            let output = closeCurrent(sample.timestamp)
+            state = .threeFingerPending
+            startX = sample.x
+            startY = sample.y
+            return output
+        }
         if sample.touchCount >= 2 {
-            let output = releaseIfDragging(sample.timestamp)
-            state = .scrolling
+            if state == .twoFingerPending || state == .scrolling || state == .transforming {
+                return .none
+            }
+            let output = closeCurrent(sample.timestamp)
+            state = .twoFingerPending
+            startX = sample.x
+            startY = sample.y
             lastX = sample.x
             lastY = sample.y
+            startSpan = sample.span
+            lastSpan = sample.span
+            lastAngle = sample.angle
+            rotationTotal = 0
+            isRotating = false
             return output
         }
         state = .pending
@@ -66,6 +93,14 @@ public struct TouchGestureClassifier: Sendable {
         switch state {
         case .idle, .longPressed, .ignored:
             return .none
+        case .twoFingerPending:
+            let angleDelta = trackRotation(sample.angle)
+            return decideTwoFingers(sample, angleDelta: angleDelta)
+        case .transforming:
+            let angleDelta = trackRotation(sample.angle)
+            return transform(sample, angleDelta: angleDelta)
+        case .threeFingerPending:
+            return decideSwipe(sample)
         case .scrolling:
             let dx = sample.x - lastX
             let dy = sample.y - lastY
@@ -100,8 +135,10 @@ public struct TouchGestureClassifier: Sendable {
         let current = state
         state = .idle
         switch current {
-        case .idle, .longPressed, .scrolling, .ignored:
+        case .idle, .longPressed, .twoFingerPending, .scrolling, .threeFingerPending, .ignored:
             return .none
+        case .transforming:
+            return GestureOutput(event(.gestureEnd, lastX, lastY, sample.timestamp))
         case .dragging:
             return GestureOutput(event(.touchUp, sample.x, sample.y, sample.timestamp))
         case .pending:
@@ -116,13 +153,80 @@ public struct TouchGestureClassifier: Sendable {
     }
 
     private mutating func cancelled(_ sample: TouchSample) -> GestureOutput {
-        let output = releaseIfDragging(sample.timestamp)
+        let output = closeCurrent(sample.timestamp)
         state = .idle
         return output
     }
 
-    private func releaseIfDragging(_ timestamp: UInt64) -> GestureOutput {
-        state == .dragging ? GestureOutput(event(.touchUp, lastX, lastY, timestamp)) : .none
+    private mutating func trackRotation(_ angle: Double) -> Double {
+        let delta = AngleDelta.between(lastAngle, angle)
+        lastAngle = angle
+        rotationTotal += delta
+        return delta
+    }
+
+    private mutating func decideTwoFingers(_ sample: TouchSample, angleDelta: Double) -> GestureOutput {
+        let translation = hypot(sample.x - startX, sample.y - startY)
+        let spanChange = abs(sample.span - startSpan)
+        let scaleChange = startSpan > 0 ? spanChange / startSpan : 0
+        let arc = abs(rotationTotal) * sample.span
+        let rotationDegrees = abs(rotationTotal) * InputConstants.degreesPerRadian
+        let isPinch = scaleChange >= InputConstants.pinchMinScaleChange && spanChange > translation
+        let isRotation = rotationDegrees >= InputConstants.rotationMinDegrees && arc > translation
+        if isPinch || isRotation {
+            state = .transforming
+            return transform(sample, angleDelta: angleDelta)
+        }
+        guard translation >= InputConstants.twoFingerSlopPoints, translation > spanChange, translation > arc else { return .none }
+        state = .scrolling
+        lastX = sample.x
+        lastY = sample.y
+        return GestureOutput(event(.scroll, sample.x, sample.y, sample.timestamp, sample.x - startX, sample.y - startY))
+    }
+
+    private mutating func transform(_ sample: TouchSample, angleDelta: Double) -> GestureOutput {
+        let magnification = lastSpan > 0 && sample.span > 0 ? sample.span / lastSpan - 1 : 0
+        if sample.span > 0 {
+            lastSpan = sample.span
+        }
+        var rotation = 0.0
+        if isRotating {
+            rotation = -angleDelta * InputConstants.degreesPerRadian
+        } else if abs(rotationTotal) * InputConstants.degreesPerRadian >= InputConstants.rotationMinDegrees {
+            isRotating = true
+            rotation = -rotationTotal * InputConstants.degreesPerRadian
+        }
+        lastX = sample.x
+        lastY = sample.y
+        let magnify = magnification == 0 ? nil : event(.magnify, sample.x, sample.y, sample.timestamp, magnification)
+        let rotate = rotation == 0 ? nil : event(.rotate, sample.x, sample.y, sample.timestamp, rotation)
+        return GestureOutput(magnify ?? rotate, magnify == nil ? nil : rotate)
+    }
+
+    private mutating func decideSwipe(_ sample: TouchSample) -> GestureOutput {
+        let dx = sample.x - startX
+        let dy = sample.y - startY
+        guard hypot(dx, dy) >= InputConstants.swipeMinPoints else { return .none }
+        if abs(dx) >= abs(dy) * InputConstants.swipeAxisRatio {
+            state = .ignored
+            return GestureOutput(event(.spaceSwipe, startX, startY, sample.timestamp, dx < 0 ? -1 : 1, 0))
+        }
+        if abs(dy) >= abs(dx) * InputConstants.swipeAxisRatio {
+            state = .ignored
+            return GestureOutput(event(.spaceSwipe, startX, startY, sample.timestamp, 0, dy < 0 ? -1 : 1))
+        }
+        return .none
+    }
+
+    private func closeCurrent(_ timestamp: UInt64) -> GestureOutput {
+        switch state {
+        case .dragging:
+            return GestureOutput(event(.touchUp, lastX, lastY, timestamp))
+        case .transforming:
+            return GestureOutput(event(.gestureEnd, lastX, lastY, timestamp))
+        default:
+            return .none
+        }
     }
 
     private func event(

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 enum InputConstants {
@@ -6,4 +7,18 @@ enum InputConstants {
     static let edgeInsetPoints = 1.0
     static let nanosecondsPerSecond = 1_000_000_000.0
     static let minKeyRepeatIntervalSeconds = 0.015
+    static let gestureEventType: Int64 = 29
+    static let gestureIdleTimeout: DispatchTimeInterval = .milliseconds(300)
+    static let maxMagnification: Float = 0.5
+    static let maxRotationDegrees: Float = 45
+    static let spaceSwipeMinIntervalNanoseconds: UInt64 = 300_000_000
+    static let controlKeyCode: CGKeyCode = 59
+    static let leftArrowKeyCode: CGKeyCode = 123
+    static let rightArrowKeyCode: CGKeyCode = 124
+    static let downArrowKeyCode: CGKeyCode = 125
+    static let upArrowKeyCode: CGKeyCode = 126
+    static let symbolicHotKeysSuite = "com.apple.symbolichotkeys"
+    static let symbolicHotKeysKey = "AppleSymbolicHotKeys"
+    static let symbolicHotKeyEnabledKey = "enabled"
+    static let spaceShortcutHotKeyIDs = [79, 81, 32, 33]
 }

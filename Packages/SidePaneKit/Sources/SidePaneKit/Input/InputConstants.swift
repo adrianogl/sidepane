@@ -1,7 +1,14 @@
 enum InputConstants {
     static let slopPoints = 6.0
     static let longPressNanoseconds: UInt64 = 500_000_000
-    static let ignoredTouchCount = 3
+    static let swipeTouchCount = 3
+    static let ignoredTouchCount = 4
+    static let twoFingerSlopPoints = 8.0
+    static let pinchMinScaleChange = 0.06
+    static let rotationMinDegrees = 12.0
+    static let swipeMinPoints = 60.0
+    static let swipeAxisRatio = 1.5
+    static let degreesPerRadian = 180.0 / Double.pi
     static let nanosecondsPerSecond = 1_000_000_000.0
     static let nanosecondsPerMillisecond = 1_000_000.0
     static let momentumMaxSampleGapNanoseconds: UInt64 = 100_000_000

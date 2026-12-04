@@ -43,6 +43,10 @@ struct MenuBarView: View {
         if let clipboardNotice = state.clipboardNotice {
             Text(clipboardNotice)
         }
+        if let spaceShortcutsWarning = state.spaceShortcutsWarning {
+            Divider()
+            Text(spaceShortcutsWarning)
+        }
         Divider()
         Button("Parear iPad…") {
             state.openPairing()

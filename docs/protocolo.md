@@ -94,14 +94,24 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 | `touchUp` | 3 | Fim do toque ou do arrasto | `leftMouseUp` |
 | `scroll` | 4 | Dois dedos, e a inércia depois de soltar | scroll em pixels, `wheel1 = deltaY`, `wheel2 = deltaX` |
 | `secondaryClick` | 5 | Toque longo (500 ms) | `rightMouseDown` + `rightMouseUp` |
+| `magnify` | 6 | Pinça com dois dedos (tela ou trackpad) | Gesto de ampliação: `began` no primeiro evento do gesto, `changed` nos seguintes |
+| `rotate` | 7 | Rotação com dois dedos (tela ou trackpad) | Gesto de rotação, com as mesmas fases do `magnify` |
+| `gestureEnd` | 8 | Fim da pinça ou da rotação (dedos saem, toque cancelado, terceiro dedo chega) | `ended` da ampliação e da rotação abertas |
+| `spaceSwipe` | 9 | Três dedos com deslocamento | Atalho do Mission Control com control (ver abaixo) |
 
 - `x` e `y` são normalizados de 0 a 1 sobre a área onde o vídeo aparece no iPad, sem as faixas pretas do `resizeAspect`. O cliente calcula essa área a partir do tamanho do `helloAck`.
-- `deltaX` e `deltaY` só existem no `scroll`: deslocamento dos dedos em pontos da área do vídeo, no sentido do dedo (rolagem natural). Como a tela virtual tem o mesmo tamanho em pontos do iPad, o host usa o valor direto, acumulando a fração entre eventos. A inércia é calculada no cliente, que continua mandando `scroll` com velocidade decrescente depois que os dedos saem da tela; um toque novo interrompe.
+- No `scroll`, `deltaX` e `deltaY` são o deslocamento dos dedos em pontos da área do vídeo, no sentido do dedo (rolagem natural). Como a tela virtual tem o mesmo tamanho em pontos do iPad, o host usa o valor direto, acumulando a fração entre eventos. A inércia é calculada no cliente, que continua mandando `scroll` com velocidade decrescente depois que os dedos saem da tela; um toque novo interrompe.
 - `timestamp` está na base de relógio do cliente. O host usa só para contar cliques seguidos (duplo clique) com o intervalo de duplo clique do macOS.
-- Toques com três dedos ou mais não geram evento: soltam o botão se havia arrasto e ficam ignorados até todos os dedos saírem. Toque cancelado pelo sistema também solta o botão.
+- Dois dedos ficam pendentes até uma medida passar do limiar: translação do centro de 8 pt vira `scroll` (o primeiro leva o deslocamento todo desde o início); variação de 6% na distância entre os dedos, ou rotação de 12°, vira pinça ou rotação, desde que a medida em pontos seja maior que a translação. A decisão fica travada até todos os dedos saírem.
+- No `magnify`, `deltaX` é a magnificação deste evento (`novaEscala/escalaAnterior − 1`). No `rotate`, `deltaX` são os graus deste evento, anti-horário positivo (convenção do `NSEvent`). O `rotate` só começa depois que a rotação acumulada passa de 12°, e o primeiro leva tudo o que acumulou. `deltaY` vale 0 nos dois.
+- A fase do gesto é implícita: o host abre a ampliação ou a rotação no primeiro `magnify` ou `rotate` depois de um `gestureEnd` e manda `changed` nos seguintes. Sem `magnify` nem `rotate` por 300 ms, o host fecha os gestos abertos com `ended`. O host descarta `magnify` com `|deltaX| > 0,5` e `rotate` com `|deltaX| > 45`.
+- Antes de abrir o gesto, o host move o cursor para o ponto da pinça, porque o gesto vai para a janela sob o cursor. A injeção usa um `CGEvent` com campos privados do CGS (55 = 29, 110 = 8 ou 5, 113 ampliação, 114 rotação, 132 fase) em `.cghidEventTap`. É API não documentada e pode quebrar numa atualização do macOS.
+- Três dedos que se deslocam 60 pt, com o eixo dominante pelo menos 1,5 vez o outro, mandam um `spaceSwipe` e ficam ignorados até todos os dedos saírem. `x`, `y` é o centro inicial. `deltaX` é −1 (esquerda) ou +1 (direita) e `deltaY` é −1 (cima) ou +1 (baixo), um dos dois sempre 0; outro vetor é ignorado. Três dedos com um toque rápido, sem deslocamento, não mandam nada e abrem a HUD do cliente. Quatro dedos ou mais não geram evento.
+- O host traduz o `spaceSwipe` em atalho de teclado no sentido do macOS: dedos para a esquerda mandam Ctrl+→ (Space da direita), para a direita Ctrl+←, para cima Ctrl+↑ (Mission Control) e para baixo Ctrl+↓ (janelas do app). Antes, move o cursor até o ponto do swipe para a ação cair na tela do iPad, e ignora swipe repetido em menos de 300 ms. O host lê os IDs 79, 81, 32 e 33 de `com.apple.symbolichotkeys` na abertura e no primeiro `spaceSwipe` da sessão; com algum desligado, o menu avisa.
+- Um terceiro dedo durante a pinça manda `gestureEnd`. Um dedo a mais durante um arrasto solta o botão. Toque cancelado pelo sistema também solta o botão e fecha a pinça.
 - O host mapeia para `CGDisplayBounds` da tela virtual. Com `-synthetic YES` não há tela para mapear e o input é descartado.
 - No primeiro `input`, o host pede a permissão de Acessibilidade (`AXIsProcessTrustedWithOptions`) sem bloquear. Sem permissão, descarta o evento, loga uma vez e confere de novo a cada 2 s.
-- Quando a sessão ativa fecha com o botão apertado, o host manda `leftMouseUp`.
+- Quando a sessão ativa fecha ou é trocada, o host manda `leftMouseUp` se o botão estava apertado e `ended` dos gestos abertos.
 
 ### Trackpad
 
@@ -111,6 +121,16 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - Clique primário manda `touchDown`, `touchMove` enquanto arrasta e `touchUp`.
 - Clique secundário (dois dedos ou com control) manda `secondaryClick` no começo do clique.
 - Rolagem com dois dedos manda `scroll` com o deslocamento do gesto, com a mesma inércia do toque.
+- Pinça e rotação no trackpad chegam por `UIPinchGestureRecognizer` e `UIRotationGestureRecognizer` (só toque indireto) e mandam `magnify` e `rotate` com a variação de escala e de ângulo de cada evento, na posição do cursor. Quando os dois terminam, um único `gestureEnd`.
+- O swipe de três dedos no trackpad não chega ao app (o iPadOS usa para a Home e o alternador de apps).
+
+### Apps testados com o gesto sintético (macOS 27.2)
+
+| App | Ampliação | Rotação |
+|---|---|---|
+| Preview | amplia e reduz no ponto do cursor | gira (o Preview arredonda para 90° no fim) |
+| Safari | amplia | não testado |
+| Mapas | não testado (abertura do app presa no pedido de localização) | não testado |
 
 ## Teclado
 
@@ -316,7 +336,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 10 |
+| Versão do protocolo (`protocolVersion`) | 11 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

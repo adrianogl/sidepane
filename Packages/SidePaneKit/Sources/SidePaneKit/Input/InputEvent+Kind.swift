@@ -5,5 +5,9 @@ extension InputEvent {
         case touchUp = 3
         case scroll = 4
         case secondaryClick = 5
+        case magnify = 6
+        case rotate = 7
+        case gestureEnd = 8
+        case spaceSwipe = 9
     }
 }

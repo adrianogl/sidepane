@@ -23,7 +23,9 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var isCameraOn = false
     @Published private(set) var cameraPreviewSession: AVCaptureSession?
-    @Published private(set) var isAudioOn = false
+    @Published private(set) var isAudioOn = false {
+        didSet { updateVolumeForwarding() }
+    }
     @Published private(set) var isMicOn = false
     @Published private(set) var streamNotice: String?
     @Published private(set) var isKeyboardOpen = false
@@ -251,6 +253,14 @@ final class AppModel: ObservableObject {
         _ = softKeyboardView.resignFirstResponder()
     }
 
+    private func updateVolumeForwarding() {
+        if connectionPath != nil, !isAudioOn {
+            volumeForwarder.start(in: touchInputView)
+        } else {
+            volumeForwarder.stop()
+        }
+    }
+
     func disconnect() {
         closeKeyboard()
         connectionPath = nil
@@ -434,7 +444,7 @@ final class AppModel: ObservableObject {
             }
             connectionPath = link(for: sender.endpoint, address: address)
             connectedArtwork = store.artwork(for: host.fingerprint)
-            volumeForwarder.start()
+            updateVolumeForwarding()
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
         case let .hostDetails(fingerprint, modelName, tailscaleName, artwork):
             store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)

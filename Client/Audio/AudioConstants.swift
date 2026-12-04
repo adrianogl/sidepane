@@ -4,6 +4,10 @@ import Foundation
 enum AudioConstants {
     static let volumeUpUsage: UInt16 = 0x80
     static let volumeDownUsage: UInt16 = 0x81
+    static let pinnedVolume: Float = 0.5
+    static let volumeChangeTolerance: Float = 0.001
+    static let volumeResetDelay: DispatchTimeInterval = .milliseconds(50)
+    static let volumeViewAlpha: CGFloat = 0.01
     static let queueLabel = "dev.aglv.sidepane.audio"
     static let engineQueueLabel = "dev.aglv.sidepane.audio.engine"
     static let ioBufferDuration: TimeInterval = 0.005

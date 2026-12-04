@@ -64,6 +64,16 @@ private let sampleMessages: [ControlMessage] = [
     .displayChange(sequence: .max, display: ipadAir13),
     .displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732),
     .displayChanged(sequence: 0, displayWidth: 2732, displayHeight: 2048),
+    .micOn(port: 52_001),
+    .micOn(port: .max),
+    .micOff(reason: .stopped),
+    .micOff(reason: .blackHoleMissing),
+    .micOff(reason: .outputFailed),
+    .micStatus(.off),
+    .micStatus(.requested),
+    .micStatus(.on),
+    .micStatus(.denied),
+    .micStatus(.unavailable),
 ]
 
 @Suite struct ControlMessageTests {
@@ -181,6 +191,41 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.clipboardChunk(transferID: 1, offset: 0x0000_8000, data: Data([9, 8])).encoded() == Data([24, 0, 0, 0, 1, 0, 0, 0x80, 0, 0, 2, 9, 8]))
         #expect(ControlMessage.clipboardSync(enabled: true).encoded() == Data([25, 1]))
         #expect(ControlMessage.clipboardSync(enabled: false).encoded() == Data([25, 0]))
+    }
+
+    @Test func micMessagesUseTypesTwentyEightToThirty() {
+        #expect(ControlMessage.micOn(port: 52_001).encoded() == Data([0x1C, 0xCB, 0x21]))
+        #expect(ControlMessage.micOff(reason: .blackHoleMissing).encoded() == Data([0x1D, 0x01]))
+        #expect(ControlMessage.micStatus(.on).encoded() == Data([0x1E, 0x02]))
+    }
+
+    @Test(arguments: MicStatus.allCases)
+    func everyMicStatusRoundTrips(_ status: MicStatus) throws {
+        #expect(try ControlMessage(decoding: ControlMessage.micStatus(status).encoded()) == .micStatus(status))
+    }
+
+    @Test(arguments: MicOffReason.allCases)
+    func everyMicOffReasonRoundTrips(_ reason: MicOffReason) throws {
+        #expect(try ControlMessage(decoding: ControlMessage.micOff(reason: reason).encoded()) == .micOff(reason: reason))
+    }
+
+    @Test func micStatusAndReasonValuesMatchProtocol() {
+        #expect(MicStatus.allCases.map(\.rawValue) == [0, 1, 2, 3, 4])
+        #expect(MicOffReason.allCases.map(\.rawValue) == [0, 1, 2])
+    }
+
+    @Test func unknownMicStatusThrows() {
+        #expect(throws: ControlMessageError.unknownMicStatus(5)) { try ControlMessage(decoding: Data([0x1E, 5])) }
+    }
+
+    @Test func unknownMicOffReasonThrows() {
+        #expect(throws: ControlMessageError.unknownMicOffReason(3)) { try ControlMessage(decoding: Data([0x1D, 3])) }
+    }
+
+    @Test func micMessagesRejectTrailingBytes() {
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: Data([0x1C, 0xCB, 0x21, 0x00])) }
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: Data([0x1D, 0x01, 0x00])) }
+        #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: Data([0x1E, 0x02, 0x00])) }
     }
 
     @Test func displayMessagesUseTypesTwentySixAndTwentySeven() {

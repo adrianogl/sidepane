@@ -28,4 +28,7 @@ public enum ControlMessage: Sendable, Equatable {
     case clipboardSync(enabled: Bool)
     case displayChange(sequence: UInt16, display: ClientDisplay)
     case displayChanged(sequence: UInt16, displayWidth: UInt16, displayHeight: UInt16)
+    case micOn(port: UInt16)
+    case micOff(reason: MicOffReason)
+    case micStatus(MicStatus)
 }

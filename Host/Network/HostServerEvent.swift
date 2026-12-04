@@ -11,6 +11,7 @@ enum HostServerEvent: Sendable {
     case displayChangeRequested(DisplayChangeRequest)
     case camera(CameraStatus)
     case audio(HostAudioState)
+    case mic(HostMicState)
     case clipboard(ClipboardItem)
     case spaceShortcuts(enabled: Bool)
 }

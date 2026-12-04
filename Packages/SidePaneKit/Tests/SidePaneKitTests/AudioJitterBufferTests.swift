@@ -1,5 +1,5 @@
 import Testing
-@testable import SidePane
+@testable import SidePaneKit
 
 private func filled(_ sequences: [UInt32], target: Int = 3, minimum: Int = 2, maximum: Int = 8) -> AudioJitterBuffer<UInt32> {
     var buffer = AudioJitterBuffer<UInt32>(targetDepth: target, minimumDepth: minimum, maximumDepth: maximum)
@@ -85,7 +85,7 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
 @Test func returnsToBufferingAfterLongSilence() {
     var buffer = filled([10, 11, 12])
     for _ in 0..<3 { _ = buffer.next() }
-    for _ in 0...AudioConstants.maxConcealedFrames { _ = buffer.next() }
+    for _ in 0...AudioJitterConstants.maxConcealedFrames { _ = buffer.next() }
     #expect(buffer.isBuffering)
     #expect(isWaiting(buffer.next()))
 }
@@ -95,17 +95,17 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
     _ = buffer.next()
     _ = buffer.next()
     _ = buffer.next()
-    let burstEnd = UInt32(13 + AudioConstants.maxConcealedFrames + 5)
+    let burstEnd = UInt32(13 + AudioJitterConstants.maxConcealedFrames + 5)
     _ = buffer.insert(burstEnd, sequence: burstEnd)
-    for _ in 0...AudioConstants.maxConcealedFrames { #expect(isMissing(buffer.next())) }
+    for _ in 0...AudioJitterConstants.maxConcealedFrames { #expect(isMissing(buffer.next())) }
     #expect(played(buffer.next()) == burstEnd)
 }
 
 @Test func skipsAFrameWhenBufferStaysTooDeep() {
-    let deep = (0..<UInt32(3 + AudioConstants.catchUpMarginFrames + 1)).map { $0 }
+    let deep = (0..<UInt32(3 + AudioJitterConstants.catchUpMarginFrames + 1)).map { $0 }
     var buffer = filled(deep, target: 3, minimum: 2, maximum: 20)
     var next = UInt32(deep.count)
-    for _ in 0..<(AudioConstants.catchUpAfterFrames - 1) {
+    for _ in 0..<(AudioJitterConstants.catchUpAfterFrames - 1) {
         _ = buffer.next()
         _ = buffer.insert(next, sequence: next)
         next += 1
@@ -118,7 +118,7 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
 @Test func lowersTargetAfterLongStretchWithoutUnderrun() {
     var buffer = filled([0, 1, 2, 3], target: 4, minimum: 2, maximum: 8)
     var next: UInt32 = 4
-    for _ in 0..<AudioConstants.relaxAfterFrames {
+    for _ in 0..<AudioJitterConstants.relaxAfterFrames {
         _ = buffer.next()
         _ = buffer.insert(next, sequence: next)
         next += 1
@@ -138,7 +138,7 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
 @Test func largeJumpAheadResynchronizes() {
     var buffer = filled([10, 11, 12])
     _ = buffer.next()
-    let far = 11 + AudioConstants.resyncDistanceFrames
+    let far = 11 + AudioJitterConstants.resyncDistanceFrames
     #expect(buffer.insert(far, sequence: far) == .resynced)
     #expect(buffer.isBuffering)
     #expect(buffer.depth == 1)
@@ -151,6 +151,28 @@ private func isWaiting(_ output: AudioJitterOutput<UInt32>) -> Bool {
     #expect(buffer.stats.skipped == 12)
 }
 
-@Test func opusDecoderIsAvailable() throws {
-    _ = try AudioDecoder()
+@Test func monoPlayoutConcealsOneFrameThenGoesSilent() {
+    var state = AudioPlayoutState(samplesPerFrame: 480, buffer: AudioJitterBuffer(targetDepth: 2, minimumDepth: 2, maximumDepth: 8))
+    #expect(state.current.count == 480)
+    let voice = [Float](repeating: 0.5, count: 480)
+    _ = state.buffer.insert(voice, sequence: 0)
+    _ = state.buffer.insert(voice, sequence: 1)
+    state.advance()
+    #expect(state.current == voice)
+    #expect(!state.isConcealing)
+    state.advance()
+    #expect(state.current == voice)
+    state.advance()
+    #expect(state.isConcealing)
+    #expect(state.current == voice)
+    state.advance()
+    #expect(!state.isConcealing)
+    #expect(state.current == [Float](repeating: 0, count: 480))
+}
+
+@Test func playoutWaitsWithSilenceOfFrameSize() {
+    var state = AudioPlayoutState(samplesPerFrame: 960)
+    state.advance()
+    #expect(state.current == [Float](repeating: 0, count: 960))
+    #expect(!state.isConcealing)
 }

@@ -26,4 +26,7 @@ enum ControlMessageType: UInt8 {
     case clipboardSync = 25
     case displayChange = 26
     case displayChanged = 27
+    case micOn = 28
+    case micOff = 29
+    case micStatus = 30
 }

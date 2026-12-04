@@ -4,12 +4,14 @@ struct StreamOverlay: View {
     let showsButtons: Bool
     let isCameraOn: Bool
     let isAudioOn: Bool
+    let isMicOn: Bool
     let locksLandscape: Bool
     let device: ClientDevice
     let prefersMoreSpace: Bool
     let notice: String?
     let onToggleCamera: () -> Void
     let onToggleAudio: () -> Void
+    let onToggleMic: () -> Void
     let onToggleLandscapeLock: () -> Void
     let onToggleMoreSpace: () -> Void
 
@@ -66,6 +68,12 @@ struct StreamOverlay: View {
                 action: onToggleAudio
             )
             .tint(isAudioOn ? .red : .accentColor)
+            Button(
+                isMicOn ? "Desligar microfone" : "Ligar microfone",
+                systemImage: isMicOn ? "mic.slash.fill" : "mic.fill",
+                action: onToggleMic
+            )
+            .tint(isMicOn ? .red : .accentColor)
             Button(
                 isCameraOn ? "Desligar câmera" : "Ligar câmera",
                 systemImage: isCameraOn ? "video.slash.fill" : "video.fill",

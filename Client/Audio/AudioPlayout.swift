@@ -3,7 +3,7 @@ import os
 import SidePaneKit
 
 final class AudioPlayout: @unchecked Sendable {
-    private let state = OSAllocatedUnfairLock(initialState: AudioPlayoutState())
+    private let state = OSAllocatedUnfairLock(initialState: AudioPlayoutState(samplesPerFrame: WireConstants.audioFrameSamples * WireConstants.audioChannelCount))
 
     var stats: (jitter: AudioJitterStats, targetDepth: Int, depth: Int) {
         state.withLock { ($0.buffer.stats, $0.buffer.targetDepth, $0.buffer.depth) }

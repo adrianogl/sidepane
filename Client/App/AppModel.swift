@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
     @Published var alertMessage: String?
     @Published private(set) var isCameraOn = false
     @Published private(set) var isAudioOn = false
+    @Published private(set) var isMicOn = false
     @Published private(set) var streamNotice: String?
     @Published var swapsCommandAndOption = UserDefaults.standard.bool(forKey: AppConstants.swapsCommandAndOptionKey) {
         didSet {
@@ -191,6 +192,7 @@ final class AppModel: ObservableObject {
         activeSession = nil
         connectingTargetID = nil
         isCameraOn = false
+        isMicOn = false
         isAudioOn = false
         clipboard.sessionEnded()
         pipeline.stop()
@@ -199,6 +201,10 @@ final class AppModel: ObservableObject {
 
     func toggleCamera() {
         connection?.setCameraEnabled(!isCameraOn)
+    }
+
+    func toggleMic() {
+        connection?.setMicEnabled(!isMicOn)
     }
 
     func toggleAudio() {
@@ -218,6 +224,7 @@ final class AppModel: ObservableObject {
             connection?.leave()
             connection = nil
             isCameraOn = false
+            isMicOn = false
             isAudioOn = false
             clipboard.sessionEnded()
             status.isReconnecting = true
@@ -299,6 +306,12 @@ final class AppModel: ObservableObject {
             rebuildTargets()
         case let .camera(status):
             cameraChanged(status)
+        case let .mic(status):
+            micChanged(status)
+        case let .micOff(reason):
+            EventLog.write("mic off \(reason)")
+            isMicOn = false
+            showNotice(reason.notice)
         case let .audio(isOn, notice):
             EventLog.write("audio \(isOn ? "on" : "off")")
             isAudioOn = isOn
@@ -331,6 +344,7 @@ final class AppModel: ObservableObject {
             finishRotation()
             connection = nil
             isCameraOn = false
+            isMicOn = false
             isAudioOn = false
             clipboard.sessionEnded()
             handleFailure(failure)
@@ -382,6 +396,19 @@ final class AppModel: ObservableObject {
             return
         case .off, .denied, .unavailable:
             isCameraOn = false
+        }
+        showNotice(status.notice)
+    }
+
+    private func micChanged(_ status: MicStatus) {
+        EventLog.write("mic \(status)")
+        switch status {
+        case .on:
+            isMicOn = true
+        case .requested:
+            return
+        case .off, .denied, .unavailable:
+            isMicOn = false
         }
         showNotice(status.notice)
     }
@@ -449,6 +476,7 @@ final class AppModel: ObservableObject {
         reconnectTask = nil
         reconnectingSince = nil
         isCameraOn = false
+        isMicOn = false
         isAudioOn = false
         clipboard.sessionEnded()
         pipeline.stop()

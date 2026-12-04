@@ -113,10 +113,18 @@ The host captures system audio with ScreenCaptureKit, compresses it to Opus at 1
 
 While the sound goes to the iPad, the Mac stays silent: the host mutes the default output, or sets its volume to zero if it has no mute. The previous state comes back when the iPad sound turns off, when the iPad disconnects or when the host quits. If the host crashes without restoring, it restores on the next launch. Some outputs accept neither mute nor volume, such as a monitor on HDMI or DisplayPort; in that case the sound still goes to the iPad, also plays on the Mac, and the menu shows a warning.
 
+## iPad microphone on the Mac
+
+The iPad's (or iPhone's) microphone can be the Mac's microphone in calls. SidePane has no audio driver of its own: the host plays the microphone into BlackHole 2ch, a virtual audio device. Install it once with `brew install blackhole-2ch` (if the Mac menu doesn't show the mic item enabled after installing, wait a few seconds or restart Core Audio). Then, in Zoom, Meet, FaceTime or any other app, pick "BlackHole 2ch" as the microphone.
+
+Turn it on with "Ligar microfone do iPad" in the Mac menu or, on the iPad, tap with three fingers and use the "Ligar microfone" button. Without BlackHole, the menu item stays disabled, the menu shows the install command with a button that copies it, and the iPad button shows a notice. The iPad sends its voice as Opus mono at 48 kbps in 10 ms packets, encrypted over UDP, and the Mac keeps about 30 ms of buffer before playing it into BlackHole. The Mac's default input and output don't change, and the Mac doesn't ask for microphone permission.
+
+While the mic is on, the iPad uses voice processing (echo cancellation) on the same audio engine that plays the Mac sound, so the other side of the call doesn't hear its own voice coming back from the iPad speaker. The Mac sound on the iPad cuts out for a moment when the mic turns on or off. The first time, the iPad asks for microphone permission; if it's denied, go to Settings › Privacy & Security › Microphone. The mic only works with SidePane open on the iPad and doesn't come back on its own after a reconnect. If the Mac's default output is BlackHole itself, the menu asks you to pick another output so the Mac sound doesn't go into the apps' microphone.
+
 ## Security
 
 - **Pairing.** Curve25519 key agreement with commit-then-reveal: the iPad commits to its nonce before seeing the Mac's, so a man in the middle can't pick a value that makes both 6-digit codes match. Both sides show the same code and the user confirms on both.
-- **Session.** HKDF derives one control key per direction and one video key per direction (the Mac screen goes down with one, the iPad camera goes up with the other), plus one for the Mac sound. Every control message and every video and audio datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video and audio use a 64-packet replay window.
+- **Session.** HKDF derives one control key per direction and one video key per direction (the Mac screen goes down with one, the iPad camera goes up with the other), plus one per direction for audio (the Mac sound and the iPad microphone). Every control message and every video and audio datagram is sealed with AES-GCM using a 64-bit counter nonce. Control counters must be strictly increasing; video and audio use a 64-packet replay window.
 - **No video before auth.** The host only starts sending video after it opens the client's first encrypted message.
 - Keys live in the Keychain on both devices. Unpaired devices get a `bye` and are disconnected.
 
@@ -183,6 +191,7 @@ With `-networkProbe YES`, the host replaces each session's video with a network 
 | Accessibility | Host | Turns iPad touches into mouse events. The host asks on the first touch; without it, touches are ignored |
 | Local Network | Host and client | Bonjour advertising and discovery |
 | Camera | Client | Sends the iPad's front camera to the Mac. The iPad asks the first time the camera turns on |
+| Microphone | Client | Sends the iPad's voice to the Mac. The iPad asks the first time the mic turns on |
 
 ## Known issues
 

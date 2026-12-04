@@ -40,6 +40,20 @@ struct MenuBarView: View {
         if let audioWarning = state.audioWarning {
             Text(audioWarning)
         }
+        Group {
+            if state.isMicOn {
+                Button("Desligar microfone do \(deviceName)") { state.stopMic() }
+            } else {
+                Button("Ligar microfone do \(deviceName)") { state.startMic() }
+            }
+        }
+        .disabled(!state.status.isConnected || !state.isBlackHoleInstalled)
+        if let micWarning = state.micWarning {
+            Text(micWarning)
+        }
+        if !state.isBlackHoleInstalled {
+            Button("Copiar comando do BlackHole") { state.copyBlackHoleCommand() }
+        }
         Toggle("Área de transferência compartilhada", isOn: Binding(
             get: { state.isClipboardEnabled },
             set: { state.isClipboardEnabled = $0 }

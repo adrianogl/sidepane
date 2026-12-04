@@ -188,6 +188,20 @@ final class HostServer: @unchecked Sendable {
         }
     }
 
+    func setMicEnabled(_ enabled: Bool) {
+        queue.async { [self] in
+            if enabled {
+                activeSession?.startMic()
+            } else {
+                activeSession?.stopMic()
+            }
+        }
+    }
+
+    func blackHoleRemoved() {
+        queue.async { [self] in activeSession?.micFailed(.blackHoleMissing) }
+    }
+
     func setAudioEnabled(_ enabled: Bool) {
         queue.async { [self] in activeSession?.requestAudio(enabled) }
     }
@@ -211,6 +225,11 @@ final class HostServer: @unchecked Sendable {
     func audioChanged(_ state: HostAudioState, from session: ClientSession) {
         guard activeSession === session else { return }
         onEvent(.audio(state))
+    }
+
+    func micChanged(_ state: HostMicState, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.mic(state))
     }
 
     func cameraChanged(_ status: CameraStatus, from session: ClientSession) {

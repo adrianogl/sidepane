@@ -6,6 +6,8 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case tooManyFragments(Int)
     case unknownByeReason(UInt8)
     case unknownCameraStatus(UInt8)
+    case unknownMicStatus(UInt8)
+    case unknownMicOffReason(UInt8)
     case unknownClipboardKind(UInt8)
     case invalidClipboardLength(kind: ClipboardKind, length: UInt32)
     case invalidClipboardChunk(Int)

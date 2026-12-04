@@ -113,10 +113,18 @@ O host captura o som do sistema pelo ScreenCaptureKit, comprime em Opus a 128 kb
 
 Enquanto o som vai para o iPad, o Mac fica mudo: o host liga o mudo da saída de som padrão, ou zera o volume se ela não tiver mudo. O som volta ao que era quando o som do iPad desliga, quando o iPad desconecta ou quando o host fecha. Se o host cair sem restaurar, ele restaura ao abrir de novo. Algumas saídas não aceitam nem mudo nem volume, como monitor ligado por HDMI ou DisplayPort; nesse caso o som vai para o iPad assim mesmo, toca também no Mac, e o menu mostra um aviso.
 
+## Microfone do iPad no Mac
+
+O microfone do iPad (ou do iPhone) pode ser o microfone do Mac em chamadas. O SidePane não tem driver de áudio próprio: o host toca o microfone no BlackHole 2ch, um dispositivo de áudio virtual. Instale uma vez com `brew install blackhole-2ch` (se o item do microfone não habilitar no menu do Mac depois da instalação, espere alguns segundos ou reinicie o Core Audio). Depois, no Zoom, no Meet, no FaceTime ou em qualquer outro app, escolha "BlackHole 2ch" como microfone.
+
+Ligue em "Ligar microfone do iPad" no menu do Mac ou, no iPad, toque com três dedos e use o botão "Ligar microfone". Sem o BlackHole, o item do menu fica desabilitado, o menu mostra o comando de instalação com um botão que copia o comando, e o botão do iPad mostra um aviso. O iPad manda a voz em Opus mono a 48 kbps, em pacotes de 10 ms, cifrada por UDP, e o Mac guarda uns 30 ms antes de tocar no BlackHole. A saída e a entrada padrão do Mac não mudam, e o Mac não pede permissão de microfone.
+
+Com o microfone ligado, o iPad usa o processamento de voz (cancelamento de eco) no mesmo engine de áudio que toca o som do Mac, para a outra ponta da chamada não ouvir a própria voz voltando pelo alto-falante do iPad. O som do Mac no iPad falha por um instante quando o microfone liga ou desliga. Na primeira vez, o iPad pede permissão de microfone; se ela for negada, libere em Ajustes › Privacidade e Segurança › Microfone. O microfone só funciona com o SidePane aberto no iPad e não volta sozinho depois de uma reconexão. Se a saída padrão do Mac for o próprio BlackHole, o menu pede para escolher outra saída, para o som do Mac não ir para o microfone dos apps.
+
 ## Segurança
 
 - **Pareamento.** Troca de chaves Curve25519 com commit-then-reveal: o iPad se compromete com o nonce dele antes de ver o do Mac, então um intermediário não consegue escolher um valor que faça os dois códigos de 6 dígitos baterem. Os dois lados mostram o mesmo código e você confirma nos dois.
-- **Sessão.** O HKDF gera uma chave por sentido no controle e uma por sentido no vídeo (a tela do Mac desce com uma, a câmera do iPad sobe com a outra), além de uma para o som do Mac. Toda mensagem de controle e todo datagrama de vídeo e de som vão selados com AES-GCM, com nonce de contador de 64 bits. No controle, o contador precisa ser estritamente crescente; no vídeo e no som, há uma replay window de 64 pacotes.
+- **Sessão.** O HKDF gera uma chave por sentido no controle e uma por sentido no vídeo (a tela do Mac desce com uma, a câmera do iPad sobe com a outra), além de uma por sentido para o áudio (o som do Mac e o microfone do iPad). Toda mensagem de controle e todo datagrama de vídeo e de som vão selados com AES-GCM, com nonce de contador de 64 bits. No controle, o contador precisa ser estritamente crescente; no vídeo e no som, há uma replay window de 64 pacotes.
 - **Sem vídeo antes da autenticação.** O host só começa a mandar vídeo depois de abrir a primeira mensagem cifrada do cliente.
 - As chaves ficam no Keychain dos dois aparelhos. Aparelho não pareado recebe `bye` e é desconectado.
 
@@ -183,6 +191,7 @@ Com `-networkProbe YES`, o host troca o vídeo de cada sessão por um teste de r
 | Acessibilidade | Host | Transforma toque no iPad em evento de mouse. O host pede no primeiro toque; sem ela, o toque é ignorado |
 | Rede Local | Host e cliente | Anúncio e descoberta pelo Bonjour |
 | Câmera | Cliente | Manda a câmera frontal do iPad para o Mac. O iPad pede quando a câmera liga pela primeira vez |
+| Microfone | Cliente | Manda a voz do iPad para o Mac. O iPad pede quando o microfone liga pela primeira vez |
 
 ## Problemas conhecidos
 

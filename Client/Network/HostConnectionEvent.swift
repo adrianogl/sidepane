@@ -8,6 +8,8 @@ enum HostConnectionEvent {
     case streaming(SavedHost, HostAddress?, videoSize: CGSize)
     case hostDetails(fingerprint: String, modelName: String, tailscaleName: String, artwork: Data)
     case camera(CameraStatus)
+    case mic(MicStatus)
+    case micOff(MicOffReason)
     case audio(isOn: Bool, notice: String?)
     case audioChoice(Bool)
     case clipboardSync(Bool)

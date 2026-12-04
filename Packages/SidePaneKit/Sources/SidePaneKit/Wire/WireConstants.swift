@@ -17,4 +17,5 @@ public enum WireConstants {
     public static let audioSampleRate = 48_000
     public static let audioChannelCount = 2
     public static let audioFrameSamples = 480
+    public static let micChannelCount = 1
 }

@@ -7,12 +7,14 @@ struct StreamView: View {
     @ObservedObject var telemetry: TelemetryModel
     let isCameraOn: Bool
     let isAudioOn: Bool
+    let isMicOn: Bool
     let locksLandscape: Bool
     let device: ClientDevice
     let prefersMoreSpace: Bool
     let notice: String?
     let onToggleCamera: () -> Void
     let onToggleAudio: () -> Void
+    let onToggleMic: () -> Void
     let onToggleLandscapeLock: () -> Void
     let onToggleMoreSpace: () -> Void
     let onDisconnect: () -> Void
@@ -37,12 +39,14 @@ struct StreamView: View {
                 showsButtons: telemetry.isVisible && !status.isReconnecting,
                 isCameraOn: isCameraOn,
                 isAudioOn: isAudioOn,
+                isMicOn: isMicOn,
                 locksLandscape: locksLandscape,
                 device: device,
                 prefersMoreSpace: prefersMoreSpace,
                 notice: notice,
                 onToggleCamera: onToggleCamera,
                 onToggleAudio: onToggleAudio,
+                onToggleMic: onToggleMic,
                 onToggleLandscapeLock: onToggleLandscapeLock,
                 onToggleMoreSpace: onToggleMoreSpace
             )

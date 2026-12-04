@@ -16,6 +16,11 @@ final class ClientSession {
     private var audioKey: SymmetricKey?
     private var audioStreamer: AudioStreamer?
     private var audioPort: UInt16 = 0
+    private var micKey: SymmetricKey?
+    private var micReceiver: MicReceiver?
+    private var micPlayer: MicPlayer?
+    private var micPort: UInt16 = 0
+    private var isMicStarting = false
     private var lastKeyframeRequest: DispatchTime?
     private var isKeyframeRequestDeferred = false
     private var isClosed = false
@@ -117,6 +122,7 @@ final class ClientSession {
         videoSender?.stop()
         videoSender = nil
         tearDownCamera()
+        tearDownMic()
         stopAudio()
         stopClipboardTransfer()
         server.sessionClosed(self)
@@ -212,6 +218,8 @@ final class ClientSession {
             handleCameraStatus(status)
         case let .audioStatus(enabled, port):
             handleAudioStatus(enabled: enabled, port: port)
+        case let .micStatus(status):
+            handleMicStatus(status)
         case let .clipboardOffer(transferID, kind, totalLength):
             guard isClipboardEnabled else { return }
             clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
@@ -353,7 +361,7 @@ final class ClientSession {
         send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.streamWidth, displayHeight: display.streamHeight))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
-        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient))
+        phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient, micKey: keys.audioClientToHost))
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
@@ -397,6 +405,7 @@ final class ClientSession {
         videoSender = sender
         cameraOpener = SessionOpener(key: handshake.cameraKey)
         audioKey = handshake.audioKey
+        micKey = handshake.micKey
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
         NSLog(
@@ -548,6 +557,130 @@ final class ClientSession {
             tearDownCamera()
             server.cameraChanged(status, from: self)
         }
+    }
+
+    func startMic() {
+        guard !isClosed, case .streaming = phase else { return }
+        guard micPort == 0, !isMicStarting else {
+            if micPort != 0 {
+                send(.micOn(port: micPort))
+            }
+            return
+        }
+        guard AudioDevices.device(withUID: MicConstants.blackHoleUID) != nil else {
+            NSLog("SidePane: mic refused, BlackHole is not installed")
+            send(.micOff(reason: .blackHoleMissing))
+            server.micChanged(.blackHoleMissing, from: self)
+            return
+        }
+        guard let receiver = micReceiver ?? makeMicReceiver() else {
+            micFailed(.outputFailed, force: true)
+            return
+        }
+        let queue = server.queue
+        let player: MicPlayer
+        do {
+            player = try MicPlayer(playout: receiver.playout) { [weak self] reason in
+                queue.async { self?.micFailed(reason) }
+            }
+            try player.start()
+        } catch MicError.blackHoleMissing {
+            send(.micOff(reason: .blackHoleMissing))
+            server.micChanged(.blackHoleMissing, from: self)
+            return
+        } catch {
+            NSLog("SidePane: mic output failed to start: %@", String(describing: error))
+            send(.micOff(reason: .outputFailed))
+            server.micChanged(.outputFailed, from: self)
+            return
+        }
+        micPlayer = player
+        isMicStarting = true
+        receiver.start(
+            outputLatency: { [weak player] in player?.outputLatency ?? 0 },
+            onReady: { [weak self, weak receiver] port in
+                queue.async {
+                    guard let self, let receiver, self.micReceiver === receiver, self.isMicStarting, !self.isClosed else { return }
+                    self.isMicStarting = false
+                    guard let port, port != 0 else {
+                        NSLog("SidePane: mic listener failed")
+                        self.micFailed(.outputFailed, force: true)
+                        return
+                    }
+                    NSLog("SidePane: mic listening on %d", port)
+                    self.micPort = port
+                    self.send(.micOn(port: port))
+                }
+            },
+            onFailure: { [weak self, weak receiver] in
+                queue.async {
+                    guard let self, let receiver, self.micReceiver === receiver, self.micPort != 0 else { return }
+                    self.micFailed(.outputFailed)
+                }
+            }
+        )
+    }
+
+    func stopMic() {
+        guard !isClosed, isMicActive else { return }
+        send(.micOff(reason: .stopped))
+        tearDownMic()
+        server.micChanged(.off, from: self)
+    }
+
+    func micFailed(_ reason: MicOffReason) {
+        micFailed(reason, force: false)
+    }
+
+    private var isMicActive: Bool { micPort != 0 || isMicStarting || micPlayer != nil }
+
+    private func micFailed(_ reason: MicOffReason, force: Bool) {
+        guard !isClosed, force || isMicActive else { return }
+        NSLog("SidePane: mic failed: %@", String(describing: reason))
+        send(.micOff(reason: reason))
+        tearDownMic()
+        server.micChanged(reason == .blackHoleMissing ? .blackHoleMissing : .outputFailed, from: self)
+    }
+
+    private func makeMicReceiver() -> MicReceiver? {
+        guard let micKey, case let .hostPort(host, _) = connection.endpoint else { return nil }
+        do {
+            let receiver = try MicReceiver(micKey: micKey, allowedHost: host)
+            micReceiver = receiver
+            return receiver
+        } catch {
+            NSLog("SidePane: mic decoder unavailable: %@", String(describing: error))
+            return nil
+        }
+    }
+
+    private func handleMicStatus(_ status: MicStatus) {
+        guard case .streaming = phase else { return }
+        NSLog("SidePane: mic status %@", String(describing: status))
+        switch status {
+        case .requested:
+            startMic()
+        case .on:
+            guard micPort != 0 else { return }
+            server.micChanged(.on, from: self)
+        case .off:
+            tearDownMic()
+            server.micChanged(.off, from: self)
+        case .denied:
+            tearDownMic()
+            server.micChanged(.denied, from: self)
+        case .unavailable:
+            tearDownMic()
+            server.micChanged(.unavailable, from: self)
+        }
+    }
+
+    private func tearDownMic() {
+        isMicStarting = false
+        micPort = 0
+        micReceiver?.stop()
+        micPlayer?.stop()
+        micPlayer = nil
     }
 
     func requestAudio(_ enabled: Bool) {

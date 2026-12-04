@@ -12,6 +12,10 @@ final class SharedClock: @unchecked Sendable {
         state.withLock { $0.hostToClient(hostTime) }
     }
 
+    func clientToHost(_ clientTime: UInt64) -> UInt64? {
+        state.withLock { $0.clientToHost(clientTime) }
+    }
+
     func reset() {
         state.withLock { $0 = ClockSync() }
     }

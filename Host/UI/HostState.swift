@@ -13,6 +13,8 @@ final class HostState {
     private(set) var isCameraOn = false
     private(set) var isAudioOn = false
     private(set) var audioWarning: String?
+    private(set) var isMicOn = false
+    private(set) var isBlackHoleInstalled: Bool
     private(set) var clipboardNotice: String?
     private(set) var spaceShortcutsWarning: String?
     private(set) var connectedDevice: DeviceKind?
@@ -46,6 +48,8 @@ final class HostState {
     @ObservationIgnored private let displayWake = DisplayWake()
     @ObservationIgnored private let cameraWindow = CameraWindow()
     @ObservationIgnored private let outputSilencer = OutputSilencer()
+    @ObservationIgnored private let blackHoleMonitor = BlackHoleMonitor()
+    @ObservationIgnored private var micToneTest: MicToneTest?
     @ObservationIgnored private let clipboard = HostClipboard()
     @ObservationIgnored private var pairingDeadline: DispatchWorkItem?
     @ObservationIgnored private var isSynthetic = false
@@ -57,11 +61,19 @@ final class HostState {
     private var isServingVideo: Bool { isSynthetic || isDisplayOn }
     private var deviceLabel: String { connectedDevice?.displayName ?? HostUIConstants.genericDeviceName }
 
+    var micWarning: String? {
+        guard isBlackHoleInstalled else {
+            return "Para usar o microfone do \(deviceLabel), instale o BlackHole: \(MicConstants.blackHoleInstallCommand)"
+        }
+        return isMicOn ? "Nos apps, escolha BlackHole 2ch como microfone." : nil
+    }
+
     init() {
         let defaults = UserDefaults.standard
         disablesOtherDisplays = defaults.object(forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey) as? Bool ?? true
         isClipboardEnabled = defaults.object(forKey: ClipboardConstants.enabledDefaultsKey) as? Bool ?? true
         displayMode = Self.storedDisplayMode(defaults) ?? VirtualDisplayConstants.defaultDisplay
+        isBlackHoleInstalled = blackHoleMonitor.isInstalled
         PhysicalDisplays.enableDisabled()
         let outputSilencer = outputSilencer
         outputSilencer.restore()
@@ -95,11 +107,22 @@ final class HostState {
             probe.start()
             return
         }
+        if defaults.bool(forKey: MicConstants.toneTestArgument) {
+            let toneTest = MicToneTest()
+            micToneTest = toneTest
+            do {
+                try toneTest.start()
+            } catch {
+                NSLog("SidePane: mic tone test failed: %@", String(describing: error))
+            }
+            return
+        }
         if let path = defaults.string(forKey: "selfTestOutput") {
             VirtualDisplaySelfTest.run(output: URL(fileURLWithPath: path))
             return
         }
         showSpaceShortcutsWarning(!SymbolicHotKeys.areSpaceShortcutsEnabled())
+        startBlackHoleMonitor()
         #if DEBUG
         autoAcceptsPairing = defaults.bool(forKey: HostUIConstants.autoAcceptPairingArgument)
         #endif
@@ -211,6 +234,31 @@ final class HostState {
 
     func setAudioEnabled(_ enabled: Bool) {
         server?.setAudioEnabled(enabled)
+    }
+
+    func startMic() {
+        server?.setMicEnabled(true)
+    }
+
+    func stopMic() {
+        server?.setMicEnabled(false)
+        isMicOn = false
+    }
+
+    func copyBlackHoleCommand() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(MicConstants.blackHoleInstallCommand, forType: .string)
+    }
+
+    private func startBlackHoleMonitor() {
+        blackHoleMonitor.onChange = { [weak self] installed in
+            guard let self else { return }
+            isBlackHoleInstalled = installed
+            guard !installed else { return }
+            server?.blackHoleRemoved()
+        }
+        blackHoleMonitor.start()
+        isBlackHoleInstalled = blackHoleMonitor.isInstalled
     }
 
     private func closePairing() {
@@ -413,6 +461,7 @@ final class HostState {
             status = .connected(deviceName: device.displayName, framesPerSecond: nil)
             closeCamera()
             stopAudio()
+            isMicOn = false
             clipboardNotice = nil
             clipboard.sessionStarted()
             takeOverDisplays()
@@ -425,6 +474,7 @@ final class HostState {
             releaseDisplays()
             closeCamera()
             stopAudio()
+            isMicOn = false
             clipboardNotice = nil
             clipboard.sessionEnded()
         case .clipboard(let item):
@@ -446,6 +496,8 @@ final class HostState {
             handleCamera(cameraStatus)
         case .audio(let audioState):
             handleAudio(audioState)
+        case .mic(let micState):
+            handleMic(micState)
         case .listenerFailed:
             lastError = "O iPad e o iPhone não conseguem achar este Mac. Feche outros SidePane abertos e tente de novo."
         }
@@ -492,10 +544,34 @@ final class HostState {
         }
     }
 
+    private func handleMic(_ micState: HostMicState) {
+        switch micState {
+        case .on:
+            isMicOn = true
+            lastError = nil
+        case .off:
+            isMicOn = false
+        case .denied:
+            isMicOn = false
+            lastError = "O \(deviceLabel) não deu permissão para o microfone. Libere em Ajustes › Privacidade › Microfone no \(deviceLabel)."
+        case .unavailable:
+            isMicOn = false
+            lastError = "Não deu para ligar o microfone do \(deviceLabel)."
+        case .blackHoleMissing:
+            isMicOn = false
+            isBlackHoleInstalled = AudioDevices.device(withUID: MicConstants.blackHoleUID) != nil
+        case .outputFailed:
+            isMicOn = false
+            lastError = "Não deu para tocar o microfone do \(deviceLabel) no BlackHole."
+        }
+    }
+
     private func showSilenceResult(_ result: OutputSilenceResult) {
         switch result {
         case .silenced:
             audioWarning = nil
+        case .unsupported where AudioDevices.defaultOutputDevice().flatMap(AudioDevices.uid) == MicConstants.blackHoleUID:
+            audioWarning = "A saída de som do Mac está no BlackHole. Escolha outra saída para o som do Mac não ir para o microfone."
         case .unsupported:
             audioWarning = "O Mac não deixa silenciar esta saída de som, então ele também toca."
         }

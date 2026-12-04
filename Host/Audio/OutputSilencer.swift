@@ -25,8 +25,12 @@ final class OutputSilencer {
 
     private func silenceDefaultOutput() -> OutputSilenceResult {
         restoreSaved()
-        guard let device = Self.defaultOutputDevice(), let uid = Self.uid(of: device) else {
+        guard let device = AudioDevices.defaultOutputDevice(), let uid = AudioDevices.uid(of: device) else {
             NSLog("SidePane: no default audio output to silence")
+            return .unsupported
+        }
+        guard uid != MicConstants.blackHoleUID else {
+            NSLog("SidePane: default audio output is BlackHole, leaving it untouched")
             return .unsupported
         }
         let muteAddress = Self.outputAddress(kAudioDevicePropertyMute, element: kAudioObjectPropertyElementMain)
@@ -55,7 +59,7 @@ final class OutputSilencer {
         guard let data = defaults.data(forKey: AudioConstants.silencedOutputDefaultsKey) else { return }
         defaults.removeObject(forKey: AudioConstants.silencedOutputDefaultsKey)
         guard let saved = try? JSONDecoder().decode(SilencedOutput.self, from: data) else { return }
-        guard let device = Self.device(withUID: saved.deviceUID) else {
+        guard let device = AudioDevices.device(withUID: saved.deviceUID) else {
             NSLog("SidePane: audio output %@ is gone, nothing to restore", saved.deviceUID)
             return
         }
@@ -95,33 +99,6 @@ final class OutputSilencer {
 
     private static func outputAddress(_ selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
-    }
-
-    private static func defaultOutputDevice() -> AudioObjectID? {
-        guard let device = read(AudioObjectID(kAudioObjectSystemObject), AudioConstants.defaultOutputAddress, initial: AudioObjectID(kAudioObjectUnknown)),
-              device != kAudioObjectUnknown
-        else { return nil }
-        return device
-    }
-
-    private static func uid(of device: AudioObjectID) -> String? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var uid: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
-        return uid.takeRetainedValue() as String
-    }
-
-    private static func device(withUID uid: String) -> AudioObjectID? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var qualifier = uid as CFString
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        let status = withUnsafePointer(to: &qualifier) { pointer in
-            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), pointer, &size, &device)
-        }
-        guard status == noErr, device != kAudioObjectUnknown else { return nil }
-        return device
     }
 
     private static func settableVolumes(of device: AudioObjectID) -> [ChannelVolume] {

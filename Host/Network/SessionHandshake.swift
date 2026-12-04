@@ -8,4 +8,5 @@ struct SessionHandshake {
     let videoKey: SymmetricKey
     let cameraKey: SymmetricKey
     let audioKey: SymmetricKey
+    let micKey: SymmetricKey
 }

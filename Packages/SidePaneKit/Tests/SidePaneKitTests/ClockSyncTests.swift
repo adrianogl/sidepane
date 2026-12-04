@@ -81,6 +81,31 @@ struct ClockSyncTests {
         sync.record(t0: 0, t1: 1_000 + 500, t2: 1_000)
         #expect(sync.hostToClient(500) == nil)
     }
+
+    @Test func clientToHostInvertsPositiveOffset() {
+        var sync = ClockSync()
+        #expect(sync.clientToHost(1) == nil)
+        sync.record(t0: 1_000, t1: 1_000_000 + 1_000 + 500, t2: 2_000)
+        #expect(sync.clientToHost(4_000_000) == 5_000_000)
+        #expect(sync.hostToClient(sync.clientToHost(123_456_789) ?? 0) == 123_456_789)
+    }
+
+    @Test func clientToHostInvertsNegativeOffset() {
+        var sync = ClockSync()
+        sync.record(t0: 10_000_000, t1: 4_000_500, t2: 10_001_000)
+        #expect(sync.offset == -6_000_000)
+        #expect(sync.clientToHost(10_000_000) == 4_000_000)
+        #expect(sync.hostToClient(sync.clientToHost(20_000_000) ?? 0) == 20_000_000)
+    }
+
+    @Test func clientToHostReturnsNilOnOverflow() {
+        var positive = ClockSync()
+        positive.record(t0: 0, t1: 1_000 + 500, t2: 1_000)
+        #expect(positive.clientToHost(.max) == nil)
+        var negative = ClockSync()
+        negative.record(t0: 10_000_000, t1: 4_000_500, t2: 10_001_000)
+        #expect(negative.clientToHost(500) == nil)
+    }
 }
 
 struct LatencyStatsTests {

@@ -42,6 +42,8 @@ final class HostConnection: @unchecked Sendable {
     private var camera: CameraStreamer?
     private var audioKey: SymmetricKey?
     private var audio: AudioReceiver?
+    private var micSender: MicSender?
+    private var mic: MicStreamer?
     private var isClipboardEnabled = false
     private var clipboardAssembler = ClipboardAssembler()
     private var clipboardTransfer: ClipboardTransfer?
@@ -143,6 +145,27 @@ final class HostConnection: @unchecked Sendable {
                         return
                     }
                     self.send(.cameraStatus(.requested))
+                }
+            }
+        }
+    }
+
+    func setMicEnabled(_ enabled: Bool) {
+        queue.async {
+            guard self.phase == .established else { return }
+            guard enabled else {
+                self.stopMic()
+                self.reportMic(.off)
+                return
+            }
+            MicAccess.request { granted in
+                self.queue.async {
+                    guard self.phase == .established else { return }
+                    guard granted else {
+                        self.reportMic(.denied)
+                        return
+                    }
+                    self.send(.micStatus(.requested))
                 }
             }
         }
@@ -343,6 +366,12 @@ final class HostConnection: @unchecked Sendable {
             emit(.camera(.off))
         case (.established, .cameraKeyframeRequest):
             camera?.requestKeyframe()
+        case let (.established, .micOn(port)):
+            micOnReceived(port: port)
+        case let (.established, .micOff(reason)):
+            EventLog.write("mic off from Mac: \(reason)")
+            stopMic()
+            emit(.micOff(reason))
         case let (.established, .audioRequest(enabled)):
             wantsAudio = enabled
             emit(.audioChoice(enabled))
@@ -452,6 +481,9 @@ final class HostConnection: @unchecked Sendable {
             opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
             cameraCipher = SessionCipher(key: keys.videoClientToHost)
             audioKey = keys.audioHostToClient
+            if case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint {
+                micSender = MicSender(host: host, cipher: SessionCipher(key: keys.audioClientToHost))
+            }
             pipeline.beginSession(
                 id: ObjectIdentifier(self),
                 opener: VideoDatagramOpener(opener: SessionOpener(key: keys.videoHostToClient)),
@@ -565,6 +597,74 @@ final class HostConnection: @unchecked Sendable {
     private func reportCamera(_ status: CameraStatus) {
         send(.cameraStatus(status))
         emit(.camera(status))
+    }
+
+    private func micOnReceived(port: UInt16) {
+        if let mic {
+            if mic.port != port {
+                do {
+                    try mic.retarget(port: port)
+                    EventLog.write("mic streaming to port \(port)")
+                } catch {
+                    EventLog.write("mic failed to change port: \(error)")
+                    stopMic()
+                    reportMic(.unavailable)
+                    return
+                }
+            }
+            reportMic(.on)
+            return
+        }
+        MicAccess.request { granted in
+            self.queue.async {
+                guard self.phase == .established else { return }
+                guard granted else {
+                    self.reportMic(.denied)
+                    return
+                }
+                self.startMic(port: port)
+            }
+        }
+    }
+
+    private func startMic(port: UInt16) {
+        guard mic == nil else {
+            reportMic(.on)
+            return
+        }
+        guard let micSender else {
+            reportMic(.unavailable)
+            return
+        }
+        do {
+            let streamer = try MicStreamer(sender: micSender, clock: clock) { [weak self] in
+                self?.queue.async { self?.micFailed() }
+            }
+            try streamer.start(port: port)
+            mic = streamer
+        } catch {
+            EventLog.write("mic failed to start: \(error)")
+            reportMic(.unavailable)
+            return
+        }
+        EventLog.write("mic streaming to port \(port)")
+        reportMic(.on)
+    }
+
+    private func micFailed() {
+        guard phase == .established, mic != nil else { return }
+        stopMic()
+        reportMic(.unavailable)
+    }
+
+    private func stopMic() {
+        mic?.stop()
+        mic = nil
+    }
+
+    private func reportMic(_ status: MicStatus) {
+        send(.micStatus(status))
+        emit(.mic(status))
     }
 
     private func applyAudio() {
@@ -750,6 +850,8 @@ final class HostConnection: @unchecked Sendable {
         pingTimer?.cancel()
         pingTimer = nil
         stopCamera()
+        stopMic()
+        micSender = nil
         stopAudio()
         stopClipboardTransfer()
         receiver?.stop()

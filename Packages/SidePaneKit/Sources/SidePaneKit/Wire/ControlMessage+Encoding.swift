@@ -127,6 +127,15 @@ extension ControlMessage {
             writer.write(sequence)
             writer.write(displayWidth)
             writer.write(displayHeight)
+        case let .micOn(port):
+            writer.write(ControlMessageType.micOn.rawValue)
+            writer.write(port)
+        case let .micOff(reason):
+            writer.write(ControlMessageType.micOff.rawValue)
+            writer.write(reason.rawValue)
+        case let .micStatus(status):
+            writer.write(ControlMessageType.micStatus.rawValue)
+            writer.write(status.rawValue)
         }
         return writer.data
     }
@@ -219,6 +228,16 @@ extension ControlMessage {
             return try .displayChange(sequence: reader.read(), display: decodeClientDisplay(from: &reader))
         case .displayChanged:
             return try .displayChanged(sequence: reader.read(), displayWidth: reader.read(), displayHeight: reader.read())
+        case .micOn:
+            return try .micOn(port: reader.read())
+        case .micOff:
+            let rawReason: UInt8 = try reader.read()
+            guard let reason = MicOffReason(rawValue: rawReason) else { throw ControlMessageError.unknownMicOffReason(rawReason) }
+            return .micOff(reason: reason)
+        case .micStatus:
+            let rawStatus: UInt8 = try reader.read()
+            guard let status = MicStatus(rawValue: rawStatus) else { throw ControlMessageError.unknownMicStatus(rawStatus) }
+            return .micStatus(status)
         }
     }
 

@@ -47,6 +47,7 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private func configure(device: AVCaptureDevice) throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
+        session.automaticallyConfiguresApplicationAudioSession = false
         session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
         let input: AVCaptureDeviceInput
         do {

@@ -70,6 +70,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: O SidePane procura o seu Mac na rede local.
         NSCameraUsageDescription: O SidePane usa a câmera frontal para mandar o seu vídeo para o Mac.
+        NSMicrophoneUsageDescription: O SidePane usa o microfone para mandar a sua voz para o Mac.
         NSBonjourServices:
           - _sidepane._tcp
           - _sidepane._udp

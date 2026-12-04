@@ -40,6 +40,7 @@ Gravação no Keychain:
    - `videoHostToClient`: vídeo UDP do Mac para o iPad, com `VideoDatagramSealer` e `VideoDatagramOpener`.
    - `videoClientToHost`: vídeo UDP da câmera do iPad para o Mac (ver [Câmera do iPad](#câmera-do-ipad)), com os mesmos tipos.
    - `audioHostToClient`: som UDP do Mac para o iPad (ver [Som do Mac](#som-do-mac)), com `AudioDatagramSealer` e `AudioDatagramOpener`.
+   - `audioClientToHost`: microfone UDP do iPad para o Mac (ver [Microfone do iPad](#microfone-do-ipad)), com os mesmos tipos. Rótulo do HKDF `audio-c2h`.
 4. O cliente manda logo um `ping` cifrado. **O host só começa a mandar vídeo depois de abrir com sucesso a primeira mensagem cifrada do cliente.** Sem isso, qualquer um que conheça um `deviceID` faria o host mandar vídeo para um IP arbitrário.
 5. Logo depois de autenticar, o host manda `hostDetails(modelName, tailscaleName, artwork)` cifrado: o nome do modelo, o nome do Mac no Tailscale (`DNSName` de `tailscale status --json`, vazio sem Tailscale) e a imagem do Mac (`NSImage.computerName`) em PNG de 256, 192 ou 128 px, o primeiro que couber em 60 000 bytes. O cliente guarda os dois por `pk` (imagem em `Application Support/HostArtwork/<pk>.png`) e mostra na lista de Macs. O `tailscaleName` vira o endereço do Tailscale desse Mac, e o iPad passa a alcançá-lo fora de casa sem digitar nada.
 6. Vídeo: o host manda datagramas para o IP remoto da conexão TCP, na porta `videoPort`. O primeiro frame é sempre frame-chave.
@@ -52,6 +53,7 @@ Gravação no Keychain:
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
+   - `micOn`, `micOff` e `micStatus` para o microfone do iPad (ver [Microfone do iPad](#microfone-do-ipad)).
    - `clipboardOffer`, `clipboardChunk` e `clipboardSync` para a área de transferência (ver [Área de transferência](#área-de-transferência)).
    - `displayChange` e `displayChanged` para girar a tela (ver [Giro da tela](#giro-da-tela)).
    - `bye(closing)` para encerrar.
@@ -341,7 +343,7 @@ Reprodução no iPad:
 
 - Cada pacote é decodificado com `AVAudioConverter` ao chegar e entra num jitter buffer indexado pela sequência. A reprodução começa com 4 frames (40 ms) no buffer.
 - Pacote que chega depois da vez dele é descartado. Frame que falta com pacotes mais novos no buffer é perda: toca o último frame com fade até zero, e silêncio se faltar mais de um em seguida. Buffer vazio na hora de tocar é falta de folga: o alvo sobe 10 ms, até 100 ms. Depois de 5 s sem falta de folga, o alvo desce 10 ms, até 20 ms. Se o buffer passar 1 s com mais de 3 frames acima do alvo, um frame é descartado para recuperar o atraso. Mais de 5 frames seguidos sem pacote voltam ao estado inicial, esperando o buffer encher de novo.
-- O som toca por `AVAudioEngine` com `AVAudioSourceNode`, na sessão de áudio `.playback` com `.mixWithOthers` e buffer de I/O de 5 ms. A categoria não tem entrada de áudio, então não interfere na captura da câmera.
+- O som toca por `AVAudioEngine` com `AVAudioSourceNode`, num engine único do app (`ClientAudioEngine`) que também captura o microfone. Com o microfone desligado, a sessão de áudio é `.playback` com `.mixWithOthers` e buffer de I/O de 5 ms, sem processamento de voz. Com o microfone ligado, muda para `.playAndRecord` (ver [Microfone do iPad](#microfone-do-ipad)). A câmera não mexe na sessão de áudio (`automaticallyConfiguresApplicationAudioSession = false`).
 
 Silêncio no Mac:
 
@@ -357,6 +359,79 @@ Perfis de taxa:
 | Rede local | 40 Mbps, 60 fps | Opus 128 kbps, frames de 10 ms |
 | Tailscale | 12 Mbps, 60 fps | Opus 128 kbps, frames de 10 ms |
 | Reduzido (perda ou reenvio) | metade da taxa do perfil, 30 fps | sem mudança |
+
+## Microfone do iPad
+
+O microfone do iPad (ou do iPhone) vira microfone do Mac em chamadas. O host toca o áudio no BlackHole 2ch, um dispositivo de áudio virtual que a pessoa instala com `brew install blackhole-2ch`, e o app de chamada escolhe "BlackHole 2ch" como microfone. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `micOn(port)` | 28 | Mac → iPad | porta UDP do Mac para o mic (u16) |
+| `micOff(reason)` | 29 | Mac → iPad | `MicOffReason` (u8) |
+| `micStatus(status)` | 30 | iPad → Mac | `MicStatus` (u8) |
+
+Exemplos de bytes: `micOn(52001)` = `1C CB 21`; `micOff(.blackHoleMissing)` = `1D 01`; `micStatus(.on)` = `1E 02`.
+
+| `MicStatus` | Valor | Significado |
+|---|---|---|
+| `off` | 0 | O mic desligou no iPad |
+| `requested` | 1 | A pessoa tocou em Ligar microfone no iPad e deu a permissão |
+| `on` | 2 | O iPad está capturando e mandando para a porta do `micOn` |
+| `denied` | 3 | O iPad não tem permissão de microfone |
+| `unavailable` | 4 | A captura, o encoder ou o envio UDP falhou no iPad |
+
+| `MicOffReason` | Valor | Significado |
+|---|---|---|
+| `stopped` | 0 | Desligado pelo menu do Mac |
+| `blackHoleMissing` | 1 | O BlackHole 2ch não está instalado |
+| `outputFailed` | 2 | O Mac não conseguiu tocar no BlackHole ou abrir a porta |
+
+Valor desconhecido é erro de decodificação (`ControlMessageError.unknownMicStatus` e `.unknownMicOffReason`).
+
+Ligar pelo menu do Mac ("Ligar microfone do iPad", habilitado só com o aparelho conectado e o BlackHole presente):
+
+1. O Mac localiza o BlackHole pelo UID `BlackHole2ch_UID`, liga o player nele, abre um `NWListener` UDP numa porta qualquer e manda `micOn(port)`. Se o BlackHole sumiu nesse meio-tempo, manda `micOff(blackHoleMissing)`. Se o player ou o listener falhar, manda `micOff(outputFailed)` e mostra o erro.
+2. O iPad pede a permissão de microfone, se ainda não pediu. Sem permissão, manda `micStatus(denied)` e mostra o aviso.
+3. Com permissão, o iPad configura a sessão de áudio, liga a captura e o envio e manda `micStatus(on)`. Se algo falhar, manda `micStatus(unavailable)`.
+4. Com `on`, o menu mostra o mic ligado. Com `denied` ou `unavailable`, o Mac fecha a porta, para o player e mostra o erro.
+
+Ligar pelo botão do iPad: o iPad pede a permissão; com ela, manda `micStatus(requested)` e o Mac segue do passo 1. Sem permissão, manda `micStatus(denied)` direto. Sem o BlackHole, o Mac responde `micOff(blackHoleMissing)`, e o iPad mostra "Instale o BlackHole no Mac para usar o microfone do iPad." O botão fica na HUD (toque com três dedos), entre os de som e câmera.
+
+`micOn` repetido com a mesma porta enquanto o mic está ligado: o iPad responde `micStatus(on)` de novo. Com outra porta, troca o destino e responde `on`. O Mac ignora `micStatus(on)` sem listener aberto.
+
+Desligar: o menu do Mac manda `micOff(stopped)`, fecha a porta e para o player. O botão do iPad para a captura e manda `micStatus(off)`. Uma falha no Mac durante o uso (BlackHole removido, engine sem conseguir voltar) manda `micOff(outputFailed)` ou `micOff(blackHoleMissing)`. Quando a sessão cai ou é substituída, os dois lados desligam o mic, e ele não volta sozinho na reconexão.
+
+Captura no iPad:
+
+- Reprodução do som do Mac e captura do microfone ficam no mesmo `AVAudioEngine` (`ClientAudioEngine`), porque o cancelamento de eco do iOS só cancela o que toca pelo mesmo unit de I/O com processamento de voz.
+- Com o mic ligado, a sessão é `.playAndRecord`, modo `.voiceChat`, `[.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP]`, buffer de I/O preferido de 5 ms e `setVoiceProcessingEnabled(true)` no `inputNode`, com ducking mínimo do áudio de outros apps. Ligar ou desligar o mic recria o engine, e o som do Mac falha por algumas centenas de ms nessa troca.
+- Um `AVAudioSinkNode` no `inputNode` copia o canal 0 num buffer pré-alocado, com o timestamp do primeiro sample (`mHostTime` menos `inputLatency`). Uma fila `userInteractive` drena a cada 5 ms, converte para 48 kHz mono se precisar e corta em frames de 480 amostras com o `AudioFrameSlicer`.
+- Cada frame vira um pacote Opus mono a 48 kbps (`AVAudioConverter`). O iPad manda sem parar, inclusive no silêncio.
+- Log a cada 5 s: `mic sent packets/s kbps capture_buffer_ms block_frames dropped opus_bytes`.
+
+Datagrama do mic: o mesmo `AudioPacket` do som do Mac, cifrado com `SessionCipher` e a chave `audioClientToHost`.
+
+| Campo | Tamanho |
+|---|---|
+| versão (`wireVersion`) | u8 |
+| número de sequência | u32, começa em 0 na sessão, +1 por frame, continua entre ligar e desligar |
+| `captureTimestamp` | u64, ns na base de relógio do host, do primeiro sample do frame. O iPad converte com `ClockSync.clientToHost`; vai 0 se ainda não houver offset |
+| payload Opus | até `maxAudioPayload` (1159 bytes); na prática ~60 bytes |
+
+- O selo (`AudioDatagramSealer`) e o opener (`AudioDatagramOpener`, janela de replay de 64) duram a sessão inteira, não um ciclo de ligar e desligar. O contador do AES-GCM nunca volta a 0 com a mesma chave.
+- O iPad manda por `NWConnection` UDP com `serviceClass = .interactiveVoice` para o IP remoto da conexão TCP, na porta do `micOn`.
+- O Mac só aceita datagramas do IP da conexão TCP, de um fluxo por vez. Sem retransmissão; a perda é ocultada no jitter buffer.
+
+Saída no BlackHole (Mac):
+
+- O host decodifica cada pacote ao chegar e põe num jitter buffer que começa com 3 frames (30 ms), entre 2 e 8. A ocultação é a mesma do som do Mac: fade no primeiro frame perdido e silêncio depois.
+- O player é um `AVAudioEngine` próprio com `AVAudioSourceNode` em 48 kHz e 2 canais, com a amostra mono copiada nos dois. O `outputNode` recebe `auAudioUnit.setDeviceID` do BlackHole antes de conectar, o buffer do dispositivo vai para 240 frames (5 ms) e o mixer liga na saída com o formato do BlackHole. A saída e a entrada padrão do Mac não mudam, e o host nunca abre o `inputNode`, então o Mac não pede permissão de microfone.
+- Mudança de configuração do engine: o host acha o BlackHole de novo pelo UID e religa. Se não conseguir, manda `micOff(outputFailed)`; se o BlackHole sumiu, `micOff(blackHoleMissing)`.
+- O host observa a lista de dispositivos (`kAudioHardwarePropertyDevices`) e habilita o item do menu assim que o BlackHole aparece, sem reiniciar. Sem o BlackHole, o menu mostra o comando de instalação e um botão que copia o comando.
+- Se a saída padrão do Mac for o próprio BlackHole, o host não a silencia no som do Mac e o menu pede para escolher outra saída, para o som do Mac não ir para o microfone dos apps.
+- O som do Mac é capturado com `excludesCurrentProcessAudio`, então o que o host toca no BlackHole não volta para o iPad.
+- Log a cada 5 s: `mic received late concealed skipped underruns target depth capture_to_arrival_ms output_ms mouth_to_blackhole_ms`, com p50 e p95. `output_ms` soma a profundidade do buffer × 10 ms com latência, safety offset e buffer do BlackHole.
+- Modo de teste: `-micToneTest YES` toca um seno de 440 Hz no BlackHole pelo mesmo caminho de reprodução, sem sessão.
 
 ## Área de transferência
 
@@ -431,7 +506,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 14 |
+| Versão do protocolo (`protocolVersion`) | 15 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
@@ -442,6 +517,10 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Porta UDP do som no iPad | qualquer, informada no `audioStatus` |
 | Som do Mac | Opus 48 kHz estéreo, 128 kbps, frames de 10 ms |
 | Jitter buffer do som | começa em 40 ms, entre 20 e 100 ms |
+| Porta UDP do mic no Mac | qualquer, informada no `micOn` |
+| Mic do iPad | Opus 48 kHz mono (`micChannelCount` 1), 48 kbps, frames de 10 ms |
+| Jitter buffer do mic | começa em 30 ms, entre 20 e 80 ms |
+| UID do BlackHole | `BlackHole2ch_UID` |
 | Pedaço da área de transferência | até 32 768 bytes |
 | Intervalo entre pedaços | 10 ms na rede local, 40 ms no Tailscale |
 | Teto da área de transferência | texto 4 MiB, imagem 16 MiB |

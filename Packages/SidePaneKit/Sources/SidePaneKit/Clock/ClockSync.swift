@@ -39,6 +39,16 @@ public struct ClockSync: Sendable {
         return result.overflow ? nil : result.partialValue
     }
 
+    public func clientToHost(_ clientTime: UInt64) -> UInt64? {
+        guard let offset else { return nil }
+        if offset >= 0 {
+            let result = clientTime.addingReportingOverflow(UInt64(offset))
+            return result.overflow ? nil : result.partialValue
+        }
+        let result = clientTime.subtractingReportingOverflow(offset.magnitude)
+        return result.overflow ? nil : result.partialValue
+    }
+
     private mutating func publish(at time: UInt64) {
         guard let best = samples[0..<count].min(by: { $0.rtt < $1.rtt }) else { return }
         publishedOffset = best.offset

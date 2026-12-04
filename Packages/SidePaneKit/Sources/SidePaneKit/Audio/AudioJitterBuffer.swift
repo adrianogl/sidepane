@@ -1,28 +1,28 @@
-struct AudioJitterBuffer<Frame> {
-    let minimumDepth: Int
-    let maximumDepth: Int
-    private(set) var targetDepth: Int
-    private(set) var stats = AudioJitterStats()
+public struct AudioJitterBuffer<Frame: Sendable>: Sendable {
+    public let minimumDepth: Int
+    public let maximumDepth: Int
+    public private(set) var targetDepth: Int
+    public private(set) var stats = AudioJitterStats()
     private var frames: [UInt32: Frame] = [:]
     private var nextSequence: UInt32?
     private var consecutiveMisses = 0
     private var framesSinceUnderrun = 0
     private var framesAboveTarget = 0
 
-    var isBuffering: Bool { nextSequence == nil }
-    var depth: Int { frames.count }
+    public var isBuffering: Bool { nextSequence == nil }
+    public var depth: Int { frames.count }
 
-    init(
-        targetDepth: Int = AudioConstants.targetDepthFrames,
-        minimumDepth: Int = AudioConstants.minimumDepthFrames,
-        maximumDepth: Int = AudioConstants.maximumDepthFrames
+    public init(
+        targetDepth: Int = AudioJitterConstants.defaultTargetDepthFrames,
+        minimumDepth: Int = AudioJitterConstants.defaultMinimumDepthFrames,
+        maximumDepth: Int = AudioJitterConstants.defaultMaximumDepthFrames
     ) {
         self.minimumDepth = minimumDepth
         self.maximumDepth = maximumDepth
         self.targetDepth = min(max(targetDepth, minimumDepth), maximumDepth)
     }
 
-    mutating func insert(_ frame: Frame, sequence: UInt32) -> AudioInsertResult {
+    public mutating func insert(_ frame: Frame, sequence: UInt32) -> AudioInsertResult {
         stats.received += 1
         var result = AudioInsertResult.accepted
         if let next = nextSequence {
@@ -30,7 +30,7 @@ struct AudioJitterBuffer<Frame> {
                 stats.late += 1
                 return .late
             }
-            if sequence &- next >= AudioConstants.resyncDistanceFrames {
+            if sequence &- next >= AudioJitterConstants.resyncDistanceFrames {
                 frames.removeAll()
                 nextSequence = nil
                 result = .resynced
@@ -45,7 +45,7 @@ struct AudioJitterBuffer<Frame> {
         return result
     }
 
-    mutating func next() -> AudioJitterOutput<Frame> {
+    public mutating func next() -> AudioJitterOutput<Frame> {
         guard let sequence = nextSequence ?? startSequence() else { return .waiting }
         let playing = skipIfTooDeep(from: sequence)
         nextSequence = playing &+ 1
@@ -65,12 +65,12 @@ struct AudioJitterBuffer<Frame> {
     }
 
     private mutating func skipIfTooDeep(from sequence: UInt32) -> UInt32 {
-        guard frames.count > targetDepth + AudioConstants.catchUpMarginFrames else {
+        guard frames.count > targetDepth + AudioJitterConstants.catchUpMarginFrames else {
             framesAboveTarget = 0
             return sequence
         }
         framesAboveTarget += 1
-        guard framesAboveTarget >= AudioConstants.catchUpAfterFrames else { return sequence }
+        guard framesAboveTarget >= AudioJitterConstants.catchUpAfterFrames else { return sequence }
         framesAboveTarget = 0
         frames[sequence] = nil
         stats.skipped += 1
@@ -79,7 +79,7 @@ struct AudioJitterBuffer<Frame> {
 
     private mutating func relaxTarget() {
         framesSinceUnderrun += 1
-        guard framesSinceUnderrun >= AudioConstants.relaxAfterFrames else { return }
+        guard framesSinceUnderrun >= AudioJitterConstants.relaxAfterFrames else { return }
         framesSinceUnderrun = 0
         targetDepth = max(minimumDepth, targetDepth - 1)
     }
@@ -92,7 +92,7 @@ struct AudioJitterBuffer<Frame> {
             stats.underruns += 1
             targetDepth = min(maximumDepth, targetDepth + 1)
         }
-        if consecutiveMisses > AudioConstants.maxConcealedFrames {
+        if consecutiveMisses > AudioJitterConstants.maxConcealedFrames {
             consecutiveMisses = 0
             nextSequence = frames.isEmpty ? nil : oldestSequence
         }
@@ -104,7 +104,7 @@ struct AudioJitterBuffer<Frame> {
         return frames.keys.reduce(first) { Self.isBefore($1, $0) ? $1 : $0 }
     }
 
-    static func isBefore(_ lhs: UInt32, _ rhs: UInt32) -> Bool {
+    public static func isBefore(_ lhs: UInt32, _ rhs: UInt32) -> Bool {
         Int32(bitPattern: lhs &- rhs) < 0
     }
 }

@@ -29,6 +29,8 @@
 	<string>O SidePane usa a câmera frontal para mandar o seu vídeo para o Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O SidePane procura o seu Mac na rede local.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O SidePane usa o microfone para mandar a sua voz para o Mac.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

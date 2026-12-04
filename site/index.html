@@ -9,144 +9,567 @@
 <meta property="og:url" content="https://sidepane.aglv.dev/">
 <meta property="og:title" content="SidePane">
 <meta property="og:description" content="O iPad ou o iPhone como segunda tela do Mac, sem Bluetooth e em qualquer rede.">
-<meta name="theme-color" content="#1a3fb8">
+<meta name="theme-color" content="#0a0c12">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+  <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.5v15a.5.5 0 0 0 .77.42l11.5-7.5a.5.5 0 0 0 0-.84L6.77 4.08A.5.5 0 0 0 6 4.5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-phone-off" viewBox="0 0 24 24"><path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473"/><path d="m22 2-20 20"/></symbol>
+
+  <symbol id="mac-mini" viewBox="0 0 120 64">
+    <defs>
+      <linearGradient id="mm-top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eceef2"/><stop offset="1" stop-color="#c8cbd2"/></linearGradient>
+      <linearGradient id="mm-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b4b8c0"/><stop offset="1" stop-color="#8d929b"/></linearGradient>
+      <radialGradient id="mm-shadow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+    </defs>
+    <ellipse cx="60" cy="54" rx="54" ry="7" fill="url(#mm-shadow)"/>
+    <path d="M22 10h76c6 0 10 3 13 9l1 2H8l1-2c3-6 7-9 13-9z" fill="url(#mm-top)"/>
+    <path d="M8 21h104v18c0 6-4 10-10 10H18C12 49 8 45 8 39z" fill="url(#mm-front)"/>
+    <path d="M8 21h104" stroke="#f4f5f7" stroke-opacity=".7" stroke-width="1"/>
+    <rect x="22" y="33" width="5" height="2.4" rx="1.2" fill="#2e3138"/>
+    <rect x="31" y="33" width="5" height="2.4" rx="1.2" fill="#2e3138"/>
+    <circle cx="42" cy="34.2" r="1.4" fill="#2e3138"/>
+    <circle cx="98" cy="34.2" r=".9" fill="#f6fbff"/>
+  </symbol>
+
+  <symbol id="room" viewBox="0 0 160 90">
+    <defs>
+      <linearGradient id="rm-wall" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1c1d26"/><stop offset=".65" stop-color="#2a2630"/><stop offset="1" stop-color="#3a3036"/></linearGradient>
+      <radialGradient id="rm-lamp" cx=".88" cy=".38" r=".55"><stop offset="0" stop-color="#e9b678" stop-opacity=".42"/><stop offset="1" stop-color="#e9b678" stop-opacity="0"/></radialGradient>
+      <linearGradient id="rm-night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1430"/><stop offset="1" stop-color="#1b2443"/></linearGradient>
+      <linearGradient id="rm-desk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2f2a"/><stop offset="1" stop-color="#1e1916"/></linearGradient>
+    </defs>
+    <rect width="160" height="90" fill="url(#rm-wall)"/>
+    <rect width="160" height="90" fill="url(#rm-lamp)"/>
+    <rect x="12" y="10" width="46" height="50" rx="1" fill="url(#rm-night)"/>
+    <rect x="12" y="10" width="46" height="50" rx="1" fill="none" stroke="#45404a" stroke-width="2"/>
+    <path d="M35 10v50M12 35h46" stroke="#45404a" stroke-width="1.5"/>
+    <g fill="#f0c98a">
+      <circle cx="18" cy="52" r=".7" opacity=".8"/><circle cx="22" cy="49" r=".6" opacity=".6"/><circle cx="27" cy="54" r=".7" opacity=".7"/>
+      <circle cx="42" cy="50" r=".6" opacity=".7"/><circle cx="47" cy="53" r=".7" opacity=".5"/><circle cx="52" cy="47" r=".6" opacity=".6"/>
+      <circle cx="30" cy="45" r=".5" opacity=".5"/><circle cx="50" cy="40" r=".5" opacity=".4"/>
+    </g>
+    <circle cx="46" cy="20" r="2.6" fill="#d9dde8" opacity=".55"/>
+    <rect x="86" y="30" width="54" height="2.5" fill="#4b3f3c"/>
+    <rect x="86" y="52" width="54" height="2.5" fill="#4b3f3c"/>
+    <g>
+      <rect x="89" y="18" width="3.5" height="12" fill="#5f6b78"/><rect x="93" y="20" width="3" height="10" fill="#7d6a58"/><rect x="96.5" y="17" width="4" height="13" fill="#4d5463"/>
+      <rect x="101" y="21" width="3" height="9" fill="#8a6f5c"/><rect x="104.5" y="19" width="3.5" height="11" fill="#5a4c5e"/>
+      <rect x="118" y="22" width="9" height="8" rx="1" fill="#6a5f57"/>
+      <rect x="90" y="42" width="3.5" height="10" fill="#6c5a4e"/><rect x="94" y="40" width="4" height="12" fill="#4e5a68"/><rect x="98.5" y="43" width="3" height="9" fill="#7a6b5f"/>
+      <rect x="126" y="44" width="10" height="8" rx="4" fill="#58616b"/>
+    </g>
+    <path d="M150 24l-6 0-3 9h12z" fill="#d9b48a"/>
+    <path d="M147 33v44" stroke="#2b2525" stroke-width="1.2"/>
+    <path d="M18 70c-2-8 2-14 6-16-1 5 1 9 0 16zM24 70c0-9 5-13 9-13-3 4-3 9-5 13zM20 70c-6-5-7-10-5-14 2 5 5 8 6 14z" fill="#33503f"/>
+    <rect x="17" y="68" width="12" height="9" rx="1.5" fill="#5b4a42"/>
+    <rect x="0" y="76" width="160" height="14" fill="url(#rm-desk)"/>
+    <rect x="0" y="76" width="160" height=".8" fill="#5a4a40" opacity=".7"/>
+    <rect x="112" y="68" width="9" height="9" rx="1.5" fill="#8b8f98"/>
+    <path d="M121 70.5c3 0 3 4 0 4" stroke="#8b8f98" stroke-width="1.2" fill="none"/>
+  </symbol>
+</svg>
+
 <header class="hero">
   <div class="wrap">
-    <nav class="nav">
-      <a class="brand" href="#"><img src="icon.svg" alt="">SidePane</a>
+    <nav class="nav" aria-label="Principal">
+      <a class="brand" href="#"><img src="icon.svg" alt="" width="28" height="28">SidePane</a>
       <div class="nav-links">
         <a href="#como-funciona">Como funciona</a>
         <a href="#instalar">Instalar</a>
         <a href="https://github.com/adrianogl/sidepane">GitHub</a>
       </div>
     </nav>
-    <div class="hero-body">
-      <div class="hero-text">
-        <h1>Arraste para a direita.<br>O iPad continua a tela.</h1>
-        <p class="lede">O SidePane transforma o iPad ou o iPhone numa segunda tela do Mac pela rede. Sem Bluetooth e sem precisar ficar perto. Na mesma rede ou em qualquer Wi-Fi pelo Tailscale.</p>
+
+    <div class="hero-head">
+      <h1>A tela do Mac no iPad ou no iPhone, pela rede</h1>
+      <div class="hero-side">
+        <p class="lede">Sem Bluetooth e sem precisar ficar perto. O som do Mac, o microfone e a câmera do iPad vão junto. Na mesma rede ou em qualquer Wi-Fi pelo Tailscale.</p>
         <div class="ctas">
           <a class="btn primary" href="#como-funciona">Ver como funciona</a>
-          <a class="btn ghost" href="#instalar">Instalar</a>
+          <a class="btn secondary" href="#instalar">Instalar</a>
         </div>
-        <div class="specs"><span>2732 × 2048</span><span>60 fps</span><span>HEVC</span><span>cifrado</span></div>
       </div>
-      <div class="desk" aria-hidden="true">
-        <div class="monitor">
-          <div class="screen">
-            <div class="window" style="left:8%;top:12%;width:46%;height:58%"></div>
-            <div class="window" style="left:40%;top:30%;width:50%;height:56%"></div>
+    </div>
+  </div>
+
+  <div class="hero-stage">
+    <div class="ipad" role="img" aria-label="iPad em paisagem mostrando a tela do Mac, com um editor de código, uma janela com um cronômetro em milissegundos e o painel lateral do SidePane aberto à direita">
+      <div class="ipad-body">
+        <span class="ipad-cam"></span>
+        <div class="ipad-screen">
+          <div class="mac-menubar">
+            <span class="mb-left">
+              <span class="mb-glyph"></span>
+              <b>Código</b><span>Arquivo</span><span>Editar</span><span>Seleção</span><span>Ver</span><span>Janela</span><span>Ajuda</span>
+            </span>
+            <span class="mb-right">
+              <img class="mb-app" src="icon.svg" alt="">
+              <svg class="mb-ico"><use href="#i-wifi"/></svg>
+              <svg class="mb-ico"><use href="#i-search"/></svg>
+              <span>qui. 4 de dez.</span><span>23:41</span>
+            </span>
           </div>
-        </div>
-        <div class="ipad" data-ipad>
-          <div class="screen">
-            <span class="ipad-label">tela do Mac, agora</span>
-            <span class="clock" data-clock>00:00.000</span>
+
+          <div class="win editor">
+            <div class="win-bar"><i></i><i></i><i></i><span>VideoSender.swift — SidePane</span></div>
+            <div class="editor-body">
+              <div class="tree">
+                <span class="tree-h">SidePane</span>
+                <span><svg><use href="#i-folder"/></svg>Host</span>
+                <span class="in"><svg><use href="#i-folder"/></svg>Capture</span>
+                <span class="in"><svg><use href="#i-folder"/></svg>Network</span>
+                <span class="in2 on">VideoSender.swift</span>
+                <span class="in2">PacketPacer.swift</span>
+                <span><svg><use href="#i-folder"/></svg>Client</span>
+                <span><svg><use href="#i-folder"/></svg>Packages</span>
+              </div>
+              <pre class="code"><span class="ln">41</span><span class="k">func</span> <span class="f">send</span>(_ frame: <span class="t">EncodedFrame</span>) {
+<span class="ln">42</span>    <span class="k">let</span> sealed = <span class="k">try</span> cipher.<span class="f">seal</span>(frame.data,
+<span class="ln">43</span>                             nonce: counter.<span class="f">next</span>())
+<span class="ln">44</span>    <span class="k">for</span> burst <span class="k">in</span> sealed.<span class="f">bursts</span>(maxBytes: <span class="n">1200</span>) {
+<span class="ln">45</span>        pacer.<span class="f">enqueue</span>(burst, qos: .<span class="t">userInteractive</span>)
+<span class="ln">46</span>    }
+<span class="ln">47</span>    telemetry.<span class="f">mark</span>(.<span class="t">sent</span>, frame.id)
+<span class="ln">48</span>}
+<span class="ln">49</span>
+<span class="ln">50</span><span class="c">// keyframe só no início e depois de perda</span>
+<span class="ln">51</span><span class="k">func</span> <span class="f">requestKeyframe</span>() {
+<span class="ln">52</span>    encoder.<span class="f">forceKeyframe</span>()
+<span class="ln">53</span>}</pre>
+            </div>
           </div>
+
+          <div class="win stopwatch">
+            <div class="win-bar"><i></i><i></i><i></i><span>Fonte de teste</span></div>
+            <div class="sw-body">
+              <span class="sw-ms" data-ms>00:12.348</span>
+              <span class="sw-frame" data-frame>frame 495</span>
+              <span class="sw-track"><span class="sw-bar" data-sweep></span></span>
+            </div>
+          </div>
+
+          <svg class="mac-cursor" viewBox="0 0 22 30" aria-hidden="true"><path d="M2 2v22l5.5-5.5 4 9 4-1.8-4-8.7h7.5z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+
+          <aside class="sp">
+            <div class="sp-head">
+              <img src="icon.svg" alt="" class="sp-logo">
+              <b>SidePane</b>
+              <span class="sp-close"><svg><use href="#i-x"/></svg></span>
+            </div>
+            <div class="sp-art"><svg><use href="#mac-mini"/></svg></div>
+            <div class="sp-host">
+              <b>Mac mini</b>
+              <span>Conectado pelo cabo de rede</span>
+            </div>
+
+            <div class="sp-sec">
+              <span class="sp-label">Tela</span>
+              <div class="sp-group">
+                <div class="sp-row"><span>Teclado na tela</span><span class="sp-btn">Abrir</span></div>
+                <div class="sp-row"><span>Girar com o iPad</span><span class="tog on"></span></div>
+              </div>
+            </div>
+
+            <div class="sp-sec">
+              <span class="sp-label">Áudio e vídeo</span>
+              <div class="sp-group">
+                <div class="sp-row"><span>Som do Mac no iPad</span><span class="tog on"></span></div>
+                <div class="sp-row"><span>Microfone do iPad no Mac</span><span class="tog on"></span></div>
+                <div class="sp-row"><span>Câmera do iPad no Mac</span><span class="tog on"></span></div>
+                <div class="sp-preview"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><use href="#room"/></svg></div>
+              </div>
+            </div>
+
+            <div class="sp-sec">
+              <span class="sp-label">Conexão</span>
+              <div class="sp-group sp-metrics">
+                <span><b>60</b>fps</span>
+                <span><b>14 ms</b>atraso</span>
+                <span><b>0,0%</b>perda</span>
+              </div>
+            </div>
+
+            <span class="sp-disconnect">Desconectar</span>
+          </aside>
         </div>
-        <svg class="cursor" data-cursor viewBox="0 0 22 30"><path d="M2 2 L2 24 L8 18.5 L12 27.5 L16 25.8 L12 17 L19.5 17 Z" fill="#ffffff" stroke="#0b1530" stroke-width="1.5" stroke-linejoin="round"/></svg>
       </div>
     </div>
   </div>
 </header>
 
 <main>
-  <section class="section">
+  <section class="section why">
+    <div class="wrap split">
+      <div class="why-text">
+        <h2>O Sidecar só funciona com o iPad do lado</h2>
+        <p class="sub">O Sidecar pede Bluetooth, Handoff e o iPad perto do Mac. O SidePane só precisa da rede.</p>
+        <table class="compare">
+          <thead><tr><th scope="col"></th><th scope="col">Sidecar</th><th scope="col">SidePane</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Precisa de</th><td>Bluetooth e Handoff ligados</td><td>Só rede</td></tr>
+            <tr><th scope="row">Distância</th><td>Uns 10 m do Mac</td><td>Qualquer cômodo da casa</td></tr>
+            <tr><th scope="row">Fora de casa</th><td>Só na mesma rede</td><td>Outro Wi-Fi pelo Tailscale</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="plan">
+        <svg viewBox="0 0 520 330" role="img" aria-labelledby="plan-title">
+          <title id="plan-title">Planta de uma casa vista de cima: o Mac mini no escritório, ligado ao roteador pelo cabo, e o iPad na varanda, fora do raio de uns 10 m do Sidecar, conectado pelo Wi-Fi</title>
+          <defs>
+            <clipPath id="plan-clip"><rect x="20" y="40" width="480" height="250"/></clipPath>
+          </defs>
+          <rect x="20" y="40" width="480" height="250" rx="4" class="plan-floor"/>
+          <circle cx="92" cy="150" r="200" class="plan-range" clip-path="url(#plan-clip)"/>
+          <g class="plan-walls">
+            <rect x="20" y="40" width="480" height="250" rx="4"/>
+            <path d="M164 40v90M164 170v120"/>
+            <path d="M164 210h120M324 210h20"/>
+            <path d="M344 40v110M344 190v100"/>
+          </g>
+          <g class="plan-labels">
+            <text x="36" y="68">Escritório</text>
+            <text x="180" y="68">Sala</text>
+            <text x="180" y="236">Cozinha</text>
+            <text x="360" y="68">Varanda</text>
+          </g>
+          <text x="236" y="316" class="plan-range-label" text-anchor="middle">Alcance do Sidecar, uns 10 m</text>
+
+          <path d="M122 128 C 150 140, 152 198, 130 215" class="plan-cable"/>
+          <path d="M134 222 C 250 222, 330 190, 418 172" class="plan-link"/>
+
+          <use href="#mac-mini" x="48" y="100" width="76" height="42"/>
+          <text x="50" y="164" class="plan-dev">Mac mini</text>
+          <rect x="112" y="215" width="22" height="14" rx="3" class="plan-router"/>
+          <circle cx="118" cy="222" r="1.4" class="plan-led"/><circle cx="124" cy="222" r="1.4" class="plan-led"/>
+          <text x="74" y="252" class="plan-dev">Roteador</text>
+          <text x="100" y="192" class="plan-note">cabo</text>
+
+          <g transform="translate(420 146) rotate(-8)">
+            <rect x="0" y="0" width="56" height="42" rx="5" class="plan-ipad"/>
+            <rect x="3" y="3" width="50" height="36" rx="3" class="plan-ipad-screen"/>
+            <rect x="34" y="6" width="16" height="30" rx="2" class="plan-ipad-panel"/>
+          </g>
+          <text x="422" y="214" class="plan-dev">iPad</text>
+          <text x="488" y="274" class="plan-note accent" text-anchor="end">SidePane pelo Wi-Fi</text>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section latency" id="como-funciona">
     <div class="wrap">
-      <span class="eyebrow">Por que existe</span>
-      <h2>O Sidecar só funciona com o iPad do lado.</h2>
-      <div class="grid-2">
-        <div class="card">
-          <h3>Sidecar</h3>
-          <ul><li>Precisa de Bluetooth e Handoff ligados</li><li>iPad a menos de uns 10 m do Mac</li><li>Só na mesma rede</li></ul>
+      <div class="lat-head">
+        <h2>Da captura no Mac até a imagem no iPad</h2>
+        <p class="sub">O Mac ganha uma tela virtual do tamanho do iPad. Cada frame é capturado sem cópia de pixel, comprimido em HEVC no chip de vídeo, cifrado com AES-GCM e mostrado no iPad assim que chega.</p>
+      </div>
+
+      <div class="lat-grid">
+        <div class="lat-figure">
+          <span class="lat-label">Mediana, captura → exibição</span>
+          <span class="lat-value">13,9<small>ms</small></span>
+          <span class="lat-p95">p95 16,0 ms · meta abaixo de 35 ms</span>
+          <p class="lat-context">Mac mini M4 e iPad de 13" no Wi-Fi de casa, 60 fps, com animação contínua na tela por 1 minuto. Perda zero. Medido com o AWDL desligado (Cursor e Teclado, AirDrop e Receptor AirPlay).</p>
         </div>
-        <div class="card accent">
-          <h3>SidePane</h3>
-          <ul><li>Só precisa de rede</li><li>Funciona de qualquer cômodo da casa</li><li>Outro Wi-Fi pelo Tailscale</li></ul>
+
+        <div class="ruler" role="img" aria-label="Régua de 0 a 40 milissegundos. No Wi-Fi de casa, a mediana fica em 13,9 ms e o p95 em 16,0 ms. Em loopback, 16,6 ms no total: encode HEVC 9,4 ms, cifra 0,12 ms, decode 1,7 ms e o resto do caminho. A meta é ficar abaixo de 35 ms.">
+          <div class="ruler-scale" aria-hidden="true">
+            <span style="--t:0">0 ms</span><span style="--t:5" class="minor">5 ms</span><span style="--t:10">10 ms</span><span style="--t:15" class="minor">15 ms</span><span style="--t:20">20 ms</span><span style="--t:25" class="minor">25 ms</span><span style="--t:30">30 ms</span><span style="--t:35" class="minor">35 ms</span><span style="--t:40">40 ms</span>
+          </div>
+
+          <div class="ruler-body">
+            <span class="ruler-goal" style="--t:35"><em>meta</em></span>
+
+            <div class="ruler-row">
+              <span class="row-name">Wi-Fi de casa</span>
+              <div class="track">
+                <span class="bar wifi" style="--w:13.9"></span>
+                <span class="bar wifi-p95" style="--a:13.9;--w:2.1"></span>
+                <span class="bar-end" style="--t:16">p50 13,9 · p95 16,0</span>
+              </div>
+            </div>
+
+            <div class="ruler-row">
+              <span class="row-name">Loopback, sem Wi-Fi</span>
+              <div class="track">
+                <span class="seg enc" style="--a:0;--w:9.4"></span>
+                <span class="seg ciph" style="--a:9.4;--w:0.12"></span>
+                <span class="seg dec" style="--a:9.52;--w:1.7"></span>
+                <span class="seg rest" style="--a:11.22;--w:5.38"></span>
+                <span class="bar-end" style="--t:16.6">16,6 · p95 17,8</span>
+              </div>
+            </div>
+          </div>
+
+          <dl class="legend">
+            <div><dt><i class="sw enc"></i>Encode HEVC</dt><dd>~9,4 ms</dd></div>
+            <div><dt><i class="sw ciph"></i>Cifra, pacotes e remontagem</dt><dd>0,12 ms</dd></div>
+            <div><dt><i class="sw dec"></i>Decode em hardware</dt><dd>~1,7 ms</dd></div>
+            <div><dt><i class="sw rest"></i>Resto do caminho</dt><dd>16,6 ms no total</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <ol class="stages">
+        <li><b>Tela virtual</b><span>Um monitor do tamanho do iPad, 2732 × 2048</span></li>
+        <li><b>Captura</b><span>Sem copiar nenhum pixel</span></li>
+        <li><b>Encode</b><span>HEVC no chip de vídeo do Mac</span></li>
+        <li><b>Rede cifrada</b><span>AES-GCM em hardware, por UDP</span></li>
+        <li><b>iPad</b><span>Decodifica e mostra na hora</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section along">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Som, microfone, câmera e caneta</h2>
+        <p class="sub">O que o iPad tem passa a servir ao Mac enquanto ele mostra a tela.</p>
+      </div>
+
+      <div class="along-grid">
+        <article class="card av">
+          <div class="av-text">
+            <h3><svg class="ico"><use href="#i-video"/></svg>Câmera do iPad no Zoom e no Meet</h3>
+            <p>A câmera frontal vai para o OBS, que o Mac abre sozinho, já com a Câmera Virtual ligada. Nos apps, escolha OBS Virtual Camera.</p>
+            <h3><svg class="ico"><use href="#i-mic"/></svg>Microfone do iPad no Mac</h3>
+            <p>A voz do iPad vira microfone do Mac pelo BlackHole 2ch, com cancelamento de eco. No Zoom ou no Meet, escolha BlackHole 2ch.</p>
+          </div>
+          <div class="call" aria-hidden="true">
+            <div class="call-bar"><i></i><i></i><i></i><span>Chamada</span></div>
+            <div class="call-body">
+              <div class="call-video">
+                <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><use href="#room"/></svg>
+                <span class="call-tag">Você</span>
+              </div>
+              <div class="call-settings">
+                <span class="cs-label">Câmera</span>
+                <span class="cs-select">OBS Virtual Camera<svg><use href="#i-chevron"/></svg></span>
+                <span class="cs-label">Microfone</span>
+                <span class="cs-select">BlackHole 2ch<svg><use href="#i-chevron"/></svg></span>
+                <div class="cs-menu">
+                  <span class="sel"><svg><use href="#i-check"/></svg>BlackHole 2ch</span>
+                  <span>Mesmo do sistema</span>
+                </div>
+              </div>
+            </div>
+            <div class="call-tools">
+              <span><svg><use href="#i-mic"/></svg></span>
+              <span><svg><use href="#i-video"/></svg></span>
+              <span class="end"><svg><use href="#i-phone-off"/></svg></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card sound">
+          <h3><svg class="ico"><use href="#i-volume"/></svg>Som do Mac no iPad</h3>
+          <p>O som do Mac toca no iPad junto com a imagem, e o Mac fica mudo. Com o som do iPad desligado, os botões de volume do iPad mudam o volume do Mac.</p>
+          <div class="vol" aria-hidden="true">
+            <div class="vol-row">
+              <span class="tog on"></span>
+              <div class="vol-what">
+                <span>Botões de volume</span>
+                <span class="vol-to"><svg><use href="#i-volume"/></svg>Volume do iPad</span>
+                <span class="vol-to mute"><svg><use href="#i-volume-x"/></svg>Mac mudo</span>
+              </div>
+            </div>
+            <div class="vol-row">
+              <span class="tog"></span>
+              <div class="vol-what">
+                <span>Botões de volume</span>
+                <span class="vol-to"><svg><use href="#i-volume"/></svg>Tecla de volume no Mac</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card phone">
+          <div class="phone-text">
+            <h3>Também no iPhone</h3>
+            <p>O mesmo app roda no iPhone, sempre em paisagem. A tela do Mac vai até as bordas, e o painel fica longe da Dynamic Island e dos cantos.</p>
+          </div>
+          <div class="iphone" aria-hidden="true">
+            <div class="iphone-body">
+              <div class="iphone-screen">
+                <span class="ip-menubar"><i class="w1"></i><i class="w2"></i><i class="w2"></i><i class="w3"></i><i class="r"></i></span>
+                <span class="ip-win a"><span class="ip-bar"></span><i></i><i class="s"></i><i></i><i class="s"></i><i></i></span>
+                <span class="ip-win b"><span class="ip-bar"></span><i class="s"></i><i></i><span class="ip-sweep"></span></span>
+              </div>
+              <span class="island"></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card pencil">
+          <h3><svg class="ico"><use href="#i-pen"/></svg>Apple Pencil</h3>
+          <p>O Pencil vira caneta de tablet no Mac, com pressão, inclinação e hover. O toque duplo no Pencil faz clique secundário.</p>
+          <div class="canvas" aria-hidden="true">
+            <svg viewBox="0 0 320 120">
+              <path class="stroke" d="M18 86 C 40 40, 62 30, 74 52 C 84 70, 70 92, 58 82 C 48 74, 72 40, 104 42 C 134 44, 128 86, 150 84 C 168 82, 170 52, 190 50 C 212 48, 214 80, 236 78 C 258 76, 262 40, 300 34 L 301 36 C 266 44, 262 82, 236 82 C 212 84, 212 54, 190 54 C 172 56, 170 88, 150 88 C 124 88, 132 48, 104 46 C 76 44, 54 72, 60 78 C 68 86, 80 68, 70 54 C 60 36, 42 46, 20 88 Z"/>
+              <circle cx="300" cy="35" r="5" class="hover"/>
+            </svg>
+          </div>
+        </article>
+      </div>
+
+      <ul class="extras">
+        <li><svg class="ico"><use href="#i-keyboard"/></svg><div><b>Teclado na tela</b><span>Sem teclado físico, o teclado do iPad ou do iPhone abre por cima da imagem e digita no Mac.</span></div></li>
+        <li><svg class="ico"><use href="#i-clipboard"/></svg><div><b>Área de transferência</b><span>Texto e imagem copiados no Mac colam no iPad, e o contrário.</span></div></li>
+        <li><svg class="ico"><use href="#i-panel"/></svg><div><b>Painel lateral</b><span>Três dedos na tela abrem o painel com o teclado, as chaves de som, microfone e câmera e os números da conexão.</span></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section where">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Em casa e fora de casa, do mesmo jeito</h2>
+      </div>
+      <div class="net" aria-hidden="true">
+        <div class="net-node">
+          <span class="net-place"><svg class="ico"><use href="#i-house"/></svg>Casa</span>
+          <div class="net-devices">
+            <svg class="net-mini"><use href="#mac-mini"/></svg>
+            <span class="net-ipad"></span>
+          </div>
+          <span class="net-cap">Mesma rede, o iPad acha o Mac sozinho</span>
+        </div>
+        <div class="net-link">
+          <span class="net-line"></span>
+          <span class="net-mid">
+            <span class="net-tag"><svg class="ico"><use href="#i-lock"/></svg>Rede privada do Tailscale</span>
+            <span class="net-rate">vídeo a 12 Mbps</span>
+          </span>
+          <span class="net-line"></span>
+        </div>
+        <div class="net-node">
+          <span class="net-place"><svg class="ico"><use href="#i-coffee"/></svg>Café</span>
+          <div class="net-devices">
+            <span class="net-ipad"></span>
+          </div>
+          <span class="net-cap">Outro Wi-Fi, o mesmo Mac de casa</span>
+        </div>
+      </div>
+      <div class="where-cols">
+        <div><h3>Nesta rede</h3><p>O iPad encontra o Mac sozinho. Não importa o cômodo nem se o Bluetooth está ligado.</p></div>
+        <div><h3>Via Tailscale</h3><p>No café, no trabalho ou no hotel, o iPad conecta no Mac de casa pela sua rede privada do Tailscale.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section secure">
+    <div class="wrap split">
+      <div class="secure-text">
+        <h2>Só o seu iPad vê a sua tela</h2>
+        <p>No primeiro uso, o mesmo código aparece no Mac e no iPad, e você confirma nos dois. Depois disso, imagem, toque, som e câmera vão cifrados. Um aparelho que não foi pareado não vê a tela nem mexe no mouse.</p>
+      </div>
+      <div class="pair" role="img" aria-label="O Mac e o iPad mostram o mesmo código de pareamento, 482 913, com os botões Cancelar e Parear">
+        <div class="pair-mac">
+          <div class="win-bar"><i></i><i></i><i></i><span>Parear iPad ou iPhone</span></div>
+          <div class="pair-body">
+            <b>Confira o código</b>
+            <span class="pair-code">482 913</span>
+            <span class="pair-cap">Confira se o iPad mostra o mesmo código.</span>
+            <span class="pair-btns"><span class="pb">Cancelar</span><span class="pb main">Parear</span></span>
+          </div>
+        </div>
+        <div class="pair-ipad">
+          <div class="pair-ipad-screen">
+            <b>Confira o código</b>
+            <span class="pair-cap">Se o Mac mini mostrar o mesmo código, toque em Parear.</span>
+            <span class="pair-code">482 913</span>
+            <span class="pair-btns"><span class="pb">Cancelar</span><span class="pb main">Parear</span></span>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="section" id="como-funciona">
+  <section class="section install" id="instalar">
     <div class="wrap">
-      <span class="eyebrow">Como funciona</span>
-      <h2>Do Mac ao iPad em poucos milissegundos.</h2>
-      <div class="pipeline">
-        <div class="stage"><b>Tela virtual</b><small>O Mac ganha um monitor do tamanho do iPad</small><span class="value">2732 × 2048</span></div>
-        <div class="stage"><b>Captura</b><small>Sem copiar nenhum pixel</small><span class="value">60 fps</span></div>
-        <div class="stage"><b>Compressão</b><small>HEVC no chip de vídeo do Mac</small><span class="value">baixa latência</span></div>
-        <div class="stage"><b>Rede cifrada</b><small>AES-GCM em hardware</small><span class="value">0,12 ms por frame</span></div>
-        <div class="stage"><b>iPad</b><small>Decodifica e mostra na hora</small><span class="value">meta &lt; 35 ms</span></div>
+      <div class="sec-head">
+        <h2>Código aberto. O Mac baixa, o iPad compila</h2>
       </div>
-      <p>A cifra, a divisão em pacotes e a remontagem levam 0,12 ms por frame. Num Mac mini M4 com um iPad de 13" no Wi-Fi de casa, a 60 fps, da captura no Mac até a imagem aparecer no iPad: 13,9 ms na mediana e 16,0 ms no p95. Esses números valem com o AWDL desligado (Cursor e Teclado, AirDrop e Receptor AirPlay).</p>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap">
-      <span class="eyebrow">Junto com a tela</span>
-      <h2>Som, microfone, câmera e caneta.</h2>
-      <div class="grid-3">
-        <div class="card soft"><h3>Som do Mac no iPad</h3><p>O som do Mac toca no iPad junto com a imagem, e o Mac fica mudo. Com o som do iPad desligado, os botões de volume do iPad mudam o volume do Mac.</p></div>
-        <div class="card soft"><h3>Microfone do iPad no Mac</h3><p>A voz do iPad vira microfone do Mac pelo BlackHole 2ch, com cancelamento de eco. No Zoom ou no Meet, escolha BlackHole 2ch.</p></div>
-        <div class="card soft"><h3>Câmera do iPad no Zoom e no Meet</h3><p>A câmera frontal vai para o OBS, que o Mac abre sozinho, já com a Câmera Virtual ligada. Nos apps, escolha OBS Virtual Camera.</p></div>
-        <div class="card soft"><h3>Teclado na tela</h3><p>Sem teclado físico, o teclado do iPad ou do iPhone abre por cima da imagem e digita no Mac.</p></div>
-        <div class="card soft"><h3>Apple Pencil</h3><p>O Pencil vira caneta de tablet no Mac, com pressão, inclinação e hover. O toque duplo no Pencil faz clique secundário.</p></div>
-        <div class="card soft"><h3>Área de transferência</h3><p>Texto e imagem copiados no Mac colam no iPad, e o contrário.</p></div>
-        <div class="card soft"><h3>Painel lateral</h3><p>Três dedos na tela abrem o painel com o teclado, as chaves de som, microfone e câmera e os números da conexão.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap">
-      <span class="eyebrow">Onde funciona</span>
-      <h2>Em casa e fora de casa, do mesmo jeito.</h2>
-      <div class="grid-2">
-        <div class="card soft"><h3>Nesta rede</h3><p>O iPad encontra o Mac sozinho. Não importa o cômodo nem se o Bluetooth está ligado.</p></div>
-        <div class="card soft"><h3>Via Tailscale</h3><p>No café, no trabalho ou no hotel, o iPad conecta no Mac de casa pela sua rede privada do Tailscale.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap">
-      <span class="eyebrow">Seguro</span>
-      <h2>Só o seu iPad vê a sua tela.</h2>
-      <span class="code" aria-label="Exemplo de código: 482 913">482 913</span>
-      <p>No primeiro uso, o mesmo código aparece no Mac e no iPad, e você confirma nos dois. Depois disso, imagem, toque, som e câmera vão cifrados. Um aparelho que não foi pareado não vê a tela nem mexe no mouse.</p>
-    </div>
-  </section>
-
-  <section class="section" id="instalar">
-    <div class="wrap">
-      <span class="eyebrow">Instalar</span>
-      <h2>Código aberto. O Mac baixa, o iPad compila.</h2>
-      <div class="grid-2">
-        <div class="card">
+      <div class="install-grid">
+        <article class="card inst">
+          <div class="menu-mock" aria-hidden="true">
+            <div class="mm-bar"><img src="icon.svg" alt=""><span>qui. 4 de dez.</span><span>23:41</span></div>
+            <div class="mm-menu">
+              <span class="mm-item dim">Aguardando o iPad ou o iPhone</span>
+              <hr>
+              <span class="mm-item">Desligar tela extra</span>
+              <span class="mm-item"><svg><use href="#i-check"/></svg>Desligar monitores durante a sessão</span>
+              <hr>
+              <span class="mm-item"><svg><use href="#i-check"/></svg>Área de transferência compartilhada</span>
+              <hr>
+              <span class="mm-item hi">Parear iPad ou iPhone…</span>
+              <span class="mm-item">Esquecer aparelhos pareados</span>
+              <hr>
+              <span class="mm-item">Sair do SidePane<kbd>⌘Q</kbd></span>
+            </div>
+          </div>
           <h3>No Mac</h3>
-          <ol><li>Baixe o SidePane para Mac.</li><li>Abra e permita Gravação de Tela e Acessibilidade.</li><li>Clique no ícone da barra de menus e em Parear iPad ou iPhone.</li></ol>
-        </div>
-        <div class="card">
+          <ol>
+            <li>Baixe o SidePane para Mac</li>
+            <li>Abra e permita Gravação de Tela e Acessibilidade</li>
+            <li>Clique no ícone da barra de menus e em Parear iPad ou iPhone</li>
+          </ol>
+        </article>
+
+        <article class="card inst">
+          <div class="xcode" aria-hidden="true">
+            <div class="xc-bar">
+              <i></i><i></i><i></i>
+              <span class="xc-run"><svg><use href="#i-play"/></svg></span>
+              <span class="xc-scheme">SidePane<em>›</em>iPad</span>
+            </div>
+            <div class="xc-body">
+              <span class="xc-tab">Signing &amp; Capabilities</span>
+              <span class="xc-row"><em>Team</em><span>Personal Team</span></span>
+              <span class="xc-row"><em>Bundle Identifier</em><span class="mono">dev.aglv.sidepane</span></span>
+              <span class="xc-row"><em>Signing Certificate</em><span>Apple Development</span></span>
+            </div>
+          </div>
           <h3>No iPad ou iPhone</h3>
-          <ol><li>Clone o repositório e abra <code>SidePane.xcodeproj</code> no Xcode.</li><li>Entre com o seu Apple ID e instale no aparelho.</li><li>Abra o SidePane e escolha o Mac.</li></ol>
-          <span class="note">Com a conta gratuita da Apple, o app para de abrir depois de 7 dias. É só instalar de novo pelo Xcode.</span>
-        </div>
+          <ol>
+            <li>Clone o repositório e abra <code>SidePane.xcodeproj</code> no Xcode</li>
+            <li>Entre com o seu Apple ID e instale no aparelho</li>
+            <li>Abra o SidePane e escolha o Mac</li>
+          </ol>
+          <p class="note">Com a conta gratuita da Apple, o app para de abrir depois de 7 dias. É só instalar de novo pelo Xcode.</p>
+        </article>
       </div>
     </div>
   </section>
 </main>
 
 <footer class="footer">
-  <div class="wrap"><span>SidePane · código aberto</span><a href="https://github.com/adrianogl/sidepane">GitHub</a></div>
+  <div class="wrap"><span><img src="icon.svg" alt="" width="20" height="20">SidePane · código aberto</span><a href="https://github.com/adrianogl/sidepane">GitHub</a></div>
 </footer>
 <script src="site.js"></script>
 </body>

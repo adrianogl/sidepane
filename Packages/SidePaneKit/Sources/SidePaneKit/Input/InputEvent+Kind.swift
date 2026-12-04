@@ -9,5 +9,15 @@ extension InputEvent {
         case rotate = 7
         case gestureEnd = 8
         case spaceSwipe = 9
+        case pencilDown = 10
+        case pencilMove = 11
+        case pencilUp = 12
+
+        public var isPencil: Bool {
+            switch self {
+            case .pencilDown, .pencilMove, .pencilUp: true
+            default: false
+            }
+        }
     }
 }

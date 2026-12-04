@@ -23,6 +23,9 @@ private let sampleMessages: [ControlMessage] = [
     .input(InputEvent(kind: .rotate, x: 0.4, y: 0.6, deltaX: 12.5, timestamp: 6)),
     .input(InputEvent(kind: .gestureEnd, x: 0.4, y: 0.6, timestamp: 7)),
     .input(InputEvent(kind: .spaceSwipe, x: 0.5, y: 0.5, deltaX: -1, timestamp: 8)),
+    .input(InputEvent(kind: .pencilDown, x: 0.3, y: 0.7, timestamp: 9, pencil: PencilState(pressure: 0, tiltX: -32767, tiltY: 32767, rotation: 0, flags: []))),
+    .input(InputEvent(kind: .pencilMove, x: 0.3, y: 0.7, timestamp: 10, pencil: PencilState(pressure: .max, tiltX: 32767, tiltY: -32767, rotation: .max, flags: [.hovering]))),
+    .input(InputEvent(kind: .pencilUp, x: 1, y: 1, timestamp: .max, pencil: PencilState(pressure: 1234, tiltX: 0, tiltY: 0, rotation: 32768, flags: [.hovering, .leavesProximity]))),
     .bye(.closing),
     .bye(.unknownDevice),
     .bye(.unsupportedVersion),
@@ -87,16 +90,47 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test(arguments: InputEvent.Kind.allCases)
-    func everyInputKindHasTwentyFiveBytePayload(_ kind: InputEvent.Kind) {
+    func everyInputKindHasExpectedPayloadSize(_ kind: InputEvent.Kind) {
         let encoded = ControlMessage.input(InputEvent(kind: kind, x: 0.5, y: 0.5, deltaX: 0.1, deltaY: -1, timestamp: 9)).encoded()
-        #expect(encoded.count == 26)
+        #expect(encoded.count == (kind.isPencil ? 35 : 26))
         #expect(encoded[1] == kind.rawValue)
     }
 
     @Test func firstUnreservedInputKindThrows() {
         var encoded = ControlMessage.input(InputEvent(kind: .spaceSwipe, x: 0, y: 0, timestamp: 0)).encoded()
-        encoded[1] = 10
-        #expect(throws: ControlMessageError.unknownInputKind(10)) { try ControlMessage(decoding: encoded) }
+        encoded[1] = 13
+        #expect(throws: ControlMessageError.unknownInputKind(13)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func nonPencilKindDecodesIdlePencil() throws {
+        let decoded = try ControlMessage(decoding: ControlMessage.input(InputEvent(kind: .touchDown, x: 0, y: 0, timestamp: 1)).encoded())
+        guard case let .input(event) = decoded else { Issue.record("not input"); return }
+        #expect(event.pencil == .idle)
+    }
+
+    @Test func pencilStateFollowsTimestamp() {
+        let state = PencilState(pressure: 0x0102, tiltX: -2, tiltY: 3, rotation: 0x0A0B, flags: [.leavesProximity])
+        let encoded = ControlMessage.input(InputEvent(kind: .pencilMove, x: 0, y: 0, timestamp: 0, pencil: state)).encoded()
+        #expect(Array(encoded.suffix(9)) == [0x01, 0x02, 0xFF, 0xFE, 0x00, 0x03, 0x0A, 0x0B, 0x02])
+    }
+
+    @Test func minimumTiltDecodesAsMinusOne() throws {
+        var encoded = ControlMessage.input(InputEvent(kind: .pencilMove, x: 0, y: 0, timestamp: 0)).encoded()
+        encoded[28] = 0x80
+        encoded[29] = 0x00
+        encoded[30] = 0x80
+        encoded[31] = 0x00
+        guard case let .input(event) = try ControlMessage(decoding: encoded) else { Issue.record("not input"); return }
+        #expect(event.pencil.tiltX == -32767)
+        #expect(event.pencil.tiltY == -32767)
+        #expect(PencilConversion.tilt(event.pencil.tiltX) == -1)
+    }
+
+    @Test(arguments: [UInt8(0x04), 0x80, 0xFF])
+    func unknownPencilFlagsThrow(_ flags: UInt8) {
+        var encoded = ControlMessage.input(InputEvent(kind: .pencilUp, x: 0, y: 0, timestamp: 0)).encoded()
+        encoded[encoded.count - 1] = flags
+        #expect(throws: ControlMessageError.invalidPencilFlags(flags)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func unknownInputKindThrows() {

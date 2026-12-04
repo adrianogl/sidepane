@@ -97,6 +97,18 @@ final class HostConnection: @unchecked Sendable {
         }
     }
 
+    func sendInputs(_ events: [InputEvent]) {
+        queue.async {
+            guard self.phase == .established, let connection = self.connection else { return }
+            let payload = events.compactMap { self.framed(.input($0)) }.reduce(into: Data()) { $0.append($1) }
+            guard !payload.isEmpty else { return }
+            connection.send(content: payload, completion: .contentProcessed { [weak self] error in
+                guard error != nil else { return }
+                self?.connectionLost()
+            })
+        }
+    }
+
     func sendNack(frameID: UInt32, fragments: [UInt16]) {
         queue.async {
             guard self.phase == .established else { return }

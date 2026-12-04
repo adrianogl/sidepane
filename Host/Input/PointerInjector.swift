@@ -18,13 +18,19 @@ final class PointerInjector {
     private var didLogNoDisplay = false
     private let gestures: GestureInjector
     private let spaces = SpaceShortcutInjector()
+    private let tablet = TabletInjector()
+    private var pencil = PencilTracker()
+    #if DEBUG
+    private var pencilSampleCount = 0
+    private var pencilSampleWindowStart: UInt64 = 0
+    #endif
 
     init(queue: DispatchQueue) {
         gestures = GestureInjector(queue: queue)
     }
 
     func setDisplay(_ displayID: CGDirectDisplayID?) {
-        releaseButton()
+        releaseAll()
         endGestures()
         self.displayID = displayID
         didLogNoDisplay = false
@@ -34,7 +40,7 @@ final class PointerInjector {
     func inject(_ event: InputEvent) {
         guard event.x.isFinite, event.y.isFinite, event.deltaX.isFinite, event.deltaY.isFinite else { return }
         #if DEBUG
-        if event.kind != .touchMove {
+        if event.kind != .touchMove, event.kind != .pencilMove {
             NSLog("SidePane: input kind=%d x=%.3f y=%.3f dx=%.1f dy=%.1f", event.kind.rawValue, event.x, event.y, event.deltaX, event.deltaY)
         }
         #endif
@@ -47,6 +53,36 @@ final class PointerInjector {
         }
         guard hasAccessibility() else { return }
         let point = location(of: event, on: displayID)
+        for action in pencil.process(event) {
+            switch action {
+            case .passTouch:
+                injectTouch(event, at: point)
+            case .dropTouch:
+                return
+            default:
+                apply(action, pencil: event.pencil, at: point, timestamp: event.timestamp)
+            }
+        }
+    }
+
+    func endGestures() {
+        gestures.endAll()
+    }
+
+    func releaseButton() {
+        guard let point = buttonDownAt else { return }
+        buttonDownAt = nil
+        post(.leftMouseUp, at: point, button: .left)
+    }
+
+    func releaseAll() {
+        releaseButton()
+        for action in pencil.reset() {
+            apply(action, pencil: .idle, at: tablet.lastPoint, timestamp: 0)
+        }
+    }
+
+    private func injectTouch(_ event: InputEvent, at point: CGPoint) {
         switch event.kind {
         case .touchDown:
             let interval = UInt64(NSEvent.doubleClickInterval * InputConstants.nanosecondsPerSecond)
@@ -75,17 +111,59 @@ final class PointerInjector {
             gestures.endAll()
         case .spaceSwipe:
             spaces.swipe(deltaX: event.deltaX, deltaY: event.deltaY, at: point)
+        case .pencilDown, .pencilMove, .pencilUp:
+            break
         }
     }
 
-    func endGestures() {
-        gestures.endAll()
+    private func apply(_ action: PencilAction, pencil state: PencilState, at point: CGPoint, timestamp: UInt64) {
+        switch action {
+        case .enterProximity:
+            tablet.enterProximity(at: point)
+        case .leaveProximity:
+            tablet.leaveProximity()
+        case .down:
+            releaseButton()
+            let interval = UInt64(NSEvent.doubleClickInterval * InputConstants.nanosecondsPerSecond)
+            clickState = Int64(clicks.register(x: point.x, y: point.y, timestamp: timestamp, interval: interval))
+            postPencil(.leftMouseDown, state, at: point, isTouching: true)
+        case .drag:
+            postPencil(.leftMouseDragged, state, at: point, isTouching: true)
+            countPencilSample()
+        case .hover:
+            postPencil(.mouseMoved, state, at: point, isTouching: false)
+        case .up:
+            postPencil(.leftMouseUp, state, at: point, isTouching: false)
+        case .dropTouch, .passTouch:
+            break
+        }
     }
 
-    func releaseButton() {
-        guard let point = buttonDownAt else { return }
-        buttonDownAt = nil
-        post(.leftMouseUp, at: point, button: .left)
+    private func postPencil(_ type: CGEventType, _ state: PencilState, at point: CGPoint, isTouching: Bool) {
+        tablet.post(
+            type,
+            at: point,
+            pressure: isTouching ? PencilConversion.pressure(state.pressure) : 0,
+            tiltX: PencilConversion.tilt(state.tiltX),
+            tiltY: PencilConversion.tilt(state.tiltY),
+            rotation: PencilConversion.rotationDegrees(state.rotation),
+            isTouching: isTouching,
+            clickState: clickState
+        )
+    }
+
+    private func countPencilSample() {
+        #if DEBUG
+        let now = DispatchTime.now().uptimeNanoseconds
+        pencilSampleCount += 1
+        let elapsed = now &- pencilSampleWindowStart
+        guard elapsed >= InputConstants.pencilSampleLogIntervalNanoseconds else { return }
+        if pencilSampleWindowStart != 0, elapsed < 2 * InputConstants.pencilSampleLogIntervalNanoseconds {
+            NSLog("SidePane: pencil samples/s=%.0f", Double(pencilSampleCount) / (Double(elapsed) / InputConstants.nanosecondsPerSecond))
+        }
+        pencilSampleCount = 0
+        pencilSampleWindowStart = now
+        #endif
     }
 
     private func location(of event: InputEvent, on displayID: CGDirectDisplayID) -> CGPoint {

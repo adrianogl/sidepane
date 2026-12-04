@@ -21,4 +21,5 @@ enum InputConstants {
     static let symbolicHotKeysKey = "AppleSymbolicHotKeys"
     static let symbolicHotKeyEnabledKey = "enabled"
     static let spaceShortcutHotKeyIDs = [79, 81, 32, 33]
+    static let pencilSampleLogIntervalNanoseconds: UInt64 = 1_000_000_000
 }

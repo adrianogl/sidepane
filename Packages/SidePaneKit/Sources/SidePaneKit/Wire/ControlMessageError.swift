@@ -2,6 +2,7 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case truncated
     case unknownType(UInt8)
     case unknownInputKind(UInt8)
+    case invalidPencilFlags(UInt8)
     case tooManyFragments(Int)
     case unknownByeReason(UInt8)
     case unknownCameraStatus(UInt8)

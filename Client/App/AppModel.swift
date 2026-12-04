@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.name, privateKey: store.privateKey)
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
+        touchInputView.onInputs = { [weak self] events in self?.connection?.sendInputs(events) }
         touchInputView.swapsCommandAndOption = swapsCommandAndOption
         touchInputView.onKey = { [weak self] usage, isDown in self?.connection?.sendKey(usage: usage, isDown: isDown) }
         pipeline.onSnapshot = { [weak telemetry] snapshot in

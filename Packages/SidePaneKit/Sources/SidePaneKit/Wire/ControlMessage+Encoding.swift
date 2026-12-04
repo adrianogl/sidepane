@@ -54,6 +54,13 @@ extension ControlMessage {
             writer.write(event.deltaX)
             writer.write(event.deltaY)
             writer.write(event.timestamp)
+            if event.kind.isPencil {
+                writer.write(event.pencil.pressure)
+                writer.write(event.pencil.tiltX)
+                writer.write(event.pencil.tiltY)
+                writer.write(event.pencil.rotation)
+                writer.write(event.pencil.flags.rawValue)
+            }
         case let .bye(reason):
             writer.write(ControlMessageType.bye.rawValue)
             writer.write(reason.rawValue)
@@ -228,7 +235,25 @@ extension ControlMessage {
             y: reader.readFloat(),
             deltaX: reader.readFloat(),
             deltaY: reader.readFloat(),
-            timestamp: reader.read()
+            timestamp: reader.read(),
+            pencil: kind.isPencil ? decodePencilState(from: &reader) : .idle
+        )
+    }
+
+    private static func decodePencilState(from reader: inout ControlMessageReader) throws -> PencilState {
+        let pressure: UInt16 = try reader.read()
+        let tiltX: UInt16 = try reader.read()
+        let tiltY: UInt16 = try reader.read()
+        let rotation: UInt16 = try reader.read()
+        let rawFlags: UInt8 = try reader.read()
+        let flags = PencilFlags(rawValue: rawFlags)
+        guard PencilFlags.known.isSuperset(of: flags) else { throw ControlMessageError.invalidPencilFlags(rawFlags) }
+        return PencilState(
+            pressure: pressure,
+            tiltX: max(Int16(bitPattern: tiltX), -Int16.max),
+            tiltY: max(Int16(bitPattern: tiltY), -Int16.max),
+            rotation: rotation,
+            flags: flags
         )
     }
 }

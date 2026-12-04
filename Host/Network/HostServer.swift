@@ -217,7 +217,7 @@ final class HostServer: @unchecked Sendable {
         didCheckSpaceShortcuts = false
         senderLock.withLock { activeSender = sender }
         if let previous, previous !== session {
-            pointer.releaseButton()
+            pointer.releaseAll()
             pointer.endGestures()
             keyboard.releaseAll()
             previous.close(bye: .closing)
@@ -240,7 +240,7 @@ final class HostServer: @unchecked Sendable {
         }
         guard activeSession === session else { return }
         activeSession = nil
-        pointer.releaseButton()
+        pointer.releaseAll()
         pointer.endGestures()
         keyboard.releaseAll()
         senderLock.withLock { activeSender = nil }

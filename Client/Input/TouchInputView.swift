@@ -5,6 +5,7 @@ import UIKit
 
 final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecognizerDelegate {
     var onInput: ((InputEvent) -> Void)?
+    var onInputs: (([InputEvent]) -> Void)?
     var onKey: ((UInt16, Bool) -> Void)?
     var videoSize = CGSize.zero
     var swapsCommandAndOption = false {
@@ -27,6 +28,10 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private var remapper = KeyRemapper()
     private var lastScrollTranslation = CGPoint.zero
     private var displayLink: CADisplayLink?
+    private var pencilInput = PencilInput()
+    private var pencilTouch: UITouch?
+    private var ignoredTouches = Set<UITouch>()
+    private let pencilTapHandler = PencilTapHandler()
 
     private var videoRect: CGRect {
         guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
@@ -38,7 +43,14 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         backgroundColor = .clear
         isMultipleTouchEnabled = true
         addInteraction(UIPointerInteraction(delegate: self))
-        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
+        hover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        addGestureRecognizer(hover)
+        let pencilHover = UIHoverGestureRecognizer(target: self, action: #selector(pencilHovered(_:)))
+        pencilHover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        addGestureRecognizer(pencilHover)
+        pencilTapHandler.onSecondaryClick = { [weak self] location in self?.pencilSecondaryClick(at: location) }
+        addInteraction(UIPencilInteraction(delegate: pencilTapHandler))
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []
@@ -99,13 +111,21 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     required init?(coder: NSCoder) { nil }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let pencil = touches.filter { $0.type == .pencil }
+        if let touch = pencil.first, pencilTouch == nil {
+            beginPencil(touch)
+        }
         let pointer = touches.filter { $0.type == .indirectPointer }
         if !pointer.isEmpty {
             momentum.stop()
             beginPointer(pointer, isSecondary: event?.buttonMask.contains(.secondary) ?? false)
         }
-        let touches = touches.subtracting(pointer)
+        let touches = touches.subtracting(pointer).subtracting(pencil)
         guard !touches.isEmpty else { return }
+        guard pencilTouch == nil else {
+            ignoredTouches.formUnion(touches)
+            return
+        }
         if activeTouches.isEmpty {
             momentum.stop()
             didSwipeWithThreeFingers = false
@@ -118,15 +138,24 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let pencilTouch, touches.contains(pencilTouch) {
+            sendPencil(pencilInput.moved(pencilTouch, with: event, in: self, videoRect: videoRect))
+        }
         movePointer(touches.intersection(pointerTouches))
-        let touches = touches.filter { $0.type != .indirectPointer }
+        let touches = directTouches(in: touches)
         guard !touches.isEmpty else { return }
         feed(.moved, timestamp: timestamp(of: touches))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let pencilTouch, touches.contains(pencilTouch) {
+            self.pencilTouch = nil
+            sendPencil(pencilInput.ended(pencilTouch, with: event, in: self, videoRect: videoRect))
+        }
         endPointer(touches)
-        let touches = touches.filter { $0.type != .indirectPointer }
+        let direct = directTouches(in: touches)
+        ignoredTouches.subtract(touches)
+        let touches = direct
         guard !touches.isEmpty else { return }
         let timestamp = timestamp(of: touches)
         feed(.ended, timestamp: timestamp)
@@ -137,8 +166,14 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let pencilTouch, touches.contains(pencilTouch) {
+            self.pencilTouch = nil
+            sendPencil(pencilInput.cancelled(pencilTouch, in: self, videoRect: videoRect))
+        }
         endPointer(touches)
-        let touches = touches.filter { $0.type != .indirectPointer }
+        let direct = directTouches(in: touches)
+        ignoredTouches.subtract(touches)
+        let touches = direct
         guard !touches.isEmpty else { return }
         feed(.cancelled, timestamp: timestamp(of: touches))
         removeTouches(touches)
@@ -151,12 +186,42 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         guard newWindow == nil else { return }
         feed(.cancelled, timestamp: uptimeNanoseconds())
         endPointer(pointerTouches.union(secondaryPointerTouches))
+        sendPencil(pencilInput.leave(timestamp: uptimeNanoseconds()))
+        pencilTouch = nil
+        ignoredTouches.removeAll()
         releaseAllKeys()
         activeTouches.removeAll()
         touchOrder.removeAll()
         momentum.stop()
         displayLink?.invalidate()
         displayLink = nil
+    }
+
+    private func directTouches(in touches: Set<UITouch>) -> Set<UITouch> {
+        touches.filter { $0.type != .indirectPointer && $0.type != .pencil && !ignoredTouches.contains($0) }
+    }
+
+    private func beginPencil(_ touch: UITouch) {
+        pencilTouch = touch
+        if !activeTouches.isEmpty {
+            feed(.cancelled, timestamp: uptimeNanoseconds())
+            ignoredTouches.formUnion(activeTouches)
+            activeTouches.removeAll()
+            touchOrder.removeAll()
+            momentum.stop()
+            stopDisplayLinkIfIdle()
+        }
+        sendPencil(pencilInput.began(touch, in: self, videoRect: videoRect))
+    }
+
+    private func sendPencil(_ events: [InputEvent]) {
+        guard !events.isEmpty else { return }
+        onInputs?(events)
+    }
+
+    private func pencilSecondaryClick(at location: CGPoint?) {
+        guard let point = location.map(normalized) ?? pencilInput.lastLocation else { return }
+        onInput?(InputEvent(kind: .secondaryClick, x: point.x, y: point.y, timestamp: uptimeNanoseconds()))
     }
 
     private func removeTouches(_ touches: Set<UITouch>) {
@@ -228,6 +293,10 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         guard recognizer.state == .began || recognizer.state == .changed, pointerTouches.isEmpty else { return }
         let point = normalized(recognizer.location(in: self))
         onInput?(InputEvent(kind: .touchMove, x: point.x, y: point.y, timestamp: uptimeNanoseconds()))
+    }
+
+    @objc private func pencilHovered(_ recognizer: UIHoverGestureRecognizer) {
+        sendPencil(pencilInput.hovered(recognizer, in: self, videoRect: videoRect, timestamp: uptimeNanoseconds()))
     }
 
     @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {

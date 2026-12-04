@@ -98,6 +98,9 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 | `rotate` | 7 | Rotação com dois dedos (tela ou trackpad) | Gesto de rotação, com as mesmas fases do `magnify` |
 | `gestureEnd` | 8 | Fim da pinça ou da rotação (dedos saem, toque cancelado, terceiro dedo chega) | `ended` da ampliação e da rotação abertas |
 | `spaceSwipe` | 9 | Três dedos com deslocamento | Atalho do Mission Control com control (ver abaixo) |
+| `pencilDown` | 10 | A ponta do Pencil encosta | Proximidade de entrada se a caneta estava fora, depois `leftMouseDown` com tablet point (ver [Caneta](#caneta)) |
+| `pencilMove` | 11 | Amostra com a ponta encostada, ou caneta pairando (flag `hovering`) | `leftMouseDragged` com tablet point, ou `mouseMoved` com tablet point e pressão 0 |
+| `pencilUp` | 12 | A ponta sai, o toque é cancelado ou o hover termina | `leftMouseUp` se estava encostada; com `leavesProximity`, também a proximidade de saída |
 
 - `x` e `y` são normalizados de 0 a 1 sobre a área onde o vídeo aparece no iPad, sem as faixas pretas do `resizeAspect`. O cliente calcula essa área a partir do tamanho do `helloAck`.
 - No `scroll`, `deltaX` e `deltaY` são o deslocamento dos dedos em pontos da área do vídeo, no sentido do dedo (rolagem natural). Como a tela virtual tem o mesmo tamanho em pontos do iPad, o host usa o valor direto, acumulando a fração entre eventos. A inércia é calculada no cliente, que continua mandando `scroll` com velocidade decrescente depois que os dedos saem da tela; um toque novo interrompe.
@@ -111,7 +114,7 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 - Um terceiro dedo durante a pinça manda `gestureEnd`. Um dedo a mais durante um arrasto solta o botão. Toque cancelado pelo sistema também solta o botão e fecha a pinça.
 - O host mapeia para `CGDisplayBounds` da tela virtual. Com `-synthetic YES` não há tela para mapear e o input é descartado.
 - No primeiro `input`, o host pede a permissão de Acessibilidade (`AXIsProcessTrustedWithOptions`) sem bloquear. Sem permissão, descarta o evento, loga uma vez e confere de novo a cada 2 s.
-- Quando a sessão ativa fecha ou é trocada, o host manda `leftMouseUp` se o botão estava apertado e `ended` dos gestos abertos.
+- Quando a sessão ativa fecha ou é trocada, ou a tela de input muda, o host manda `leftMouseUp` se o botão estava apertado, `ended` dos gestos abertos e, se a caneta estava encostada ou em proximidade, `leftMouseUp` de caneta e a proximidade de saída.
 
 ### Trackpad
 
@@ -123,6 +126,49 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - Rolagem com dois dedos manda `scroll` com o deslocamento do gesto, com a mesma inércia do toque.
 - Pinça e rotação no trackpad chegam por `UIPinchGestureRecognizer` e `UIRotationGestureRecognizer` (só toque indireto) e mandam `magnify` e `rotate` com a variação de escala e de ângulo de cada evento, na posição do cursor. Quando os dois terminam, um único `gestureEnd`.
 - O swipe de três dedos no trackpad não chega ao app (o iPadOS usa para a Home e o alternador de apps).
+
+### Caneta
+
+O Apple Pencil (ou caneta compatível) vira caneta de tablet no Mac. Os kinds 10–12 levam, depois do `timestamp`, um `PencilState` de 9 bytes. Nos kinds 1–9 ele não vai no fio e o decoder devolve `PencilState.idle` (tudo zero). Uma mensagem de caneta tem 35 bytes em texto aberto. Nos kinds 10–12, `deltaX` e `deltaY` vão como 0.
+
+| Campo | Tipo | Faixa | Significado |
+|---|---|---|---|
+| `pressure` | u16 | 0...65535 | `force / maximumPossibleForce`, com clamp em 0...1. Vale 0 com a caneta pairando. Com `maximumPossibleForce <= 0` ou `force == 0`, vale 65535 com a ponta encostada (caneta sem sensor de pressão) |
+| `tiltX` | i16 | -32767...32767 | -1...1, positivo com o topo da caneta para a direita. -32768 é decodificado como -32767 (-1) |
+| `tiltY` | i16 | -32767...32767 | -1...1, positivo com o topo da caneta para baixo (para quem segura) |
+| `rotation` | u16 | 0...65535 | 0...<360°, a partir de `rollAngle` (Pencil Pro). 0 nos outros |
+| `flags` | u8 | bits 0–1 | bit 0 `hovering`, bit 1 `leavesProximity`. Bit desconhecido lança `ControlMessageError.invalidPencilFlags` |
+
+- O cliente calcula a inclinação: `tiltX = cos(altitude)·cos(azimute)` e `tiltY = cos(altitude)·sin(azimute)`, com `azimuthAngle(in: view)` (y para baixo, a mesma convenção do Mac). A conversão fica em `PencilConversion`.
+- Com a ponta encostada, o cliente manda um `pencilMove` para cada toque de `coalescedTouches` (até 240 Hz), com `preciseLocation(in:)` e o `timestamp` de cada amostra. Não manda `predictedTouches` nem reenvia propriedades estimadas. O `PencilThrottle` descarta `pencilMove` a menos de 3 ms do anterior; `pencilDown` e `pencilUp` sempre passam. Os eventos de um `touchesMoved` saem num único `send` (frames emendados, cada um cifrado separadamente).
+- No fim do toque, o cliente manda os `pencilMove` coalescidos que faltam e o `pencilUp`. O `pencilUp` leva `leavesProximity` enquanto não houve hover de caneta na sessão: num iPad ou caneta sem hover, cada levantada encerra a proximidade. Toque cancelado manda `pencilUp` com `leavesProximity`.
+- Hover: um `UIHoverGestureRecognizer` só para `.pencil` manda `pencilMove` com `hovering`, pressão 0 e a inclinação do recognizer, e `pencilUp` com `leavesProximity` quando termina. Fica calado com a ponta encostada. O recognizer do trackpad aceita só `.indirectPointer` e continua mandando `touchMove`. A altura do hover (`zOffset`) não vai no fio.
+- Toque duplo no Pencil (`UIPencilInteraction`): manda `secondaryClick` no ponto do `hoverPose`, ou na última posição da caneta. Nada quando `UIPencilInteraction.preferredTapAction == .ignore`. O aperto do Pencil Pro é ignorado.
+- Dedo com caneta: enquanto a ponta está encostada, toque de dedo que começa fica ignorado até sair. Se a caneta encosta com dedos na tela, o cliente cancela os dedos no classificador (o botão é solto) e eles ficam ignorados até sair. O UIKit descarta a palma.
+- Quando o view sai da janela com a caneta encostada ou pairando, o cliente manda `pencilUp` com `leavesProximity`.
+
+O host passa todo `input` pelo `PencilTracker`, com os estados `outOfProximity`, `hovering` e `touching`:
+
+| Estado | Evento | Ações | Estado novo |
+|---|---|---|---|
+| `outOfProximity` | `pencilMove` com `hovering` | proximidade de entrada, hover | `hovering` |
+| `outOfProximity` ou `hovering` | `pencilDown` | proximidade de entrada (só a partir de `outOfProximity`), down | `touching` |
+| `touching` | `pencilDown` repetido ou `pencilMove` sem `hovering` | drag | `touching` |
+| `hovering` | `pencilMove` com `hovering` | hover | `hovering` |
+| `touching` | `pencilMove` com `hovering` | nenhuma (amostra atrasada) | `touching` |
+| `outOfProximity` ou `hovering` | `pencilMove` sem `hovering` | nenhuma | igual |
+| `touching` | `pencilUp` | up, mais proximidade de saída com `leavesProximity` | `hovering` ou `outOfProximity` |
+| `hovering` | `pencilUp` com `leavesProximity` | proximidade de saída | `outOfProximity` |
+| `touching` | kind 1–9 | descarta o evento do dedo | `touching` |
+| `hovering` | kind 1–9 | proximidade de saída, depois o evento do dedo | `outOfProximity` |
+| `outOfProximity` | kind 1–9 | o evento do dedo | `outOfProximity` |
+| qualquer um | reset (sessão fechada ou trocada, tela mudou) | up se `touching`, proximidade de saída se não estava em `outOfProximity` | `outOfProximity` |
+
+- Injeção (`TabletInjector`): a proximidade é um `CGEvent` do tipo `tabletProximity` com vendor, tablet, pointer, device e system tablet ID, tipo e serial do ponteiro, máscara de capacidades 0x25C7 (device ID, x, y, botões, tiltX, tiltY, pressão, rotação), `PointerType = 1` (caneta) e `EnterProximity` 1 ou 0. Os valores ficam em `TabletConstants`. O mesmo `deviceID` vai em todos os eventos de ponto.
+- Os eventos de ponto são os de mouse (`leftMouseDown`, `leftMouseDragged`, `leftMouseUp`, `mouseMoved`) com `mouseEventSubtype = tabletPoint`, `mouseEventPressure`, `tabletEventPointPressure`, `tabletEventTiltX` e `tabletEventTiltY` (-1...1), `tabletEventRotation` (graus), `tabletEventPointX` e `tabletEventPointY` (ponto global arredondado), `tabletEventDeviceID`, `tabletEventPointButtons` (1 com a ponta encostada) e `mouseEventClickState`.
+- O `pencilDown` usa o mesmo contador de cliques do toque, então dois toques de caneta são duplo clique. Antes dele, o host solta o botão se o dedo o segurava.
+- Em DEBUG, o host loga uma linha por segundo com a taxa de amostras com a ponta encostada (`SidePane: pencil samples/s=…`).
+- `-tabletProbe YES` no host: 3 s depois de abrir, desenha na tela principal um S de 2 s a 240 Hz, com pressão subindo de 0 a 1 e voltando e inclinação girando 360°, sai da proximidade e encerra o app. Serve para validar a injeção sem iPad.
 
 ### Apps testados com o gesto sintético (macOS 27.2)
 
@@ -336,7 +382,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 11 |
+| Versão do protocolo (`protocolVersion`) | 12 |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |

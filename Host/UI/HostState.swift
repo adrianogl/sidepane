@@ -38,6 +38,7 @@ final class HostState {
     }
 
     @ObservationIgnored private var encodeDump: EncodeDump?
+    @ObservationIgnored private var tabletProbe: TabletProbe?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
     @ObservationIgnored private var server: HostServer?
@@ -84,6 +85,12 @@ final class HostState {
             let dump = EncodeDump(path: dumpPath)
             encodeDump = dump
             dump.run(displayID: CGDirectDisplayID(defaults.integer(forKey: "dumpDisplayID")), seconds: max(1, defaults.double(forKey: "dumpSeconds")), report: URL(fileURLWithPath: reportPath))
+            return
+        }
+        if defaults.bool(forKey: HostUIConstants.tabletProbeArgument) {
+            let probe = TabletProbe()
+            tabletProbe = probe
+            probe.start()
             return
         }
         if let path = defaults.string(forKey: "selfTestOutput") {

@@ -68,7 +68,7 @@ private func makeTarget(
 }
 
 @Test func hintForUnpairedAvailable() {
-    #expect(makeTarget(paired: false).hint == "No Mac, abra Parear iPad no menu do SidePane e toque em Parear aqui.")
+    #expect(makeTarget(paired: false).hint == "No Mac, abra Parear iPad ou iPhone no menu do SidePane e toque em Parear aqui.")
 }
 
 @Test func isPairedFollowsSavedHost() {

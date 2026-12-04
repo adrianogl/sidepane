@@ -42,6 +42,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private let pencilTapHandler = PencilTapHandler()
     private var lastOrientation: DisplayOrientation?
     private var isIgnoringUntilLift = false
+    private var directTransformKind: InputEvent.Kind?
 
     private var videoRect: CGRect {
         guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
@@ -69,7 +70,10 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         let rotation = UIRotationGestureRecognizer(target: self, action: #selector(rotated(_:)))
         for recognizer in [pinch, rotation] as [UIGestureRecognizer] {
-            recognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+            recognizer.allowedTouchTypes = [
+                NSNumber(value: UITouch.TouchType.indirectPointer.rawValue),
+                NSNumber(value: UITouch.TouchType.direct.rawValue)
+            ]
             recognizer.cancelsTouchesInView = false
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
@@ -377,16 +381,37 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
 
     @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
         guard let phase = Self.phase(of: recognizer) else { return }
+        guard claimDirectTransform(.magnify, phase: phase) else { return }
         let point = normalized(recognizer.location(in: self))
         let event = trackpadTransform.pinch(phase, scale: Double(recognizer.scale), x: point.x, y: point.y, timestamp: uptimeNanoseconds())
         sendTrackpad(event)
+        releaseDirectTransform(.magnify, phase: phase)
     }
 
     @objc private func rotated(_ recognizer: UIRotationGestureRecognizer) {
         guard let phase = Self.phase(of: recognizer) else { return }
+        guard claimDirectTransform(.rotate, phase: phase) else { return }
         let point = normalized(recognizer.location(in: self))
         let event = trackpadTransform.rotation(phase, radians: Double(recognizer.rotation), x: point.x, y: point.y, timestamp: uptimeNanoseconds())
         sendTrackpad(event)
+        releaseDirectTransform(.rotate, phase: phase)
+    }
+
+    private func claimDirectTransform(_ kind: InputEvent.Kind, phase: TouchPhase) -> Bool {
+        if let directTransformKind {
+            return directTransformKind == kind
+        }
+        guard !isIgnoringUntilLift else { return false }
+        guard activeTouches.count >= 2 else { return true }
+        guard phase == .began || phase == .moved else { return false }
+        directTransformKind = kind
+        ignoreUntilLift()
+        return true
+    }
+
+    private func releaseDirectTransform(_ kind: InputEvent.Kind, phase: TouchPhase) {
+        guard directTransformKind == kind, phase == .ended || phase == .cancelled else { return }
+        directTransformKind = nil
     }
 
     private func sendTrackpad(_ event: InputEvent?) {
@@ -453,8 +478,8 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private func send(_ output: GestureOutput) {
         for event in output.events {
             switch event.kind {
-            case .magnify, .rotate:
-                momentum.stop()
+            case .magnify, .rotate, .gestureEnd:
+                continue
             case .spaceSwipe:
                 didSwipeWithThreeFingers = true
             default:

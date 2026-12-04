@@ -35,7 +35,7 @@ final class HostConnection: @unchecked Sendable {
     private var pendingHost: SavedHost?
     private var acceptedLocally = false
     private var acceptedRemotely = false
-    private var cameraKey: SymmetricKey?
+    private var cameraCipher: SessionCipher?
     private var camera: CameraStreamer?
     private var audioKey: SymmetricKey?
     private var audio: AudioReceiver?
@@ -398,7 +398,7 @@ final class HostConnection: @unchecked Sendable {
             )
             cipher = SessionCipher(key: keys.clientToHost)
             opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
-            cameraKey = keys.videoClientToHost
+            cameraCipher = SessionCipher(key: keys.videoClientToHost)
             audioKey = keys.audioHostToClient
             pipeline.beginSession(
                 id: ObjectIdentifier(self),
@@ -442,13 +442,13 @@ final class HostConnection: @unchecked Sendable {
 
     private func startCamera(videoPort: UInt16) {
         guard camera == nil else { return }
-        guard let cameraKey, case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint else {
+        guard let cameraCipher, case let .hostPort(host, _) = connection?.currentPath?.remoteEndpoint else {
             reportCamera(.unavailable)
             return
         }
         let streamer: CameraStreamer
         do {
-            streamer = try CameraStreamer(host: host, port: videoPort, videoKey: cameraKey) { [weak self] in
+            streamer = try CameraStreamer(host: host, port: videoPort, cipher: cameraCipher) { [weak self] in
                 self?.queue.async { self?.cameraFailed() }
             }
         } catch {
@@ -469,7 +469,9 @@ final class HostConnection: @unchecked Sendable {
     }
 
     private func stopCamera() {
-        camera?.stop()
+        if let camera {
+            cameraCipher = camera.stop()
+        }
         camera = nil
     }
 

@@ -16,13 +16,13 @@ final class CameraSender: @unchecked Sendable {
     init(
         host: NWEndpoint.Host,
         port: NWEndpoint.Port,
-        videoKey: SymmetricKey,
+        cipher: SessionCipher,
         onFailure: @escaping @Sendable () -> Void
     ) {
         let parameters = NWParameters.udp
         parameters.serviceClass = .interactiveVideo
         connection = NWConnection(host: host, port: port, using: parameters)
-        sealer = VideoDatagramSealer(cipher: SessionCipher(key: videoKey))
+        sealer = VideoDatagramSealer(cipher: cipher)
         self.onFailure = onFailure
     }
 
@@ -33,12 +33,14 @@ final class CameraSender: @unchecked Sendable {
         }
     }
 
-    func stop() {
-        queue.async { [self] in
-            guard !isStopped else { return }
-            isStopped = true
-            connection.stateUpdateHandler = nil
-            connection.cancel()
+    func stop() -> SessionCipher {
+        queue.sync { [self] in
+            if !isStopped {
+                isStopped = true
+                connection.stateUpdateHandler = nil
+                connection.cancel()
+            }
+            return sealer.cipher
         }
     }
 

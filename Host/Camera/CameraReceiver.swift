@@ -16,9 +16,9 @@ final class CameraReceiver: @unchecked Sendable {
     private var expiryTimer: DispatchSourceTimer?
     private var isStopped = false
 
-    init(allowedHost: NWEndpoint.Host, videoKey: SymmetricKey, renderer: AVSampleBufferVideoRenderer, requestKeyframe: @escaping () -> Void) {
+    init(allowedHost: NWEndpoint.Host, opener sessionOpener: SessionOpener, renderer: AVSampleBufferVideoRenderer, requestKeyframe: @escaping () -> Void) {
         allowedAddress = Self.address(of: allowedHost)
-        opener = VideoDatagramOpener(opener: SessionOpener(key: videoKey))
+        opener = VideoDatagramOpener(opener: sessionOpener)
         decoder = CameraDecoder(renderer: renderer)
         self.requestKeyframe = requestKeyframe
         decoder.onKeyframeNeeded = { [weak self] reason in self?.askForKeyframe(reason) }
@@ -51,19 +51,24 @@ final class CameraReceiver: @unchecked Sendable {
         }
     }
 
-    func stop() {
-        queue.async { [self] in
-            guard !isStopped else { return }
-            isStopped = true
-            expiryTimer?.cancel()
-            expiryTimer = nil
-            listener?.stateUpdateHandler = nil
-            listener?.cancel()
-            listener = nil
-            flow?.cancel()
-            flow = nil
-            decoder.reset()
+    func stop() -> SessionOpener {
+        queue.sync { [self] in
+            defer { shutDown() }
+            return opener.sessionOpener
         }
+    }
+
+    private func shutDown() {
+        guard !isStopped else { return }
+        isStopped = true
+        expiryTimer?.cancel()
+        expiryTimer = nil
+        listener?.stateUpdateHandler = nil
+        listener?.cancel()
+        listener = nil
+        flow?.cancel()
+        flow = nil
+        decoder.reset()
     }
 
     private func accept(_ newFlow: NWConnection) {

@@ -243,6 +243,24 @@ private func makeCipherPair(strict: Bool = false) -> (SessionCipher, SessionOpen
         #expect(throws: (any Error).self) { try wrongOpener.ingest(datagrams[0], now: now) }
     }
 
+    @Test func cameraRestartKeepsCounterAndRejectsReplay() throws {
+        let key = SymmetricKey(size: .bits256)
+        var sealer = VideoDatagramSealer(cipher: SessionCipher(key: key))
+        let first = EncodedFrame(frameID: 0, captureTimestamp: 1, isKeyframe: true, data: Data(repeating: 1, count: 100))
+        let firstDatagrams = try sealer.datagrams(for: first)
+        var opener = VideoDatagramOpener(opener: SessionOpener(key: key))
+        let now = ContinuousClock.now
+        _ = try firstDatagrams.flatMap { try opener.ingest($0, now: now) }
+        var restartedSealer = VideoDatagramSealer(cipher: sealer.cipher)
+        let second = EncodedFrame(frameID: 0, captureTimestamp: 2, isKeyframe: true, data: Data(repeating: 2, count: 100))
+        let secondDatagrams = try restartedSealer.datagrams(for: second)
+        #expect(secondDatagrams.first?.prefix(8) != firstDatagrams.first?.prefix(8))
+        var restartedOpener = VideoDatagramOpener(opener: opener.sessionOpener)
+        #expect(throws: SecurityError.replayedCounter) { try restartedOpener.ingest(firstDatagrams[0], now: now) }
+        let events = try secondDatagrams.flatMap { try restartedOpener.ingest($0, now: now) }
+        #expect(events == [.frame(second)])
+    }
+
     @Test func rejectsWrongNonceLength() {
         #expect(throws: SecurityError.invalidNonceLength) {
             try SessionKeys.derive(pairingKey: SymmetricKey(size: .bits256), hostNonce: Data(count: 16), clientNonce: SessionKeys.makeNonce())

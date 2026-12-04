@@ -11,7 +11,7 @@ final class ClientSession {
     private var outgoingCipher: SessionCipher?
     private var incomingOpener: SessionOpener?
     private var videoSender: VideoSender?
-    private var cameraKey: SymmetricKey?
+    private var cameraOpener: SessionOpener?
     private var cameraReceiver: CameraReceiver?
     private var audioKey: SymmetricKey?
     private var audioStreamer: AudioStreamer?
@@ -376,7 +376,7 @@ final class ClientSession {
             sender.startProbe()
         }
         videoSender = sender
-        cameraKey = handshake.cameraKey
+        cameraOpener = SessionOpener(key: handshake.cameraKey)
         audioKey = handshake.audioKey
         phase = .streaming
         deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
@@ -452,12 +452,12 @@ final class ClientSession {
     }
 
     func startCamera() {
-        guard !isClosed, case .streaming = phase, let cameraKey, case let .hostPort(host, _) = connection.endpoint else { return }
+        guard !isClosed, case .streaming = phase, let cameraOpener, case let .hostPort(host, _) = connection.endpoint else { return }
         guard cameraReceiver == nil else { return }
         let queue = server.queue
         let receiver = CameraReceiver(
             allowedHost: host,
-            videoKey: cameraKey,
+            opener: cameraOpener,
             renderer: server.cameraRenderer,
             requestKeyframe: { [weak self] in
                 queue.async {
@@ -564,7 +564,9 @@ final class ClientSession {
     }
 
     private func tearDownCamera() {
-        cameraReceiver?.stop()
+        if let receiver = cameraReceiver {
+            cameraOpener = receiver.stop()
+        }
         cameraReceiver = nil
     }
 

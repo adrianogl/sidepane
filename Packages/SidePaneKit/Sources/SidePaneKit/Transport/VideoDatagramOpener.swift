@@ -9,6 +9,8 @@ public struct VideoDatagramOpener: Sendable {
         self.reassembler = reassembler
     }
 
+    public var sessionOpener: SessionOpener { opener }
+
     public mutating func ingest(_ datagram: Data, now: ContinuousClock.Instant) throws -> [ReassemblyEvent] {
         let plaintext = try opener.open(datagram)
         return plaintext.withUnsafeBytes { bytes in

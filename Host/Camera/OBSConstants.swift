@@ -5,9 +5,18 @@ enum OBSConstants {
     static let collectionName = "SidePane"
     static let sceneName = "Câmera do iPad"
     static let sourceName = "Janela da câmera do iPad"
-    static let captureInputKind = "screen_capture"
-    static let windowCaptureType = 1
-    static let noWindow = 0
+    static let mediaInputKind = "ffmpeg_source"
+    static let mediaInputSettings: [String: Any] = [
+        "is_local_file": false,
+        "input": CameraConstants.localStreamURL,
+        "input_format": "mpegts",
+        "buffering_mb": 0,
+        "hw_decode": true,
+        "close_when_inactive": false,
+        "restart_on_activate": false,
+        "clear_on_media_end": false,
+        "ffmpeg_options": "fflags=nobuffer+discardcorrupt probesize=262144 analyzeduration=100000 fpsprobesize=0 max_delay=0"
+    ]
     static let boundsScaleInner = "OBS_BOUNDS_SCALE_INNER"
     static let alignTopLeft = 5
     static let boundsAlignCenter = 0
@@ -26,7 +35,6 @@ enum OBSConstants {
     static let opRequest = 6
     static let opRequestResponse = 7
     static let controlTimeout: TimeInterval = 30
-    static let windowWaitTimeout: TimeInterval = 5
     static let controlRetryInterval: Duration = .seconds(1)
     static let collectionSwitchDelay: Duration = .seconds(2)
     static let virtualCameraWarmUp: Duration = .seconds(3)
@@ -34,8 +42,6 @@ enum OBSConstants {
     static let stopTimeout: Duration = .seconds(3)
     static let quitTimeout: TimeInterval = 10
     static let quitPollInterval: Duration = .milliseconds(250)
-    static let windowListPollInterval: Duration = .milliseconds(250)
-    static let windowListSettleDelay: Duration = .milliseconds(500)
     static let launchArguments = [
         "--minimize-to-tray",
         "--disable-missing-files-check"

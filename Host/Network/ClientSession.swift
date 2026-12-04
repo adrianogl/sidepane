@@ -515,7 +515,6 @@ final class ClientSession {
         let receiver = CameraReceiver(
             allowedHost: host,
             opener: cameraOpener,
-            renderer: server.cameraRenderer,
             requestKeyframe: { [weak self] in
                 queue.async {
                     guard let self, !self.isClosed, self.cameraReceiver != nil else { return }

@@ -1,3 +1,4 @@
+import AVFoundation
 import GameController
 import Network
 import SidePaneKit
@@ -21,6 +22,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var isCameraOn = false
+    @Published private(set) var cameraPreviewSession: AVCaptureSession?
     @Published private(set) var isAudioOn = false
     @Published private(set) var isMicOn = false
     @Published private(set) var streamNotice: String?
@@ -43,6 +45,14 @@ final class AppModel: ObservableObject {
         view.onClose = { [weak self] in self?.keyboardClosed() }
         touchInputView.addSubview(view)
         return view
+    }()
+    private lazy var volumeForwarder: VolumeKeyForwarder = {
+        let forwarder = VolumeKeyForwarder()
+        forwarder.onStep = { [weak self] usage in
+            self?.connection?.sendKey(usage: usage, isDown: true)
+            self?.connection?.sendKey(usage: usage, isDown: false)
+        }
+        return forwarder
     }()
     let telemetry = TelemetryModel()
     private let store = HostStore()
@@ -245,6 +255,8 @@ final class AppModel: ObservableObject {
         closeKeyboard()
         connectionPath = nil
         connectedArtwork = nil
+        cameraPreviewSession = nil
+        volumeForwarder.stop()
         finishRotation()
         pairingFallback = nil
         reconnectingSince = nil
@@ -422,6 +434,7 @@ final class AppModel: ObservableObject {
             }
             connectionPath = link(for: sender.endpoint, address: address)
             connectedArtwork = store.artwork(for: host.fingerprint)
+            volumeForwarder.start()
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
         case let .hostDetails(fingerprint, modelName, tailscaleName, artwork):
             store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)
@@ -434,6 +447,8 @@ final class AppModel: ObservableObject {
             rebuildTargets()
         case let .camera(status):
             cameraChanged(status)
+        case let .cameraPreview(session):
+            cameraPreviewSession = session
         case let .mic(status):
             micChanged(status)
         case let .micOff(reason):

@@ -46,7 +46,6 @@ final class HostState {
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
     @ObservationIgnored private var server: HostServer?
     @ObservationIgnored private let displayWake = DisplayWake()
-    @ObservationIgnored private let cameraWindow = CameraWindow()
     @ObservationIgnored private let outputSilencer = OutputSilencer()
     @ObservationIgnored private let blackHoleMonitor = BlackHoleMonitor()
     @ObservationIgnored private var micToneTest: MicToneTest?
@@ -283,8 +282,7 @@ final class HostState {
         let server = HostServer(
             identity: identity,
             devices: PairedDeviceStore(keychain: keychain),
-            hostName: hostName,
-            cameraRenderer: cameraWindow.renderer
+            hostName: hostName
         ) { [weak self] event in
             DispatchQueue.main.async { self?.handle(event) }
         }
@@ -518,10 +516,7 @@ final class HostState {
         case .on:
             isCameraOn = true
             lastError = nil
-            cameraWindow.show(deviceName: deviceLabel)
-            if let windowID = cameraWindow.windowID {
-                OBSLauncher.cameraTurnedOn(windowID: windowID)
-            }
+            OBSLauncher.cameraTurnedOn()
         case .requested:
             break
         case .off:
@@ -590,7 +585,6 @@ final class HostState {
     private func closeCamera() {
         isCameraOn = false
         OBSLauncher.cameraTurnedOff()
-        cameraWindow.hide()
     }
 
     private func takeOverDisplays() {

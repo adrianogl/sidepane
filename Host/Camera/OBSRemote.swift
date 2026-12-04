@@ -1,10 +1,7 @@
-import CoreGraphics
 import Foundation
-import ScreenCaptureKit
 
 enum OBSRemote {
-    static func prepareVirtualCamera(settings: OBSWebSocketSettings, windowID: CGWindowID, justLaunched: Bool) async {
-        await waitUntilCapturable(windowID, deadline: Date().addingTimeInterval(OBSConstants.windowWaitTimeout))
+    static func prepareVirtualCamera(settings: OBSWebSocketSettings, justLaunched: Bool) async {
         let deadline = Date().addingTimeInterval(OBSConstants.controlTimeout)
         var lastError: Error?
         while Date() < deadline, !Task.isCancelled {
@@ -13,7 +10,7 @@ enum OBSRemote {
                 defer { client.close() }
                 try await withTaskCancellationHandler {
                     try await client.identify(password: settings.password)
-                    try await configure(client, windowID: windowID, justLaunched: justLaunched)
+                    try await configure(client, justLaunched: justLaunched)
                 } onCancel: {
                     client.close()
                 }
@@ -45,18 +42,7 @@ enum OBSRemote {
         }
     }
 
-    private static func waitUntilCapturable(_ windowID: CGWindowID, deadline: Date) async {
-        while Date() < deadline, !Task.isCancelled {
-            if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-               content.windows.contains(where: { $0.windowID == windowID }) {
-                try? await Task.sleep(for: OBSConstants.windowListSettleDelay)
-                return
-            }
-            try? await Task.sleep(for: OBSConstants.windowListPollInterval)
-        }
-    }
-
-    private static func configure(_ client: OBSWebSocketClient, windowID: CGWindowID, justLaunched: Bool) async throws {
+    private static func configure(_ client: OBSWebSocketClient, justLaunched: Bool) async throws {
         guard try await useSidePaneCollection(client, mayCreate: justLaunched) else {
             NSLog("SidePane: OBS is on another scene collection, leaving it as is")
             return
@@ -64,10 +50,10 @@ enum OBSRemote {
         try Task.checkCancellation()
         try await ensureScene(client)
         try Task.checkCancellation()
-        try await ensureCapture(client, windowID: windowID)
+        try await ensureCapture(client)
         try Task.checkCancellation()
         if try await isVirtualCameraActive(client) {
-            NSLog("SidePane: OBS virtual camera already on, capturing window %u", windowID)
+            NSLog("SidePane: OBS virtual camera already on, reading %@", CameraConstants.localStreamURL)
             return
         }
         if justLaunched {
@@ -77,7 +63,7 @@ enum OBSRemote {
         try require(await client.request("StartVirtualCam"), "StartVirtualCam")
         try await Task.sleep(for: OBSConstants.virtualCameraCheckDelay)
         guard try await isVirtualCameraActive(client) else { throw OBSWebSocketError.virtualCameraInactive }
-        NSLog("SidePane: OBS virtual camera on, capturing window %u", windowID)
+        NSLog("SidePane: OBS virtual camera on, reading %@", CameraConstants.localStreamURL)
     }
 
     private static func useSidePaneCollection(_ client: OBSWebSocketClient, mayCreate: Bool) async throws -> Bool {
@@ -104,28 +90,27 @@ enum OBSRemote {
         }
     }
 
-    private static func ensureCapture(_ client: OBSWebSocketClient, windowID: CGWindowID) async throws {
-        let captureSettings: [String: Any] = ["type": OBSConstants.windowCaptureType, "window": Int(windowID), "show_cursor": false]
+    private static func ensureCapture(_ client: OBSWebSocketClient) async throws {
         let inputs = try await client.request("GetInputList")
         try require(inputs, "GetInputList")
-        let names = (inputs.data["inputs"] as? [[String: Any]] ?? []).compactMap { $0["inputName"] as? String }
-        if names.contains(OBSConstants.sourceName) {
-            var resetSettings = captureSettings
-            resetSettings["window"] = OBSConstants.noWindow
-            for settings in [resetSettings, captureSettings] {
+        let existing = (inputs.data["inputs"] as? [[String: Any]] ?? []).first { $0["inputName"] as? String == OBSConstants.sourceName }
+        if let existing {
+            if existing["inputKind"] as? String == OBSConstants.mediaInputKind {
                 try require(await client.request("SetInputSettings", data: [
                     "inputName": OBSConstants.sourceName,
-                    "inputSettings": settings,
+                    "inputSettings": OBSConstants.mediaInputSettings,
                     "overlay": true
                 ]), "SetInputSettings")
+                return
             }
-            return
+            try require(await client.request("RemoveInput", data: ["inputName": OBSConstants.sourceName]), "RemoveInput")
+            try Task.checkCancellation()
         }
         let created = try await client.request("CreateInput", data: [
             "sceneName": OBSConstants.sceneName,
             "inputName": OBSConstants.sourceName,
-            "inputKind": OBSConstants.captureInputKind,
-            "inputSettings": captureSettings,
+            "inputKind": OBSConstants.mediaInputKind,
+            "inputSettings": OBSConstants.mediaInputSettings,
             "sceneItemEnabled": true
         ])
         try require(created, "CreateInput")

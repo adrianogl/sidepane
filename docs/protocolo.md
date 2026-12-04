@@ -279,7 +279,7 @@ Com `-networkProbe YES` no host, a sessão autenticada não recebe vídeo enquan
 
 ## Câmera do iPad
 
-A câmera frontal do iPad sobe para o Mac e aparece numa janela chamada "Câmera do iPad", que o OBS captura com Window Capture e entrega como câmera virtual. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
+A câmera frontal do iPad sobe para o Mac, que repassa o vídeo sem decodificar para um stream MPEG-TS local. O OBS lê esse stream numa Fonte de Mídia e entrega como câmera virtual. A prévia aparece no painel lateral do iPad. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
 
 | Mensagem | Tipo | Sentido | Campos |
 |---|---|---|---|
@@ -303,20 +303,22 @@ Ligar pelo menu do Mac ("Ligar câmera do iPad", só habilitado com iPad conecta
 1. O Mac abre um `NWListener` UDP numa porta qualquer e manda `cameraOn(videoPort)`.
 2. O iPad pede a permissão de câmera, se ainda não pediu. Sem permissão, manda `cameraStatus(denied)` e mostra o aviso na tela.
 3. Com permissão, o iPad liga a captura e o encoder e manda `cameraStatus(on)`. Se algo falhar, manda `cameraStatus(unavailable)`.
-4. Com `on`, o Mac abre a janela. Com `denied` ou `unavailable`, fecha a porta e mostra o erro no menu.
+4. Com `on`, o Mac começa o stream local e abre o OBS. Com `denied` ou `unavailable`, fecha a porta e mostra o erro no menu.
 
 Ligar pelo botão do iPad: o iPad pede a permissão e manda `cameraStatus(requested)`; o Mac segue do passo 1. Sem permissão, o iPad manda `cameraStatus(denied)` direto. O switch fica no painel aberto pelo toque com três dedos.
 
-Desligar: o menu do Mac manda `cameraOff`, fecha a porta e a janela. O botão do iPad para a captura e manda `cameraStatus(off)`. Quando a sessão cai ou é substituída, os dois lados desligam a câmera, e ela não volta sozinha na reconexão.
+Desligar: o menu do Mac manda `cameraOff`, fecha a porta e para o stream local. O botão do iPad para a captura e manda `cameraStatus(off)`. Quando a sessão cai ou é substituída, os dois lados desligam a câmera, e ela não volta sozinha na reconexão.
 
 Vídeo da câmera:
 
 - O iPad captura com `AVCaptureSession`, preset 1920×1080 a 30 fps, com a rotação de `AVCaptureDevice.RotationCoordinator` para ficar na horizontal. Comprime em HEVC com VideoToolbox no próprio iPad: encoder de hardware, tempo real, sem reordenação de frames, 8 Mbps, controle de taxa de baixa latência quando o aparelho aceita.
 - O iPad manda os datagramas de `NWConnection` UDP para o IP remoto da conexão TCP, na porta do `cameraOn`. O formato do pacote e a cifra são os do vídeo do Mac (`VideoPacketHeader`, `VideoDatagramSealer`), com a chave `videoClientToHost`. O primeiro frame é sempre frame-chave.
 - O payload do frame não é Annex B: cada NAL vai com prefixo de tamanho de 4 bytes big-endian, como o `CMBlockBuffer` do encoder. O frame-chave traz VPS, SPS e PPS antes dos slices, no mesmo formato.
-- O Mac só aceita datagramas vindos do mesmo IP da conexão TCP, de um fluxo por vez. Remonta com `VideoDatagramOpener`, decodifica com `VTDecompressionSession` e exibe num `AVSampleBufferDisplayLayer` com `DisplayImmediately`.
-- Não há retransmissão: o Mac ignora os `nack` do `Reassembler`. Frame incompleto há mais de 100 ms vira `.lost`, e o Mac manda `cameraKeyframeRequest`, no máximo um a cada 250 ms (`KeyframeRequestGate`). Falha no decoder também pede frame-chave. Frame que não é chave enquanto o decoder espera um pede outro a cada 1 s.
-- A janela abre com 640×360 pontos, centralizada, mantém a proporção 16:9 ao redimensionar e guarda tamanho e posição entre aberturas. O OBS captura no tamanho em que ela está. A barra de título fica transparente e o vídeo ocupa a janela inteira. Arrastada para além da borda direita livre da tela, a janela se recolhe e deixa 28 pontos à mostra; um clique a traz de volta. Ao abrir fora de qualquer tela, ela volta para o centro. Ela fecha quando a câmera desliga ou a sessão cai.
+- O Mac só aceita datagramas vindos do mesmo IP da conexão TCP, de um fluxo por vez, e remonta com `VideoDatagramOpener`.
+- Não há retransmissão: o Mac ignora os `nack` do `Reassembler`. Frame incompleto há mais de 100 ms vira `.lost`; o Mac manda `cameraKeyframeRequest` (no máximo um a cada 250 ms, `KeyframeRequestGate`) e descarta os frames até o próximo frame-chave.
+- Cada frame vira Annex B com AUD no começo (`HEVCAnnexB`) e entra no `MPEGTSMuxer`: PAT e PMT (HEVC, stream type 0x24, PID 0x0100) no início e antes de todo frame-chave, um PES por frame com PTS em 90 kHz a partir da hora de chegada no Mac, PCR no PID do vídeo a cada frame. Os pacotes de 188 bytes saem em datagramas UDP de até 7 pacotes para `udp://127.0.0.1:52370`.
+- O host pede frame-chave quando o stream local fica pronto e quando os envios voltam a funcionar depois de recusados (o OBS começou a ouvir a porta). Com a câmera ligada, o host pede um frame-chave a cada 2 s, para o OBS conseguir abrir a fonte a qualquer momento.
+- O OBS abre sozinho ao ligar a câmera. Na coleção SidePane, a fonte da câmera é uma Fonte de Mídia (`ffmpeg_source`) com `input` = `udp://127.0.0.1:52370`, `input_format` = `mpegts`, sem buffer (`buffering_mb` 0, `fflags=nobuffer`) e com análise inicial curta (`probesize` 256 KB, `analyzeduration` 100 ms), porque o padrão do ffmpeg guarda uns 5 s de vídeo antes do primeiro frame e decodificação por hardware. Uma fonte antiga de Window Capture com o mesmo nome é trocada por ela. A câmera virtual do OBS liga e desliga junto com a câmera.
 
 ## Som do Mac
 

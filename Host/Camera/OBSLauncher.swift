@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 
 enum OBSLauncher {
     nonisolated(unsafe) private static var lastLaunch: Date?
@@ -7,17 +6,17 @@ enum OBSLauncher {
     nonisolated(unsafe) private static var shutdown: Task<Void, Never>?
     nonisolated(unsafe) private static var launched: OBSLaunch?
 
-    static func cameraTurnedOn(windowID: CGWindowID) {
+    static func cameraTurnedOn() {
         control?.cancel()
         guard let pending = shutdown else {
-            start(windowID: windowID)
+            start()
             return
         }
         control = Task { @MainActor in
             await pending.value
             guard !Task.isCancelled else { return }
             shutdown = nil
-            start(windowID: windowID)
+            start()
         }
     }
 
@@ -36,7 +35,7 @@ enum OBSLauncher {
         }
     }
 
-    private static func start(windowID: CGWindowID) {
+    private static func start() {
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: OBSConstants.bundleIdentifier) else { return }
         let isRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: OBSConstants.bundleIdentifier).isEmpty
         let isStarting = lastLaunch.map { Date().timeIntervalSince($0) < OBSConstants.launchGuardInterval } ?? false
@@ -60,7 +59,7 @@ enum OBSLauncher {
             justLaunched = true
         }
         control = Task.detached {
-            await OBSRemote.prepareVirtualCamera(settings: settings, windowID: windowID, justLaunched: justLaunched)
+            await OBSRemote.prepareVirtualCamera(settings: settings, justLaunched: justLaunched)
         }
     }
 

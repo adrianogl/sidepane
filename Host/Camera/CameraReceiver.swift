@@ -1,4 +1,3 @@
-import AVFoundation
 import CryptoKit
 import Foundation
 import Network
@@ -7,21 +6,21 @@ import SidePaneKit
 final class CameraReceiver: @unchecked Sendable {
     private let queue = DispatchQueue(label: CameraConstants.receiverQueueLabel, qos: .userInteractive)
     private let allowedAddress: Data?
-    private let decoder: CameraDecoder
     private let requestKeyframe: () -> Void
     private var opener: VideoDatagramOpener
+    private var muxer = MPEGTSMuxer()
+    private var localStream: CameraLocalStream?
+    private var needsKeyframe = true
     private var keyframeGate = KeyframeRequestGate()
     private var listener: NWListener?
     private var flow: NWConnection?
     private var expiryTimer: DispatchSourceTimer?
     private var isStopped = false
 
-    init(allowedHost: NWEndpoint.Host, opener sessionOpener: SessionOpener, renderer: AVSampleBufferVideoRenderer, requestKeyframe: @escaping () -> Void) {
+    init(allowedHost: NWEndpoint.Host, opener sessionOpener: SessionOpener, requestKeyframe: @escaping () -> Void) {
         allowedAddress = Self.address(of: allowedHost)
         opener = VideoDatagramOpener(opener: sessionOpener)
-        decoder = CameraDecoder(renderer: renderer)
         self.requestKeyframe = requestKeyframe
-        decoder.onKeyframeNeeded = { [weak self] reason in self?.askForKeyframe(reason) }
     }
 
     func start(onReady: @escaping (UInt16?) -> Void) {
@@ -48,6 +47,7 @@ final class CameraReceiver: @unchecked Sendable {
             timer.setEventHandler { [weak self] in self?.expire() }
             timer.resume()
             expiryTimer = timer
+            localStream = CameraLocalStream(queue: queue) { [weak self] in self?.askForKeyframe(.loss) }
         }
     }
 
@@ -68,7 +68,8 @@ final class CameraReceiver: @unchecked Sendable {
         listener = nil
         flow?.cancel()
         flow = nil
-        decoder.reset()
+        localStream?.stop()
+        localStream = nil
     }
 
     private func accept(_ newFlow: NWConnection) {
@@ -107,6 +108,7 @@ final class CameraReceiver: @unchecked Sendable {
     private func expire() {
         guard !isStopped else { return }
         handle(opener.expire(now: .now))
+        askForKeyframe(.periodic)
     }
 
     private func handle(_ events: [ReassemblyEvent]) {
@@ -114,14 +116,30 @@ final class CameraReceiver: @unchecked Sendable {
             switch event {
             case let .frame(frame):
                 if frame.isKeyframe { keyframeGate.keyframeReceived() }
-                decoder.decode(frame)
+                forward(frame)
             case .lost:
-                decoder.markReferenceBroken()
+                needsKeyframe = true
                 askForKeyframe(.loss)
             case .nack:
                 break
             }
         }
+    }
+
+    private func forward(_ frame: EncodedFrame) {
+        if needsKeyframe, !frame.isKeyframe {
+            askForKeyframe(.stillWaiting)
+            return
+        }
+        guard let accessUnit = HEVCAnnexB.accessUnit(fromLengthPrefixed: frame.data) else {
+            NSLog("SidePane: camera frame %u is malformed", frame.frameID)
+            needsKeyframe = true
+            askForKeyframe(.loss)
+            return
+        }
+        needsKeyframe = false
+        let datagrams = muxer.datagrams(accessUnit: accessUnit, isKeyframe: frame.isKeyframe, timestamp: DispatchTime.now().uptimeNanoseconds)
+        localStream?.send(datagrams)
     }
 
     private func askForKeyframe(_ reason: CameraKeyframeReason) {

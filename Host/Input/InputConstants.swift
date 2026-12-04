@@ -24,4 +24,8 @@ enum InputConstants {
     static let symbolicHotKeyEnabledKey = "enabled"
     static let spaceShortcutHotKeyIDs = [79, 81, 32, 33]
     static let pencilSampleLogIntervalNanoseconds: UInt64 = 1_000_000_000
+    static let mediaKeySubtype: Int16 = 8
+    static let mediaKeyDownState: Int32 = 0xA00
+    static let mediaKeyUpState: Int32 = 0xB00
+    static let mediaKeyTypeByUsage: [UInt16: Int32] = [0x80: 0, 0x81: 1, 0x7F: 7]
 }

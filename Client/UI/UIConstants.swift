@@ -105,6 +105,9 @@ enum UIConstants {
     static let hostArtworkCompactWideHeight: CGFloat = 150
     static let settingsRowHeight: CGFloat = 52
     static let settingsCornerRadius: CGFloat = 12
+    static let cameraPreviewEnterScale: CGFloat = 0.96
+    static let cameraPreviewInset: CGFloat = 6
+    static let cameraPreviewAspectRatio: CGFloat = 16.0 / 9.0
     static let logoSize: CGFloat = 44
     static let logoCornerRadius: CGFloat = 10
     static let defaultMacSymbol = "desktopcomputer"

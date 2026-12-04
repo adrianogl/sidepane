@@ -30,6 +30,8 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
+    var previewSession: AVCaptureSession { session }
+
     func start() {
         let session = session
         queue.async { session.startRunning() }

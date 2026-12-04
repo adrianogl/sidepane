@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import Network
@@ -584,6 +585,7 @@ final class HostConnection: @unchecked Sendable {
         }
         camera = streamer
         streamer.start()
+        emit(.cameraPreview(streamer.previewSession))
         EventLog.write("camera streaming to port \(videoPort)")
         reportCamera(.on)
     }
@@ -597,6 +599,7 @@ final class HostConnection: @unchecked Sendable {
     private func stopCamera() {
         if let camera {
             cameraCipher = camera.stop()
+            emit(.cameraPreview(nil))
         }
         camera = nil
     }

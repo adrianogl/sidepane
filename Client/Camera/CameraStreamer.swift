@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import Network
@@ -18,6 +19,8 @@ final class CameraStreamer {
         self.encoder = encoder
         capture = try CameraCapture(queue: queue, onSample: { [weak encoder] sampleBuffer in encoder?.encode(sampleBuffer) }, onFailure: onFailure)
     }
+
+    var previewSession: AVCaptureSession { capture.previewSession }
 
     func start() {
         sender.start()

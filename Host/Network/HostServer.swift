@@ -1,4 +1,3 @@
-import AVFoundation
 import CoreGraphics
 import Foundation
 import Network
@@ -9,7 +8,6 @@ final class HostServer: @unchecked Sendable {
     let identity: HostIdentity
     let devices: PairedDeviceStore
     let hostName: String
-    let cameraRenderer: AVSampleBufferVideoRenderer
     private(set) var pipeline: VideoPipeline?
     private(set) var display: ClientDisplay?
     private(set) var machineDetails = MachineDetails.empty
@@ -38,13 +36,11 @@ final class HostServer: @unchecked Sendable {
         identity: HostIdentity,
         devices: PairedDeviceStore,
         hostName: String,
-        cameraRenderer: AVSampleBufferVideoRenderer,
         onEvent: @escaping (HostServerEvent) -> Void
     ) {
         self.identity = identity
         self.devices = devices
         self.hostName = hostName
-        self.cameraRenderer = cameraRenderer
         self.onEvent = onEvent
     }
 

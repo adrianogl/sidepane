@@ -4,6 +4,7 @@ struct StreamPanel: View {
     let hostName: String
     @ObservedObject var model: AppModel
     @ObservedObject var telemetry: TelemetryModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let accent = Color(uiColor: UIColor(hex: UIConstants.accentHex))
     private let secondary = Color(uiColor: UIColor(hex: UIConstants.secondaryTextHex))
@@ -49,7 +50,16 @@ struct StreamPanel: View {
                 toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn) { model.toggleMic() }
                 separator
                 toggleRow("Câmera do \(model.device.name) no Mac", isOn: model.isCameraOn) { model.toggleCamera() }
+                if showsCameraPreview, let session = model.cameraPreviewSession {
+                    CameraPreview(session: session)
+                        .aspectRatio(UIConstants.cameraPreviewAspectRatio, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius - UIConstants.cameraPreviewInset, style: .continuous))
+                        .padding([.horizontal, .bottom], UIConstants.cameraPreviewInset)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: UIConstants.cameraPreviewEnterScale, anchor: .top)))
+                        .accessibilityHidden(true)
+                }
             }
+            .animation(.easeInOut(duration: UIConstants.panelAnimationDuration), value: showsCameraPreview)
             section("Conexão") {
                 metrics
             }
@@ -72,6 +82,10 @@ struct StreamPanel: View {
         }
         .padding(.vertical, UIConstants.panelVerticalPadding)
         .padding(.horizontal, UIConstants.panelHorizontalPadding)
+    }
+
+    private var showsCameraPreview: Bool {
+        model.isCameraOn && model.cameraPreviewSession != nil
     }
 
     private var header: some View {

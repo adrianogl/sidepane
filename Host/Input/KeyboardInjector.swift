@@ -16,6 +16,10 @@ final class KeyboardInjector {
     }
 
     func handle(usage: UInt16, isDown: Bool) {
+        if let keyType = InputConstants.mediaKeyTypeByUsage[usage] {
+            MediaKeyPoster.post(keyType: keyType, isDown: isDown)
+            return
+        }
         guard let virtualKey = KeyboardMapping.virtualKey(forHIDUsage: usage) else { return }
         if isDown {
             guard pressed.insert(usage).inserted else { return }

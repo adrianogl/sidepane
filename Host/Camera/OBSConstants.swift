@@ -4,7 +4,8 @@ enum OBSConstants {
     static let bundleIdentifier = "com.obsproject.obs-studio"
     static let collectionName = "SidePane"
     static let sceneName = "Câmera do iPad"
-    static let sourceName = "Janela da câmera do iPad"
+    static let sourceName = "Vídeo da câmera do iPad"
+    static let legacySourceName = "Janela da câmera do iPad"
     static let mediaInputKind = "ffmpeg_source"
     static let mediaInputSettings: [String: Any] = [
         "is_local_file": false,

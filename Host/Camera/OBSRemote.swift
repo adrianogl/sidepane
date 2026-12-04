@@ -93,7 +93,15 @@ enum OBSRemote {
     private static func ensureCapture(_ client: OBSWebSocketClient) async throws {
         let inputs = try await client.request("GetInputList")
         try require(inputs, "GetInputList")
-        let existing = (inputs.data["inputs"] as? [[String: Any]] ?? []).first { $0["inputName"] as? String == OBSConstants.sourceName }
+        let inputList = inputs.data["inputs"] as? [[String: Any]] ?? []
+        var existing = inputList.first { $0["inputName"] as? String == OBSConstants.sourceName }
+        if existing == nil, let legacy = inputList.first(where: { $0["inputName"] as? String == OBSConstants.legacySourceName }) {
+            try require(await client.request("SetInputName", data: [
+                "inputName": OBSConstants.legacySourceName,
+                "newInputName": OBSConstants.sourceName
+            ]), "SetInputName")
+            existing = legacy
+        }
         if let existing {
             if existing["inputKind"] as? String == OBSConstants.mediaInputKind {
                 try require(await client.request("SetInputSettings", data: [

@@ -89,7 +89,7 @@ Toque com três dedos na tela para abrir ou fechar o painel lateral. No iPhone, 
 - **Trackpad.** Desligado, No painel, Flutuante e, no iPad, iPhone. "No painel" fixa um trackpad no rodapé do painel. "Flutuante" fecha o painel e deixa um trackpad translúcido sobre a imagem, que muda de lugar pela alça e de tamanho pelo canto. "iPhone" transforma o iPhone no trackpad do iPad (ver [iPhone](#iphone)). Os gestos são os do trackpad do Mac: um dedo move o cursor, toque clica, toque com dois dedos é o clique secundário, dois dedos rolam e toque duplo e segura arrasta.
 - **Tela.** "Teclado na tela", com o botão Abrir/Fechar, ou "Use o teclado físico" quando há um teclado conectado. No iPad, a chave "Girar com o iPad"; no iPhone, a chave "Mais espaço".
 - **Áudio e vídeo.** As chaves "Som do Mac no iPad", "Microfone do iPad no Mac" e "Câmera do iPad no Mac" (no iPhone, com "iPhone" no nome). Com a câmera ligada, uma prévia ao vivo da câmera em 16:9 aparece embaixo da chave.
-- **Conexão.** fps, atraso e perda da sessão.
+- **Conexão.** fps, atraso e perda da sessão. Um ponto ao lado de cada número mostra o estado: verde (fps de 50 para cima, atraso até 40 ms, perda até 1%), amarelo (fps de 25 a 49, atraso até 80 ms, perda até 5%) ou vermelho (abaixo ou acima disso).
 
 ## Teclado na tela
 

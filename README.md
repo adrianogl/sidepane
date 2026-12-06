@@ -89,7 +89,7 @@ Tap the screen with three fingers to open or close the side panel. On the iPhone
 - **Trackpad.** Desligado, No painel, Flutuante and, on the iPad, iPhone. "No painel" pins a trackpad to the bottom of the panel. "Flutuante" closes the panel and leaves a translucent trackpad over the picture, moved by its handle and resized by its corner. "iPhone" turns the iPhone into the iPad's trackpad (see [iPhone](#iphone)). Gestures match the Mac trackpad: one finger moves the pointer, a tap clicks, a two-finger tap is a secondary click, two fingers scroll, and double-tap and hold drags.
 - **Tela.** "Teclado na tela", with an Abrir/Fechar button, or "Use o teclado físico" when a keyboard is attached. On the iPad, the "Girar com o iPad" switch; on the iPhone, the "Mais espaço" switch.
 - **Áudio e vídeo.** The "Som do Mac no iPad", "Microfone do iPad no Mac" and "Câmera do iPad no Mac" switches (on the iPhone, they say "iPhone"). With the camera on, a live 16:9 camera preview shows up under its switch.
-- **Conexão.** The session's fps, delay and loss.
+- **Conexão.** The session's fps, delay and loss. A dot next to each number shows its state: green (fps 50 or more, delay up to 40 ms, loss up to 1%), yellow (fps 25 to 49, delay up to 80 ms, loss up to 5%) or red (beyond that).
 
 ## On-screen keyboard
 

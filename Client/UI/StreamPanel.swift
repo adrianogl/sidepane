@@ -247,31 +247,42 @@ struct StreamPanel: View {
 
     private var metrics: some View {
         let snapshot = telemetry.snapshot
-        let latency = snapshot.total.p50.map { "\(Int((Double($0) / UIConstants.nanosecondsPerMillisecond).rounded())) ms" } ?? "—"
-        let loss = snapshot.lossPercent.formatted(.number.precision(.fractionLength(1))) + "%"
+        let hasSamples = snapshot.decodedFrames > 0
+        let latencyMilliseconds = snapshot.total.p50.map { (Double($0) / UIConstants.nanosecondsPerMillisecond).rounded() }
+        let latency = latencyMilliseconds.map { "\(Int($0)) ms" } ?? "—"
+        let framesPerSecond = snapshot.framesPerSecond.rounded()
+        let lossPercent = (snapshot.lossPercent * 10).rounded() / 10
+        let loss = lossPercent.formatted(.number.precision(.fractionLength(1))) + "%"
         return LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: UIConstants.panelMetricSpacing, alignment: .leading), count: UIConstants.panelMetricCount),
             alignment: .leading,
             spacing: UIConstants.panelMetricSpacing
         ) {
-            metric(String(format: "%.0f", snapshot.framesPerSecond), label: "fps")
-            metric(latency, label: "atraso")
-            metric(loss, label: "perda")
+            metric(String(format: "%.0f", framesPerSecond), label: "fps", health: hasSamples ? .frameRate(framesPerSecond) : nil)
+            metric(latency, label: "atraso", health: latencyMilliseconds.map { .latency(milliseconds: $0) })
+            metric(loss, label: "perda", health: hasSamples ? .loss(percent: lossPercent) : nil)
         }
         .padding(.vertical, UIConstants.panelMetricsVerticalPadding)
         .padding(.horizontal, UIConstants.panelMetricsHorizontalPadding)
     }
 
-    private func metric(_ value: String, label: String) -> some View {
+    private func metric(_ value: String, label: String, health: ConnectionHealth?) -> some View {
         VStack(alignment: .leading, spacing: UIConstants.panelMetricLabelSpacing) {
             Text(value)
                 .font(.system(size: UIConstants.panelMetricValueSize, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(label)
-                .font(.system(size: UIConstants.panelMetricLabelSize))
-                .foregroundStyle(secondary)
+            HStack(spacing: ConnectionHealthConstants.dotSpacing) {
+                if let health {
+                    Circle()
+                        .fill(health.color)
+                        .frame(width: ConnectionHealthConstants.dotSize, height: ConnectionHealthConstants.dotSize)
+                }
+                Text(label)
+                    .font(.system(size: UIConstants.panelMetricLabelSize))
+                    .foregroundStyle(secondary)
+            }
         }
     }
 }

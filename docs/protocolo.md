@@ -32,10 +32,10 @@ Gravação no Keychain:
 
 ### Sessão
 
-1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8. O `isAutomatic` vem por último, como bool (u8 `0` ou `1`).
+1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8. Depois vem o `isAutomatic`, como bool (u8 `0` ou `1`), e por último o `role` (`SessionRole`, u8): `0` é `screen`, a sessão com vídeo, e `1` é `trackpad`, o iPhone servindo de trackpad (ver [Trackpad virtual](#trackpad-virtual)). Outro valor é erro de decodificação (`ControlMessageError.unknownSessionRole`).
    - `isAutomatic = 1` quando o app conectou sozinho: a contagem de 3 s da lista de Macs, a reconexão ao voltar para o app na tela do Mac e as novas tentativas depois de queda (`scheduleReconnect`), inclusive quando o cliente passa para o próximo endereço (cabo, Bonjour, Tailscale) dentro dessas tentativas.
    - `isAutomatic = 0` quando a pessoa tocou em algo: no Mac da lista, em Conectar no endereço digitado, em Tentar de novo ou em Usar aqui, e no `hello` que segue o pareamento.
-2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels do vídeo que vai de fato para o aparelho (ver [Tamanho da tela](#tamanho-da-tela)). Para o iPhone @3: `helloAck(..., 1912, 880)`. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a sessão ativa pediu o iPhone como trackpad, o motivo é `useAsTrackpad` em vez de `busy`. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels do vídeo que vai de fato para o aparelho (ver [Tamanho da tela](#tamanho-da-tela)). Para o iPhone @3: `helloAck(..., 1912, 880)`. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
@@ -126,12 +126,14 @@ O `bye` leva um byte com o motivo (`ByeReason`). O cliente usa o motivo para dec
 | 3 | `displayUnavailable` | Avisa que a tela extra está desligada e tenta de novo a cada 1 s |
 | 4 | `replaced` | Outro aparelho assumiu a tela. Volta para a lista e avisa, sem reconectar |
 | 5 | `busy` | A conexão automática foi recusada porque outro aparelho está com a tela. Volta para a lista e avisa, sem reconectar |
+| 6 | `useAsTrackpad` | Como `busy`, mas o aparelho com a tela pediu o iPhone como trackpad. O iPhone conecta de novo com `role = trackpad`, sem alerta. Outro iPad trata como `busy` |
+| 7 | `trackpadEnded` | O iPad escolheu outra opção de trackpad. O iPhone sai do modo trackpad e volta para a lista, sem alerta e sem reconectar |
 
 Bytes do `bye(replaced)`: `0B 04`. O host manda `replaced` quando fecha a sessão ativa porque um aparelho com outro `deviceID` abriu sessão, seja na autenticação, seja na recriação da tela pedida pelo `hello` desse outro aparelho. Isso só acontece com `hello` de `isAutomatic = 0`.
 
-Só o `bye(busy)` leva mais um campo: depois do motivo vem o `deviceName` da sessão ativa, como string (u16 de tamanho + UTF-8). Bytes do `bye(busy)` com "iPad": `0B 05 00 04 69 50 61 64`. O host confere de novo na autenticação, porque outro aparelho pode ter aberto sessão enquanto este esperava a tela ser recriada. O mesmo aparelho reconectando sozinho continua substituindo a própria sessão antiga.
+Só o `bye(busy)` e o `bye(useAsTrackpad)` levam mais um campo: depois do motivo vem o `deviceName` da sessão ativa, como string (u16 de tamanho + UTF-8). Bytes do `bye(busy)` com "iPad": `0B 05 00 04 69 50 61 64`; do `bye(useAsTrackpad)`: `0B 06 00 04 69 50 61 64`. O host confere de novo na autenticação, porque outro aparelho pode ter aberto sessão enquanto este esperava a tela ser recriada. O mesmo aparelho reconectando sozinho continua substituindo a própria sessão antiga.
 
-No cliente, `replaced` e `busy` param toda reconexão automática: sem `scheduleReconnect`, sem passar para outro endereço e sem a contagem de 3 s da lista, nem ao voltar para o app. A contagem só volta a valer quando a pessoa conecta tocando em algo ou quando o app abre de novo. O `busy` mostra "O Mac está mostrando a tela no iPhone." (ou "em outro aparelho." quando o nome vem vazio), com os botões OK e Usar aqui. Usar aqui conecta de novo ao mesmo Mac com `isAutomatic = 0`, e o host substitui a outra sessão com `bye(replaced)`.
+No cliente, `replaced` e `busy` param toda reconexão automática: sem `scheduleReconnect`, sem passar para outro endereço e sem a contagem de 3 s da lista, nem ao voltar para o app. A contagem só volta a valer quando a pessoa conecta tocando em algo ou quando o app abre de novo. O `busy` mostra "O Mac está mostrando a tela no iPhone." (ou "em outro aparelho." quando o nome vem vazio), com os botões OK e Usar aqui. No iPhone aparece também Usar como trackpad, que conecta com `role = trackpad`. Usar aqui conecta de novo ao mesmo Mac com `isAutomatic = 0`, e o host substitui a outra sessão com `bye(replaced)`.
 
 Um motivo desconhecido é erro de decodificação (`ControlMessageError.unknownByeReason`).
 
@@ -160,6 +162,10 @@ O `input` só vale depois que a sessão está autenticada (primeira mensagem cif
 | `pencilDown` | 10 | A ponta do Pencil encosta | Proximidade de entrada se a caneta estava fora, depois `leftMouseDown` com tablet point (ver [Caneta](#caneta)) |
 | `pencilMove` | 11 | Amostra com a ponta encostada, ou caneta pairando (flag `hovering`) | `leftMouseDragged` com tablet point, ou `mouseMoved` com tablet point e pressão 0 |
 | `pencilUp` | 12 | A ponta sai, o toque é cancelado ou o hover termina | `leftMouseUp` se estava encostada; com `leavesProximity`, também a proximidade de saída |
+| `pointerMove` | 13 | Um dedo no trackpad virtual | `mouseMoved` (ou `leftMouseDragged` com o botão apertado) a partir da posição atual do cursor, somando `deltaX`, `deltaY` |
+| `pointerDown` | 14 | Toque no trackpad virtual, ou toque duplo e segura | `leftMouseDown` onde o cursor está |
+| `pointerUp` | 15 | Fim do toque ou do arrasto no trackpad virtual | `leftMouseUp` onde o cursor está |
+| `pointerSecondaryClick` | 16 | Toque com dois dedos no trackpad virtual | `rightMouseDown` + `rightMouseUp` onde o cursor está |
 
 - `x` e `y` são normalizados de 0 a 1 sobre a área onde o vídeo aparece no iPad, sem as faixas pretas do `resizeAspect`. O cliente calcula essa área a partir do tamanho do `helloAck`.
 - No `scroll`, `deltaX` e `deltaY` são o deslocamento dos dedos em pontos da área do vídeo, no sentido do dedo (rolagem natural). Como a tela virtual tem o mesmo tamanho em pontos do iPad, o host usa o valor direto, acumulando a fração entre eventos. A inércia é calculada no cliente, que continua mandando `scroll` com velocidade decrescente depois que os dedos saem da tela; um toque novo interrompe.
@@ -185,6 +191,32 @@ O cliente declara `UIApplicationSupportsIndirectInputEvents`, então o trackpad 
 - Rolagem com dois dedos manda `scroll` com o deslocamento do gesto, com a mesma inércia do toque.
 - Pinça e rotação no trackpad chegam por `UIPinchGestureRecognizer` e `UIRotationGestureRecognizer` (só toque indireto) e mandam `magnify` e `rotate` com a variação de escala e de ângulo de cada evento, na posição do cursor. Quando os dois terminam, um único `gestureEnd`.
 - O swipe de três dedos no trackpad não chega ao app (o iPadOS usa para a Home e o alternador de apps).
+
+### Trackpad virtual
+
+O seletor "Trackpad" no topo do painel lateral tem Desligado, No painel e Flutuante, e no iPad também iPhone. A escolha fica guardada no aparelho. "No painel" fixa a área de trackpad no rodapé do painel, com o resto rolando em cima. "Flutuante" fecha o painel e deixa um trackpad translúcido sobre a imagem: a alça no topo move, o canto redimensiona, e a posição fica guardada para paisagem e retrato. Fora da área o toque continua direto.
+
+Na área de trackpad, `TrackpadGestureRecognizer` (no SidePaneKit) troca o toque direto por eventos relativos, com `x = y = 0`:
+
+- Um dedo passando de 4 pt manda `pointerMove` com o deslocamento multiplicado pela aceleração: ganho de 1,4 mais 1/450 por pt/s, até 4,5.
+- Toque de até 250 ms manda `pointerDown` + `pointerUp`. Outro toque que começa até 300 ms depois do anterior e se move vira arrasto: `pointerDown`, `pointerMove` com o botão apertado e `pointerUp` ao soltar.
+- Dois dedos com toque rápido mandam `pointerSecondaryClick`. Passando de 8 pt, viram `scroll`, como no toque direto. Um segundo dedo durante o arrasto solta o botão.
+- Três dedos ou mais são ignorados até todos saírem.
+
+No host, os eventos relativos partem da posição atual do cursor (`CGEvent(source: nil).location`). Na sessão de tela, o cursor fica preso na tela virtual. Na sessão de trackpad, fica preso na união de todas as telas ativas, então atravessa a tela do iPad e o monitor do Mac.
+
+**iPhone como trackpad do iPad.** Com "iPhone" escolhido, o iPad manda `trackpadRequest(enabled: true)` ao entrar na sessão e ao trocar a opção; outra opção manda `false`, e o host fecha a sessão de trackpad com `bye(trackpadEnded)`. O host guarda o pedido só enquanto a sessão de tela que pediu continua ativa. Quando o iPhone abre o app e a conexão automática chega com o iPad na tela, o host responde `bye(useAsTrackpad)`, e o iPhone conecta de novo com `role = trackpad`. A sessão de trackpad:
+
+- passa pela mesma checagem de aparelho pareado e pela mesma cifra, mas não tem porta de vídeo, `VideoSender`, câmera, áudio nem área de transferência;
+- fica separada da sessão ativa, então não toma a tela do iPad, e só o `input` dela vale (além de `ping` e `bye`);
+- recebe `helloAck` com o tamanho da tela extra, ou com o tamanho do próprio `hello` quando a tela está desligada.
+
+O iPhone nesse modo não mostra vídeo, em paisagem ou em retrato: a tela toda é trackpad. Um toque com três dedos encerra o modo e volta para a lista sem reconectar. O host manda `trackpadStatus(connected)` para a sessão de tela quando o trackpad conecta, quando cai e logo depois da autenticação, e o iPad mostra "iPhone conectado como trackpad" ou "Abra o SidePane no iPhone".
+
+| Mensagem | Tipo | Direção | Campos |
+|---|---|---|---|
+| `trackpadRequest(enabled)` | 32 | iPad → Mac | bool (u8) |
+| `trackpadStatus(connected)` | 33 | Mac → iPad | bool (u8) |
 
 ### Caneta
 
@@ -530,7 +562,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 17 |
+| Versão do protocolo (`protocolVersion`) | 18 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |

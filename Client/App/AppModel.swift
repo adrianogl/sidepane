@@ -22,6 +22,9 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var alertRetryTitle = ConnectionFailure.dropped.retryTitle
+    @Published private(set) var alertOffersTrackpad = false
+    @Published private(set) var trackpadMode: TrackpadMode
+    @Published private(set) var isPhoneTrackpadConnected = false
     @Published private(set) var isCameraOn = false
     @Published private(set) var cameraPreviewSession: AVCaptureSession?
     @Published private(set) var isAudioOn = false {
@@ -76,6 +79,7 @@ final class AppModel: ObservableObject {
     private var isAutoConnectArmed = false
     private var suppressesAutoConnect = false
     private var isAutomaticAttempt = false
+    private var isTrackpadAttempt = false
     private var autoConnectTask: Task<Void, Never>?
     private var wentToBackgroundOnHosts = false
     private var isHostSheetPresented = false
@@ -108,6 +112,8 @@ final class AppModel: ObservableObject {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.model, privateKey: store.privateKey)
         display = ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: UserDefaults.standard.bool(forKey: AppConstants.prefersMoreSpaceKey))
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
+        let savedMode = UserDefaults.standard.string(forKey: TrackpadUIConstants.modeKey).flatMap(TrackpadMode.init(rawValue:))
+        trackpadMode = savedMode.flatMap { TrackpadMode.available(on: ClientDevice.current).contains($0) ? $0 : nil } ?? .off
         touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
         touchInputView.onInputs = { [weak self] events in self?.connection?.sendInputs(events) }
         touchInputView.swapsCommandAndOption = swapsCommandAndOption
@@ -163,10 +169,10 @@ final class AppModel: ObservableObject {
         connect(target, isAutomatic: false)
     }
 
-    private func connect(_ target: HostTarget, isAutomatic: Bool) {
+    private func connect(_ target: HostTarget, isAutomatic: Bool, asTrackpad: Bool = false) {
         guard connection == nil else { return }
         cancelAutoConnect()
-        startAttempt(isAutomatic: isAutomatic)
+        startAttempt(isAutomatic: isAutomatic, asTrackpad: asTrackpad)
         lastAttempt = .target(target)
         failuresSinceStreaming = 0
         connectingTargetID = target.id
@@ -179,9 +185,13 @@ final class AppModel: ObservableObject {
     }
 
     func connect(to address: HostAddress) {
+        connect(to: address, asTrackpad: false)
+    }
+
+    private func connect(to address: HostAddress, asTrackpad: Bool) {
         guard connection == nil else { return }
         cancelAutoConnect()
-        startAttempt(isAutomatic: false)
+        startAttempt(isAutomatic: false, asTrackpad: asTrackpad)
         lastAttempt = .address(address)
         failuresSinceStreaming = 0
         connectingTargetID = address.host
@@ -198,8 +208,9 @@ final class AppModel: ObservableObject {
         startSession(ActiveSession(host: anyHost, endpoint: address.endpoint))
     }
 
-    private func startAttempt(isAutomatic: Bool) {
+    private func startAttempt(isAutomatic: Bool, asTrackpad: Bool) {
         isAutomaticAttempt = isAutomatic
+        isTrackpadAttempt = asTrackpad
         if !isAutomatic {
             suppressesAutoConnect = false
         }
@@ -214,6 +225,59 @@ final class AppModel: ObservableObject {
         case nil:
             break
         }
+    }
+
+    func useAsTrackpad() {
+        switch lastAttempt {
+        case let .target(target):
+            connect(targets.first { $0.id == target.id } ?? target, isAutomatic: false, asTrackpad: true)
+        case let .address(address):
+            connect(to: address, asTrackpad: true)
+        case nil:
+            break
+        }
+    }
+
+    func endTrackpad() {
+        guard case .trackpad = screen else { return }
+        EventLog.write("trackpad ended on phone")
+        connection?.leave()
+        connection = nil
+        activeSession = nil
+        suppressesAutoConnect = true
+        leaveTrackpadScreen()
+    }
+
+    func setTrackpadMode(_ mode: TrackpadMode) {
+        guard mode != trackpadMode else { return }
+        trackpadMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: TrackpadUIConstants.modeKey)
+        EventLog.write("trackpad mode \(mode.rawValue)")
+        connection?.setPhoneTrackpadWanted(mode == .phone)
+        if mode == .floating {
+            telemetry.setVisible(false)
+        }
+    }
+
+    func sendTrackpad(_ events: [InputEvent]) {
+        connection?.sendInputs(events)
+    }
+
+    private func leaveTrackpadScreen() {
+        connectingTargetID = nil
+        OrientationLock.setAllowsPhonePortrait(false)
+        screen = .hosts
+    }
+
+    private func trackpadFailed(_ failure: ConnectionFailure) {
+        EventLog.write("trackpad connection failed: \(failure)")
+        activeSession = nil
+        suppressesAutoConnect = true
+        leaveTrackpadScreen()
+        guard failure != .trackpadEnded else { return }
+        alertOffersTrackpad = false
+        alertRetryTitle = failure.retryTitle
+        alertMessage = failure.message
     }
 
     func forget(_ target: HostTarget) {
@@ -314,6 +378,17 @@ final class AppModel: ObservableObject {
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+        if case .trackpad = screen {
+            guard phase == .background else { return }
+            EventLog.write("app went to background, leaving trackpad")
+            connection?.leave()
+            connection = nil
+            activeSession = nil
+            leaveTrackpadScreen()
+            wentToBackgroundOnHosts = true
+            cancelAutoConnect()
+            return
+        }
         if case .hosts = screen {
             hostsScenePhaseChanged(phase)
             return
@@ -415,6 +490,7 @@ final class AppModel: ObservableObject {
             connection.connectTimeout = NetworkConstants.connectTimeoutWithFallback
         }
         connection.isAutomatic = isAutomaticAttempt
+        connection.role = isTrackpadAttempt ? .trackpad : .screen
         self.connection = connection
         connection.start()
     }
@@ -463,7 +539,16 @@ final class AppModel: ObservableObject {
             connectionPath = link(for: sender.endpoint, address: address)
             connectedArtwork = store.artwork(for: host.fingerprint)
             updateVolumeForwarding()
+            sender.setPhoneTrackpadWanted(trackpadMode == .phone)
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
+        case let .trackpadReady(host):
+            EventLog.write("trackpad session ready on \(sender.endpoint)")
+            connectingTargetID = nil
+            OrientationLock.setAllowsPhonePortrait(true)
+            screen = .trackpad(hostName: host.name)
+        case let .trackpadStatus(connected):
+            EventLog.write("phone trackpad \(connected ? "connected" : "disconnected")")
+            isPhoneTrackpadConnected = connected
         case let .hostDetails(fingerprint, modelName, tailscaleName, artwork):
             store.saveDetails(modelName: modelName, artwork: artwork, for: fingerprint)
             if fingerprint == activeSession?.host.fingerprint {
@@ -517,7 +602,12 @@ final class AppModel: ObservableObject {
             isCameraOn = false
             isMicOn = false
             isAudioOn = false
+            isPhoneTrackpadConnected = false
             clipboard.sessionEnded()
+            guard sender.role == .screen else {
+                trackpadFailed(failure)
+                return
+            }
             handleFailure(failure)
         }
     }
@@ -642,6 +732,17 @@ final class AppModel: ObservableObject {
 
     private func handleFailure(_ failure: ConnectionFailure) {
         EventLog.write("connection failed: \(failure)")
+        var failure = failure
+        if case let .useAsTrackpad(deviceName) = failure {
+            guard device.isPhone else {
+                failure = .busy(deviceName: deviceName)
+                return handleFailure(failure)
+            }
+            activeSession = nil
+            connectingTargetID = nil
+            useAsTrackpad()
+            return
+        }
         if let address = pairingFallback {
             pairingFallback = nil
             if failure == .notRecognized {
@@ -672,6 +773,7 @@ final class AppModel: ObservableObject {
             activeSession = nil
             pipeline.stop()
             screen = .hosts
+            alertOffersTrackpad = false
             alertRetryTitle = failure.retryTitle
             alertMessage = failure.message
             return
@@ -701,6 +803,11 @@ final class AppModel: ObservableObject {
         clipboard.sessionEnded()
         pipeline.stop()
         screen = .hosts
+        if case .busy = failure {
+            alertOffersTrackpad = device.isPhone
+        } else {
+            alertOffersTrackpad = false
+        }
         alertRetryTitle = failure.retryTitle
         alertMessage = failure.message
     }

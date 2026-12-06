@@ -12,10 +12,21 @@ extension InputEvent {
         case pencilDown = 10
         case pencilMove = 11
         case pencilUp = 12
+        case pointerMove = 13
+        case pointerDown = 14
+        case pointerUp = 15
+        case pointerSecondaryClick = 16
 
         public var isPencil: Bool {
             switch self {
             case .pencilDown, .pencilMove, .pencilUp: true
+            default: false
+            }
+        }
+
+        public var isRelativePointer: Bool {
+            switch self {
+            case .pointerMove, .pointerDown, .pointerUp, .pointerSecondaryClick: true
             default: false
             }
         }

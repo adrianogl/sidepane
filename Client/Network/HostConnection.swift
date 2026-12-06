@@ -11,6 +11,7 @@ final class HostConnection: @unchecked Sendable {
     var connectTimeout = NetworkConstants.connectTimeout
     var wantsAudio = true
     var isAutomatic = false
+    var role = SessionRole.screen
     private var pendingStream: PendingStream?
 
     private var pongTimeoutNanoseconds: UInt64 {
@@ -203,6 +204,13 @@ final class HostConnection: @unchecked Sendable {
         }
     }
 
+    func setPhoneTrackpadWanted(_ wanted: Bool) {
+        queue.async {
+            guard self.phase == .established, self.role == .screen else { return }
+            self.send(.trackpadRequest(enabled: wanted))
+        }
+    }
+
     func leave() {
         queue.async {
             guard self.phase != .closed else { return }
@@ -214,7 +222,7 @@ final class HostConnection: @unchecked Sendable {
         guard phase == .idle else { return }
         phase = .connecting
         scheduleTimeout(connectTimeout)
-        guard case .session = mode else {
+        guard case .session = mode, role == .screen else {
             openControl()
             return
         }
@@ -319,7 +327,8 @@ final class HostConnection: @unchecked Sendable {
             clientNonce: clientNonce,
             videoPort: videoPort,
             display: helloDisplay,
-            isAutomatic: isAutomatic
+            isAutomatic: isAutomatic,
+            role: role
         ))
     }
 
@@ -344,7 +353,7 @@ final class HostConnection: @unchecked Sendable {
             }
             if phase == .established, let pending = pendingStream {
                 pendingStream = nil
-                emit(.streaming(pending.host, pending.address, videoSize: pending.videoSize))
+                emit(role == .trackpad ? .trackpadReady(pending.host) : .streaming(pending.host, pending.address, videoSize: pending.videoSize))
             }
             handle(message)
         }
@@ -402,6 +411,8 @@ final class HostConnection: @unchecked Sendable {
         case let (.established, .hostDetails(modelName, tailscaleName, artwork)):
             guard case let .session(host) = mode else { return }
             emit(.hostDetails(fingerprint: host.fingerprint, modelName: modelName, tailscaleName: tailscaleName, artwork: artwork))
+        case let (.established, .trackpadStatus(connected)):
+            emit(.trackpadStatus(connected: connected))
         case let (_, .bye(reason, deviceName)):
             byeReceived(reason, deviceName: deviceName)
         default:
@@ -481,6 +492,10 @@ final class HostConnection: @unchecked Sendable {
             return
         }
         mode = .session(host)
+        guard role == .screen else {
+            trackpadAckReceived(host: host, hostNonce: hostNonce)
+            return
+        }
         do {
             let keys = try SessionKeys.derive(
                 pairingKey: SymmetricKey(data: host.pairingKey),
@@ -520,6 +535,24 @@ final class HostConnection: @unchecked Sendable {
         if let request = displayTracker.reset(current: shown, now: .now) {
             sendDisplayChange(request)
         }
+    }
+
+    private func trackpadAckReceived(host: SavedHost, hostNonce: Data) {
+        do {
+            let keys = try SessionKeys.derive(pairingKey: SymmetricKey(data: host.pairingKey), hostNonce: hostNonce, clientNonce: clientNonce)
+            cipher = SessionCipher(key: keys.clientToHost)
+            opener = SessionOpener(key: keys.hostToClient, requiresIncreasingCounter: true)
+        } catch {
+            fail(.protocolError)
+            return
+        }
+        phase = .established
+        timeout?.cancel()
+        timeout = nil
+        lastPongAt = DispatchTime.now().uptimeNanoseconds
+        pendingStream = PendingStream(host: host, address: HostAddress(endpoint: connection?.currentPath?.remoteEndpoint), videoSize: .zero)
+        sendPing()
+        startPingTimer()
     }
 
     private func sendDisplayChange(_ request: DisplayChangeRequest) {
@@ -789,6 +822,8 @@ final class HostConnection: @unchecked Sendable {
         case (_, .unsupportedVersion): fail(.protocolError)
         case (_, .replaced): fail(.replaced)
         case (_, .busy): fail(.busy(deviceName: deviceName))
+        case (_, .useAsTrackpad): fail(.useAsTrackpad(deviceName: deviceName))
+        case (_, .trackpadEnded): fail(.trackpadEnded)
         default: fail(.dropped)
         }
     }

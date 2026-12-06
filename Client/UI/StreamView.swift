@@ -21,6 +21,9 @@ struct StreamView: View {
                     model.touchInputView.ignoreUntilLift()
                 }
             ) { telemetry.toggle() }
+            if model.trackpadMode == .floating, !telemetry.isVisible, !status.isReconnecting {
+                FloatingTrackpad(model: model)
+            }
             StreamOverlay(
                 hostName: status.hostName,
                 showsPanel: telemetry.isVisible && !status.isReconnecting,

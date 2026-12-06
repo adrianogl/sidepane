@@ -11,6 +11,8 @@ enum ConnectionFailure: Error, Equatable {
     case protocolError
     case replaced
     case busy(deviceName: String)
+    case useAsTrackpad(deviceName: String)
+    case trackpadEnded
 
     @MainActor
     var message: String {
@@ -29,6 +31,8 @@ enum ConnectionFailure: Error, Equatable {
         case .replaced: "O Mac passou a mostrar a tela em outro aparelho."
         case let .busy(deviceName) where !NetworkConstants.knownDeviceNames.contains(deviceName): "O Mac está mostrando a tela em outro aparelho."
         case let .busy(deviceName): "O Mac está mostrando a tela no \(deviceName)."
+        case let .useAsTrackpad(deviceName): "O \(deviceName) pediu este \(device) como trackpad."
+        case .trackpadEnded: "O trackpad foi desligado no iPad."
         }
     }
 
@@ -41,7 +45,7 @@ enum ConnectionFailure: Error, Equatable {
 
     var suppressesAutoConnect: Bool {
         switch self {
-        case .replaced, .busy: true
+        case .replaced, .busy, .useAsTrackpad, .trackpadEnded: true
         default: false
         }
     }

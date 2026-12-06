@@ -3,9 +3,28 @@ import UIKit
 
 final class OrientationLock: NSObject, UIApplicationDelegate {
     static var locksLandscape: Bool { UserDefaults.standard.bool(forKey: AppConstants.locksLandscapeKey) }
+    @MainActor private static var allowsPhonePortrait = false
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        Self.locksLandscape || ClientDevice.current.isPhone ? .landscape : .all
+        if ClientDevice.current.isPhone {
+            return Self.allowsPhonePortrait ? .allButUpsideDown : .landscape
+        }
+        return Self.locksLandscape ? .landscape : .all
+    }
+
+    @MainActor
+    static func setAllowsPhonePortrait(_ allows: Bool) {
+        guard allows != allowsPhonePortrait else { return }
+        allowsPhonePortrait = allows
+        for scene in windowScenes {
+            for window in scene.windows {
+                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+            guard !allows else { continue }
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+                NSLog("SidePane: landscape geometry update failed: %@", String(describing: error))
+            }
+        }
     }
 
     @MainActor

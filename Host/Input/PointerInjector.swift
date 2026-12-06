@@ -37,8 +37,13 @@ final class PointerInjector {
         NSLog("SidePane: input display %@", displayID.map { String($0) } ?? "none")
     }
 
-    func inject(_ event: InputEvent) {
+    func inject(_ event: InputEvent, confinement: PointerConfinement = .virtualDisplay) {
         guard event.x.isFinite, event.y.isFinite, event.deltaX.isFinite, event.deltaY.isFinite else { return }
+        if confinement == .allDisplays {
+            guard event.kind.isRelativePointer || event.kind == .scroll, hasAccessibility() else { return }
+            injectRelative(event, within: Self.allDisplaysBounds())
+            return
+        }
         #if DEBUG
         if event.kind != .touchMove, event.kind != .pencilMove {
             NSLog("SidePane: input kind=%d x=%.3f y=%.3f dx=%.1f dy=%.1f", event.kind.rawValue, event.x, event.y, event.deltaX, event.deltaY)
@@ -52,6 +57,10 @@ final class PointerInjector {
             return
         }
         guard hasAccessibility() else { return }
+        if event.kind.isRelativePointer {
+            injectRelative(event, within: CGDisplayBounds(displayID))
+            return
+        }
         let point = location(of: event, on: displayID)
         for action in pencil.process(event) {
             switch action {
@@ -111,9 +120,53 @@ final class PointerInjector {
             gestures.endAll()
         case .spaceSwipe:
             spaces.swipe(deltaX: event.deltaX, deltaY: event.deltaY, at: point)
-        case .pencilDown, .pencilMove, .pencilUp:
+        case .pencilDown, .pencilMove, .pencilUp, .pointerMove, .pointerDown, .pointerUp, .pointerSecondaryClick:
             break
         }
+    }
+
+    private func injectRelative(_ event: InputEvent, within bounds: CGRect) {
+        guard !bounds.isEmpty else { return }
+        let current = clamped(CGEvent(source: nil)?.location ?? CGPoint(x: bounds.midX, y: bounds.midY), to: bounds)
+        switch event.kind {
+        case .pointerMove:
+            let point = clamped(CGPoint(x: current.x + CGFloat(event.deltaX), y: current.y + CGFloat(event.deltaY)), to: bounds)
+            post(buttonDownAt == nil ? .mouseMoved : .leftMouseDragged, at: point, button: .left)
+            if buttonDownAt != nil { buttonDownAt = point }
+        case .pointerDown:
+            let interval = UInt64(NSEvent.doubleClickInterval * InputConstants.nanosecondsPerSecond)
+            clickState = Int64(clicks.register(x: current.x, y: current.y, timestamp: event.timestamp, interval: interval))
+            buttonDownAt = current
+            post(.leftMouseDown, at: current, button: .left)
+        case .pointerUp:
+            buttonDownAt = nil
+            post(.leftMouseUp, at: current, button: .left)
+        case .pointerSecondaryClick:
+            releaseButton()
+            clicks.reset()
+            clickState = 1
+            post(.rightMouseDown, at: current, button: .right)
+            post(.rightMouseUp, at: current, button: .right)
+        case .scroll:
+            postScroll(deltaX: event.deltaX, deltaY: event.deltaY)
+        default:
+            break
+        }
+    }
+
+    private func clamped(_ point: CGPoint, to bounds: CGRect) -> CGPoint {
+        CGPoint(
+            x: min(max(point.x, bounds.minX), bounds.maxX - InputConstants.edgeInsetPoints),
+            y: min(max(point.y, bounds.minY), bounds.maxY - InputConstants.edgeInsetPoints)
+        )
+    }
+
+    private static func allDisplaysBounds() -> CGRect {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return .null }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return .null }
+        return displays.prefix(Int(count)).map(CGDisplayBounds).reduce(CGRect.null) { $0.union($1) }
     }
 
     private func apply(_ action: PencilAction, pencil state: PencilState, at point: CGPoint, timestamp: UInt64) {

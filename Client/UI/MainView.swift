@@ -19,6 +19,8 @@ struct MainView: View {
             PairingView(prompt: prompt, onCancel: { model.cancelPairing() }, onAccept: { model.acceptPairing() })
         case let .stream(status):
             StreamView(status: status, model: model, telemetry: model.telemetry)
+        case let .trackpad(hostName):
+            PhoneTrackpadView(hostName: hostName, model: model)
         }
     }
 }

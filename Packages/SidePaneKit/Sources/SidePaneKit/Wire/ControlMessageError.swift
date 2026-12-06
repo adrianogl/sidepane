@@ -5,6 +5,7 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case invalidPencilFlags(UInt8)
     case tooManyFragments(Int)
     case unknownByeReason(UInt8)
+    case unknownSessionRole(UInt8)
     case unknownCameraStatus(UInt8)
     case unknownMicStatus(UInt8)
     case unknownMicOffReason(UInt8)

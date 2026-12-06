@@ -19,5 +19,7 @@ enum HostConnectionEvent {
     case displayChangeRequested(sequence: UInt16)
     case displayChanged(sequence: UInt16, videoSize: CGSize)
     case displayChangeRefused(sequence: UInt16, videoSize: CGSize)
+    case trackpadReady(SavedHost)
+    case trackpadStatus(connected: Bool)
     case failed(ConnectionFailure)
 }

@@ -42,6 +42,9 @@ struct RootView: View {
             presenting: model.alertMessage
         ) { _ in
             Button(model.alertRetryTitle) { model.retryLastConnection() }
+            if model.alertOffersTrackpad {
+                Button("Usar como trackpad") { model.useAsTrackpad() }
+            }
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)

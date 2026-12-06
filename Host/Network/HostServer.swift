@@ -25,6 +25,8 @@ final class HostServer: @unchecked Sendable {
     private var advertisementTimer: DispatchSourceTimer?
     private var sessions: [ClientSession] = []
     private var activeSession: ClientSession?
+    private var trackpadSession: ClientSession?
+    private(set) var wantsPhoneTrackpad = false
     private var pairingSession: ClientSession?
     private var isPairingWindowOpen = false
     private(set) var isClipboardEnabled = false
@@ -162,6 +164,10 @@ final class HostServer: @unchecked Sendable {
     }
 
     func injectInput(_ event: InputEvent, from session: ClientSession) {
+        if trackpadSession === session {
+            pointer.inject(event, confinement: .allDisplays)
+            return
+        }
         guard activeSession === session else { return }
         if event.kind == .spaceSwipe, !didCheckSpaceShortcuts {
             didCheckSpaceShortcuts = true
@@ -239,6 +245,25 @@ final class HostServer: @unchecked Sendable {
         onEvent(.camera(status))
     }
 
+    func setPhoneTrackpadWanted(_ wanted: Bool, from session: ClientSession) {
+        guard activeSession === session, wantsPhoneTrackpad != wanted else { return }
+        NSLog("SidePane: phone trackpad %@", wanted ? "wanted" : "not wanted")
+        wantsPhoneTrackpad = wanted
+        guard !wanted else { return }
+        trackpadSession?.close(bye: .trackpadEnded)
+    }
+
+    func trackpadAuthenticated(_ session: ClientSession) {
+        let previous = trackpadSession
+        trackpadSession = session
+        if let previous, previous !== session {
+            pointer.releaseButton()
+            previous.close(bye: .closing)
+        }
+        NSLog("SidePane: trackpad connected device=%@", session.deviceName)
+        activeSession?.sendTrackpadStatus(true)
+    }
+
     func displayUnchanged() {
         queue.async { [self] in resumeSessionsAwaitingDisplay() }
     }
@@ -304,6 +329,7 @@ final class HostServer: @unchecked Sendable {
         let previous = activeSession
         activeSession = session
         didCheckSpaceShortcuts = false
+        wantsPhoneTrackpad = false
         senderLock.withLock { activeSender = sender }
         if let previous, previous !== session {
             pointer.releaseAll()
@@ -317,6 +343,7 @@ final class HostServer: @unchecked Sendable {
         }
         pipeline?.start()
         pipeline?.requestKeyframe()
+        session.sendTrackpadStatus(trackpadSession != nil)
         onEvent(.connected(deviceName: session.deviceName))
     }
 
@@ -331,8 +358,16 @@ final class HostServer: @unchecked Sendable {
             pairingSession = nil
             onEvent(.pairingEnded(paired: false))
         }
+        if trackpadSession === session {
+            trackpadSession = nil
+            pointer.releaseButton()
+            NSLog("SidePane: trackpad disconnected")
+            activeSession?.sendTrackpadStatus(false)
+            return
+        }
         guard activeSession === session else { return }
         activeSession = nil
+        wantsPhoneTrackpad = false
         pendingDisplayChange = nil
         pointer.releaseAll()
         pointer.endGestures()

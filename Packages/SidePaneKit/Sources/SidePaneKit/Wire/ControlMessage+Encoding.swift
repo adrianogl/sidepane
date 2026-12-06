@@ -21,7 +21,7 @@ extension ControlMessage {
         case let .pairConfirm(accepted):
             writer.write(ControlMessageType.pairConfirm.rawValue)
             writer.write(accepted)
-        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic):
+        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role):
             writer.write(ControlMessageType.hello.rawValue)
             writer.write(protocolVersion)
             writer.write(deviceID)
@@ -32,6 +32,7 @@ extension ControlMessage {
             writer.write(display.pixelHeight)
             writer.write(display.scale)
             writer.write(isAutomatic)
+            writer.write(role.rawValue)
         case let .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight):
             writer.write(ControlMessageType.helloAck.rawValue)
             writer.write(hostNonce)
@@ -65,7 +66,7 @@ extension ControlMessage {
         case let .bye(reason, deviceName):
             writer.write(ControlMessageType.bye.rawValue)
             writer.write(reason.rawValue)
-            if reason == .busy {
+            if reason.carriesDeviceName {
                 writer.write(deviceName)
             }
         case let .lossReport(received, lost):
@@ -143,6 +144,12 @@ extension ControlMessage {
         case let .text(text):
             writer.write(ControlMessageType.text.rawValue)
             writer.write(text)
+        case let .trackpadRequest(enabled):
+            writer.write(ControlMessageType.trackpadRequest.rawValue)
+            writer.write(enabled)
+        case let .trackpadStatus(connected):
+            writer.write(ControlMessageType.trackpadStatus.rawValue)
+            writer.write(connected)
         }
         return writer.data
     }
@@ -178,7 +185,8 @@ extension ControlMessage {
                 clientNonce: reader.readData(),
                 videoPort: reader.read(),
                 display: decodeClientDisplay(from: &reader),
-                isAutomatic: reader.readBool()
+                isAutomatic: reader.readBool(),
+                role: decodeSessionRole(from: &reader)
             )
         case .helloAck:
             return try .helloAck(hostNonce: reader.readData(), hostFingerprint: reader.readString(), displayWidth: reader.read(), displayHeight: reader.read())
@@ -193,7 +201,7 @@ extension ControlMessage {
         case .bye:
             let rawReason: UInt8 = try reader.read()
             guard let reason = ByeReason(rawValue: rawReason) else { throw ControlMessageError.unknownByeReason(rawReason) }
-            guard reason == .busy else { return .bye(reason) }
+            guard reason.carriesDeviceName else { return .bye(reason) }
             return try .bye(reason, deviceName: reader.readString())
         case .lossReport:
             return try .lossReport(received: reader.read(), lost: reader.read())
@@ -252,6 +260,10 @@ extension ControlMessage {
             let byteCount = text.utf8.count
             guard (1...ControlConstants.maxTextByteCount).contains(byteCount) else { throw ControlMessageError.invalidTextLength(byteCount) }
             return .text(text)
+        case .trackpadRequest:
+            return try .trackpadRequest(enabled: reader.readBool())
+        case .trackpadStatus:
+            return try .trackpadStatus(connected: reader.readBool())
         }
     }
 
@@ -272,6 +284,12 @@ extension ControlMessage {
             throw ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)
         }
         return display
+    }
+
+    private static func decodeSessionRole(from reader: inout ControlMessageReader) throws -> SessionRole {
+        let rawRole: UInt8 = try reader.read()
+        guard let role = SessionRole(rawValue: rawRole) else { throw ControlMessageError.unknownSessionRole(rawRole) }
+        return role
     }
 
     private static func decodeInputEvent(from reader: inout ControlMessageReader) throws -> InputEvent {

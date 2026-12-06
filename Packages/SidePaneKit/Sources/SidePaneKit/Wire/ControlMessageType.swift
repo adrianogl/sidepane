@@ -30,4 +30,6 @@ enum ControlMessageType: UInt8 {
     case micOff = 29
     case micStatus = 30
     case text = 31
+    case trackpadRequest = 32
+    case trackpadStatus = 33
 }

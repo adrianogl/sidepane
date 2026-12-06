@@ -10,29 +10,69 @@ struct StreamPanel: View {
     private let secondary = Color(uiColor: UIColor(hex: UIConstants.secondaryTextHex))
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content(fillsHeight: true)
-            ScrollView {
-                content(fillsHeight: false)
+        layout
+            .foregroundStyle(Color(uiColor: UIColor(hex: UIConstants.primaryTextHex)))
+            .background(
+                Color(uiColor: UIColor(hex: UIConstants.panelBackgroundHex)).opacity(UIConstants.panelBackgroundOpacity),
+                in: RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
+                    .strokeBorder(.white.opacity(UIConstants.panelBorderOpacity))
+            )
+            .shadow(color: .black.opacity(UIConstants.panelShadowOpacity), radius: UIConstants.panelShadowRadius, y: UIConstants.panelShadowY)
+            .frame(maxWidth: UIConstants.panelWidth)
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        if model.trackpadMode == .panel {
+            VStack(spacing: 0) {
+                ScrollView {
+                    content(fillsHeight: false)
+                }
+                .scrollIndicators(.hidden)
+                TrackpadPad(onInputs: model.sendTrackpad)
+                    .frame(height: model.device.isPhone ? TrackpadUIConstants.panelPadPhoneHeight : TrackpadUIConstants.panelPadHeight)
+                    .padding(.horizontal, UIConstants.panelHorizontalPadding)
+                    .padding(.bottom, UIConstants.panelHorizontalPadding)
             }
-            .scrollIndicators(.hidden)
+        } else {
+            ViewThatFits(in: .vertical) {
+                content(fillsHeight: true)
+                ScrollView {
+                    content(fillsHeight: false)
+                }
+                .scrollIndicators(.hidden)
+            }
         }
-        .foregroundStyle(Color(uiColor: UIColor(hex: UIConstants.primaryTextHex)))
-        .background(
-            Color(uiColor: UIColor(hex: UIConstants.panelBackgroundHex)).opacity(UIConstants.panelBackgroundOpacity),
-            in: RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: UIConstants.panelCornerRadius, style: .continuous)
-                .strokeBorder(.white.opacity(UIConstants.panelBorderOpacity))
-        )
-        .shadow(color: .black.opacity(UIConstants.panelShadowOpacity), radius: UIConstants.panelShadowRadius, y: UIConstants.panelShadowY)
-        .frame(maxWidth: UIConstants.panelWidth)
+    }
+
+    private var trackpadSelector: some View {
+        VStack(alignment: .leading, spacing: TrackpadUIConstants.selectorSpacing) {
+            Picker("Trackpad", selection: Binding(get: { model.trackpadMode }, set: { model.setTrackpadMode($0) })) {
+                ForEach(TrackpadMode.available(on: model.device)) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if model.trackpadMode == .phone {
+                Text(model.isPhoneTrackpadConnected ? "iPhone conectado como trackpad" : "Abra o SidePane no iPhone")
+                    .font(.system(size: UIConstants.panelCaptionSize))
+                    .foregroundStyle(secondary)
+            }
+        }
+        .padding(.horizontal, UIConstants.panelRowInset)
+        .padding(.vertical, TrackpadUIConstants.selectorVerticalPadding)
     }
 
     private func content(fillsHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: UIConstants.panelSpacing) {
             header
+            section("Trackpad") {
+                trackpadSelector
+            }
             section("Tela") {
                 keyboardRow
                 if !model.device.isPhone {

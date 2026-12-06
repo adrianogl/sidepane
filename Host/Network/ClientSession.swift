@@ -41,6 +41,7 @@ final class ClientSession {
     private(set) var deviceName = ""
     private(set) var deviceID: UUID?
     private var isAutomatic = false
+    private var role = SessionRole.screen
 
     var isAwaitingHandshake: Bool {
         switch phase {
@@ -181,8 +182,9 @@ final class ClientSession {
         switch (phase, message) {
         case let (.awaitingFirstMessage, .pairRequest(deviceID, deviceName, publicKey, commitment)):
             beginPairing(deviceID: deviceID, deviceName: deviceName, publicKey: publicKey, commitment: commitment)
-        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic)):
+        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role)):
             self.isAutomatic = isAutomatic
+            self.role = role
             beginSession(protocolVersion: protocolVersion, deviceID: deviceID, deviceName: deviceName, clientNonce: clientNonce, videoPort: videoPort, display: display)
         case let (.awaitingReveal(handshake), .pairReveal(clientPairNonce)):
             reveal(handshake, clientPairNonce: clientPairNonce)
@@ -229,6 +231,8 @@ final class ClientSession {
             clipboardAssembler.offer(transferID: transferID, kind: kind, totalLength: totalLength)
         case let .clipboardChunk(transferID, offset, data):
             handleClipboardChunk(transferID: transferID, offset: offset, data: data)
+        case let .trackpadRequest(enabled):
+            server.setPhoneTrackpadWanted(enabled, from: self)
         case let .displayChange(sequence, display):
             guard case .streaming = phase else { return }
             server.requestDisplayChange(DisplayChangeRequest(sequence: sequence, display: display), from: self)
@@ -329,6 +333,12 @@ final class ClientSession {
             return
         }
         guard !refusesAsBusy(deviceID: deviceID) else { return }
+        guard role == .screen else {
+            self.deviceName = deviceName
+            self.deviceID = deviceID
+            finishHello(SessionRequest(deviceName: deviceName, pairingKey: device.symmetricKey, clientNonce: clientNonce, videoPort: 0, display: display))
+            return
+        }
         guard server.display != nil, videoPort != 0 else {
             NSLog("SidePane: hello refused, no video source")
             close(bye: .displayUnavailable)
@@ -352,7 +362,7 @@ final class ClientSession {
     }
 
     private func finishHello(_ request: SessionRequest) {
-        guard let display = server.display else {
+        guard let display = server.display ?? (role == .trackpad ? request.display : nil) else {
             NSLog("SidePane: hello refused, no video source")
             close(bye: .displayUnavailable)
             return
@@ -370,14 +380,22 @@ final class ClientSession {
     }
 
     private func refusesAsBusy(deviceID: UUID?) -> Bool {
-        guard isAutomatic, let deviceID, let busyDeviceName = server.activeDeviceName(other: deviceID) else { return false }
-        NSLog("SidePane: automatic hello refused, busy with device=%@", busyDeviceName)
-        close(bye: .busy, deviceName: busyDeviceName)
+        guard role == .screen, isAutomatic, let deviceID, let busyDeviceName = server.activeDeviceName(other: deviceID) else { return false }
+        let reason: ByeReason = server.wantsPhoneTrackpad ? .useAsTrackpad : .busy
+        NSLog("SidePane: automatic hello refused, busy with device=%@ reason=%d", busyDeviceName, reason.rawValue)
+        close(bye: reason, deviceName: busyDeviceName)
         return true
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
         guard !refusesAsBusy(deviceID: deviceID) else { return }
+        guard role == .screen else {
+            phase = .streaming
+            deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
+            NSLog("SidePane: trackpad session authenticated device=%@", handshake.deviceName)
+            server.trackpadAuthenticated(self)
+            return
+        }
         guard case let .hostPort(host, _) = connection.endpoint,
               let port = NWEndpoint.Port(rawValue: handshake.videoPort)
         else {
@@ -447,6 +465,11 @@ final class ClientSession {
         if audioPort != 0 {
             audioStreamer?.restartCapture()
         }
+    }
+
+    func sendTrackpadStatus(_ connected: Bool) {
+        guard !isClosed, case .streaming = phase, role == .screen else { return }
+        send(.trackpadStatus(connected: connected))
     }
 
     func sendDisplayChanged(sequence: UInt16, display: ClientDisplay) {

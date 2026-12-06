@@ -10,8 +10,8 @@ private let sampleMessages: [ControlMessage] = [
     .pairReveal(clientPairNonce: Data(repeating: 11, count: 32)),
     .pairConfirm(accepted: true),
     .pairConfirm(accepted: false),
-    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123, display: ipadAir13, isAutomatic: true),
-    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 1, display: ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 2), isAutomatic: false),
+    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(repeating: 3, count: 32), videoPort: 50_123, display: ipadAir13, isAutomatic: true, role: .screen),
+    .hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 1, display: ClientDisplay(pixelWidth: 2360, pixelHeight: 1640, scale: 2), isAutomatic: false, role: .screen),
     .helloAck(hostNonce: Data(repeating: 4, count: 32), hostFingerprint: "633a0d387f11b26c", displayWidth: 2732, displayHeight: 2048),
     .ping(clientTime: 123_456_789_012),
     .pong(clientTime: .max, hostTime: 42),
@@ -118,8 +118,8 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func firstUnreservedInputKindThrows() {
         var encoded = ControlMessage.input(InputEvent(kind: .spaceSwipe, x: 0, y: 0, timestamp: 0)).encoded()
-        encoded[1] = 13
-        #expect(throws: ControlMessageError.unknownInputKind(13)) { try ControlMessage(decoding: encoded) }
+        encoded[1] = 17
+        #expect(throws: ControlMessageError.unknownInputKind(17)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func nonPencilKindDecodesIdlePencil() throws {
@@ -343,8 +343,8 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.text("a").encoded() + Data([0])) }
     }
 
-    @Test func typeAfterTextIsUnknown() {
-        #expect(throws: ControlMessageError.unknownType(32)) { try ControlMessage(decoding: Data([32])) }
+    @Test func typeAfterTrackpadStatusIsUnknown() {
+        #expect(throws: ControlMessageError.unknownType(34)) { try ControlMessage(decoding: Data([34])) }
     }
 
     @Test func invalidBoolThrows() {
@@ -372,27 +372,54 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test func helloCarriesDisplayAfterVideoPort() {
-        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "", clientNonce: Data(), videoPort: 0x0102, display: ipadAir13, isAutomatic: false).encoded()
-        #expect(encoded.suffix(8) == Data([0x01, 0x02, 0x0A, 0xAC, 0x08, 0x00, 0x02, 0x00]))
+        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "", clientNonce: Data(), videoPort: 0x0102, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
+        #expect(encoded.suffix(9) == Data([0x01, 0x02, 0x0A, 0xAC, 0x08, 0x00, 0x02, 0x00, 0x00]))
     }
 
     @Test(arguments: [false, true])
     func helloCarriesAutomaticFlagAfterDisplay(_ isAutomatic: Bool) throws {
-        let message = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPhone", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: isAutomatic)
+        let message = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPhone", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: isAutomatic, role: .screen)
         let encoded = message.encoded()
-        #expect(encoded.last == (isAutomatic ? 1 : 0))
+        #expect(encoded[encoded.count - 2] == (isAutomatic ? 1 : 0))
         #expect(try ControlMessage(decoding: encoded) == message)
     }
 
     @Test func helloWithInvalidAutomaticFlagThrows() {
-        var encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: true).encoded()
-        encoded[encoded.count - 1] = 2
+        var encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: true, role: .screen).encoded()
+        encoded[encoded.count - 2] = 2
         #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func helloWithoutAutomaticFlagIsTruncated() {
-        let encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: false).encoded()
+        let encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
         #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: encoded.dropLast()) }
+    }
+
+    @Test(arguments: SessionRole.allCases)
+    func helloCarriesRoleLast(_ role: SessionRole) throws {
+        let message = ControlMessage.hello(protocolVersion: 18, deviceID: UUID(), deviceName: "iPhone", clientNonce: Data(), videoPort: 0, display: ipadAir13, isAutomatic: true, role: role)
+        let encoded = message.encoded()
+        #expect(encoded.last == role.rawValue)
+        #expect(try ControlMessage(decoding: encoded) == message)
+    }
+
+    @Test func helloWithUnknownRoleThrows() {
+        var encoded = ControlMessage.hello(protocolVersion: 18, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
+        encoded[encoded.count - 1] = 9
+        #expect(throws: ControlMessageError.unknownSessionRole(9)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func useAsTrackpadByeCarriesDeviceName() throws {
+        let encoded = ControlMessage.bye(.useAsTrackpad, deviceName: "iPad").encoded()
+        #expect(encoded == Data([0x0B, 0x06, 0x00, 0x04]) + Data("iPad".utf8))
+        #expect(try ControlMessage(decoding: encoded) == .bye(.useAsTrackpad, deviceName: "iPad"))
+    }
+
+    @Test func trackpadMessagesUseTypes32And33() throws {
+        #expect(ControlMessage.trackpadRequest(enabled: true).encoded() == Data([32, 1]))
+        #expect(ControlMessage.trackpadStatus(connected: false).encoded() == Data([33, 0]))
+        #expect(try ControlMessage(decoding: Data([32, 0])) == .trackpadRequest(enabled: false))
+        #expect(try ControlMessage(decoding: Data([33, 1])) == .trackpadStatus(connected: true))
     }
 
     @Test func busyByeCarriesDeviceName() throws {
@@ -421,7 +448,7 @@ private let sampleMessages: [ControlMessage] = [
         ClientDisplay(pixelWidth: 2732, pixelHeight: 2048, scale: 3),
     ])
     func helloWithInvalidDisplayThrows(_ display: ClientDisplay) {
-        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display, isAutomatic: false).encoded()
+        let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display, isAutomatic: false, role: .screen).encoded()
         #expect(throws: ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)) {
             try ControlMessage(decoding: encoded)
         }
@@ -433,7 +460,7 @@ private let sampleMessages: [ControlMessage] = [
         ClientDisplay(pixelWidth: 2208, pixelHeight: 1242, scale: 3),
     ])
     func helloAcceptsDisplayLimits(_ display: ClientDisplay) throws {
-        let message = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display, isAutomatic: false)
+        let message = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: display, isAutomatic: false, role: .screen)
         #expect(try ControlMessage(decoding: message.encoded()) == message)
     }
 
@@ -449,7 +476,7 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test func deframesSplitFrameByteByByte() throws {
-        let payload = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(count: 32), videoPort: 9, display: ipadAir13, isAutomatic: false).encoded()
+        let payload = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(count: 32), videoPort: 9, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
         let framed = ControlFraming.frame(payload)
         var deframer = ControlDeframer()
         var received: [Data] = []

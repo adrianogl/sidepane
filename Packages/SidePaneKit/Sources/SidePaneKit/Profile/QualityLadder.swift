@@ -19,10 +19,10 @@ public struct QualityLadder: Sendable, Equatable {
     }
 
     @discardableResult
-    public mutating func update(isStressed: Bool, now: UInt64) -> Bool {
+    public mutating func update(isStressed: Bool, isWorsening: Bool, now: UInt64) -> Bool {
         let held = now &- changedAt
         if isStressed {
-            guard level < maxLevel, level == 0 || held >= ProfileConstants.qualityStepDownNanoseconds else { return false }
+            guard level < maxLevel, level == 0 || (isWorsening && held >= ProfileConstants.qualityStepDownNanoseconds) else { return false }
             if level == 0 {
                 let recoveredRecently = lastRecoveryAt.map { now &- $0 < recoveryHoldNanoseconds * 2 } ?? false
                 recoveryHoldNanoseconds = recoveredRecently

@@ -625,22 +625,32 @@ final class AppModel: ObservableObject {
     private func startLocalProbing() {
         stopLocalProbing()
         noteLocalReturnOutcome()
-        guard connectionPath == .tailscale,
-              localReturnFailures < NetworkConstants.localReturnMaxFailures,
-              let local = activeSession?.route.first,
-              HostAddress(endpoint: local)?.isTailscale != true else { return }
+        guard connectionPath == .tailscale, localReturnFailures < NetworkConstants.localReturnMaxFailures else { return }
         let interval = NetworkConstants.localProbeInterval * (1 << localReturnFailures)
         localProbeTask = Task { [weak self] in
             var successes = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
-                guard !Task.isCancelled, let probe = self?.localProbe else { return }
-                successes = await probe.check(local) ? successes + 1 : 0
+                guard !Task.isCancelled, let self else { return }
+                guard let local = self.localEndpointForActiveHost() else {
+                    successes = 0
+                    continue
+                }
+                successes = await self.localProbe.check(local) ? successes + 1 : 0
                 guard !Task.isCancelled, successes >= NetworkConstants.localProbeSuccessesNeeded else { continue }
-                self?.returnToLocal(local)
+                self.returnToLocal(local)
                 return
             }
         }
+    }
+
+    private func localEndpointForActiveHost() -> NWEndpoint? {
+        guard let session = activeSession else { return nil }
+        if let routed = session.route.first(where: { HostAddress(endpoint: $0)?.isTailscale != true }) {
+            return routed
+        }
+        let discovered = targets.first { $0.origin == .localNetwork && $0.savedHost?.fingerprint == session.host.fingerprint }
+        return discovered.map { $0.wiredEndpoint ?? $0.endpoint }
     }
 
     private func noteLocalReturnOutcome() {
@@ -675,7 +685,8 @@ final class AppModel: ObservableObject {
         clipboard.sessionEnded()
         isAutomaticAttempt = true
         localReturnAt = DispatchTime.now().uptimeNanoseconds
-        startSession(ActiveSession(host: session.host, endpoint: endpoint, fallbackEndpoints: Array(session.route.dropFirst()), route: session.route))
+        let fallbacks = session.route.filter { $0 != endpoint }
+        startSession(ActiveSession(host: session.host, endpoint: endpoint, fallbackEndpoints: fallbacks, route: [endpoint] + fallbacks))
     }
 
     private func orientationChanged(_ orientation: DisplayOrientation) {

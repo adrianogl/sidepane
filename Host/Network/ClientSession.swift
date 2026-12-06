@@ -550,13 +550,15 @@ final class ClientSession {
     private func handleLossReport(received: UInt32, lost: UInt32) {
         guard let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
         lossHysteresis.record(received: received, lost: lost)
-        updateDegradation(reason: String(format: "loss %.1f%% received=%u lost=%u", lossRatio * 100, received, lost))
+        updateDegradation(isWorsening: lossRatio > ProfileConstants.degradeLossRatio, reason: String(format: "loss %.1f%% received=%u lost=%u", lossRatio * 100, received, lost))
     }
 
     private func handleRetransmitStats(sent: Int, retransmitted: Int) {
         guard !isClosed else { return }
         congestion.record(datagramsSent: sent, retransmitted: retransmitted)
-        updateDegradation(reason: "retransmitted \(retransmitted) of \(sent) datagrams")
+        let isWorsening = sent >= NetworkConstants.congestionMinDatagrams
+            && Double(retransmitted) / Double(sent) > NetworkConstants.congestionRetransmitRatio
+        updateDegradation(isWorsening: isWorsening, reason: "retransmitted \(retransmitted) of \(sent) datagrams")
     }
 
     private func setLinkWeak(_ weak: Bool, reason: String) {
@@ -566,10 +568,10 @@ final class ClientSession {
         NSLog("SidePane: weak link %@ (%@), now %d Mbps", weak ? "on" : "off", reason, activeProfile.bitRate(at: quality) / 1_000_000)
     }
 
-    private func updateDegradation(reason: String) {
+    private func updateDegradation(isWorsening: Bool, reason: String) {
         guard let profile = activeProfile else { return }
         let isStressed = lossHysteresis.isDegraded || congestion.isCongested
-        guard quality.update(isStressed: isStressed, now: DispatchTime.now().uptimeNanoseconds) else { return }
+        guard quality.update(isStressed: isStressed, isWorsening: isWorsening, now: DispatchTime.now().uptimeNanoseconds) else { return }
         server.pipeline?.apply(profile: profile, quality: quality)
         NSLog(
             "SidePane: %@, now %d fps at %d Mbps",

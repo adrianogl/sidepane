@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import SidePaneKit
 
 final class VideoReceiver {
@@ -8,6 +9,11 @@ final class VideoReceiver {
     private var flow: NWConnection?
     private var allowedAddress: Data?
     private var probeTally = ProbeTally()
+    private let lastDatagram = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+    var lastDatagramAt: UInt64 {
+        lastDatagram.withLock { $0 }
+    }
 
     init(pipeline: VideoPipeline) {
         self.pipeline = pipeline
@@ -68,6 +74,10 @@ final class VideoReceiver {
     private func receive(on flow: NWConnection) {
         flow.receiveMessage { [weak self] data, _, _, error in
             guard let self, self.flow === flow else { return }
+            if let data, !data.isEmpty {
+                let now = DispatchTime.now().uptimeNanoseconds
+                self.lastDatagram.withLock { $0 = now }
+            }
             if let data, !self.consumeProbe(data) { self.pipeline.ingest(data) }
             guard error == nil else {
                 flow.cancel()

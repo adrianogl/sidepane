@@ -14,11 +14,20 @@ struct BitrateProfile: Equatable {
         frameRate = EncoderConstants.frameRate
     }
 
-    func bitRate(isDegraded: Bool) -> Int {
-        isDegraded ? bitRate / EncoderConstants.degradedBitRateDivisor : bitRate
+    private init(bitRate: Int, frameRate: Int32) {
+        self.bitRate = bitRate
+        self.frameRate = frameRate
     }
 
-    func frameRate(isDegraded: Bool) -> Int32 {
-        isDegraded ? min(frameRate, EncoderConstants.degradedFrameRate) : frameRate
+    var weakLink: BitrateProfile {
+        BitrateProfile(bitRate: min(bitRate, EncoderConstants.tailscaleBitRate), frameRate: frameRate)
+    }
+
+    func bitRate(at quality: QualityLadder) -> Int {
+        Int(Double(bitRate) * quality.bitRateFactor)
+    }
+
+    func frameRate(at quality: QualityLadder) -> Int32 {
+        quality.isLowest ? min(frameRate, EncoderConstants.degradedFrameRate) : frameRate
     }
 }

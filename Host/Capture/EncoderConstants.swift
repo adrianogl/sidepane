@@ -6,7 +6,6 @@ enum EncoderConstants {
     static let lanBitRate = 40_000_000
     static let tailscaleBitRate = 12_000_000
     static let degradedFrameRate: Int32 = 30
-    static let degradedBitRateDivisor = 2
     static let keyFrameIntervalFrames = 60 * 60 * 60
     static let captureQueueDepth = 5
     static let captureIntervalPercentOfFrame: Int32 = 90

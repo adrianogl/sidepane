@@ -74,6 +74,10 @@ final class AppModel: ObservableObject {
     private var connection: HostConnection?
     private var activeSession: ActiveSession?
     private var reconnectTask: Task<Void, Never>?
+    private let localProbe = LocalRouteProbe()
+    private var localProbeTask: Task<Void, Never>?
+    private var localReturnAt: UInt64?
+    private var localReturnFailures = 0
     private var failuresSinceStreaming = 0
     private var didHandleLaunchOptions = false
     private var isAutoConnectArmed = false
@@ -342,6 +346,9 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() {
+        stopLocalProbing()
+        localReturnAt = nil
+        localReturnFailures = 0
         closeKeyboard()
         connectionPath = nil
         connectedArtwork = nil
@@ -397,6 +404,7 @@ final class AppModel: ObservableObject {
         switch phase {
         case .background:
             EventLog.write("app went to background, leaving session")
+            stopLocalProbing()
             finishRotation()
             reconnectingSince = nil
             reconnectTask?.cancel()
@@ -541,6 +549,7 @@ final class AppModel: ObservableObject {
             updateVolumeForwarding()
             sender.setPhoneTrackpadWanted(trackpadMode == .phone)
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
+            startLocalProbing()
         case let .trackpadReady(host):
             EventLog.write("trackpad session ready on \(sender.endpoint)")
             connectingTargetID = nil
@@ -597,6 +606,7 @@ final class AppModel: ObservableObject {
             connection?.requestDisplay(display)
             showNotice(AppConstants.resizeRefusedNotice)
         case let .failed(failure):
+            stopLocalProbing()
             finishRotation()
             connection = nil
             isCameraOn = false
@@ -610,6 +620,62 @@ final class AppModel: ObservableObject {
             }
             handleFailure(failure)
         }
+    }
+
+    private func startLocalProbing() {
+        stopLocalProbing()
+        noteLocalReturnOutcome()
+        guard connectionPath == .tailscale,
+              localReturnFailures < NetworkConstants.localReturnMaxFailures,
+              let local = activeSession?.route.first,
+              HostAddress(endpoint: local)?.isTailscale != true else { return }
+        let interval = NetworkConstants.localProbeInterval * (1 << localReturnFailures)
+        localProbeTask = Task { [weak self] in
+            var successes = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let probe = self?.localProbe else { return }
+                successes = await probe.check(local) ? successes + 1 : 0
+                guard !Task.isCancelled, successes >= NetworkConstants.localProbeSuccessesNeeded else { continue }
+                self?.returnToLocal(local)
+                return
+            }
+        }
+    }
+
+    private func noteLocalReturnOutcome() {
+        guard let returnedAt = localReturnAt else { return }
+        let elapsed = DispatchTime.now().uptimeNanoseconds &- returnedAt
+        guard connectionPath == .tailscale || elapsed >= NetworkConstants.localReturnStableNanoseconds else { return }
+        localReturnAt = nil
+        if connectionPath == .tailscale, elapsed < NetworkConstants.localReturnStableNanoseconds {
+            localReturnFailures += 1
+            EventLog.write("local return fell back to Tailscale, failures=\(localReturnFailures)")
+        } else {
+            localReturnFailures = 0
+        }
+    }
+
+    private func stopLocalProbing() {
+        localProbeTask?.cancel()
+        localProbeTask = nil
+        localProbe.cancel()
+    }
+
+    private func returnToLocal(_ endpoint: NWEndpoint) {
+        localProbeTask = nil
+        guard case .stream = screen, connectionPath == .tailscale, connection != nil, let session = activeSession else { return }
+        EventLog.write("local route \(endpoint) answers again, leaving Tailscale")
+        finishRotation()
+        connection?.leave()
+        connection = nil
+        isCameraOn = false
+        isMicOn = false
+        isAudioOn = false
+        clipboard.sessionEnded()
+        isAutomaticAttempt = true
+        localReturnAt = DispatchTime.now().uptimeNanoseconds
+        startSession(ActiveSession(host: session.host, endpoint: endpoint, fallbackEndpoints: Array(session.route.dropFirst()), route: session.route))
     }
 
     private func orientationChanged(_ orientation: DisplayOrientation) {

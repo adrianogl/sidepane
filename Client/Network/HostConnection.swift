@@ -843,7 +843,10 @@ final class HostConnection: @unchecked Sendable {
             fail(.dropped)
             return
         }
-        guard DispatchTime.now().uptimeNanoseconds - lastPongAt <= pongTimeoutNanoseconds else {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let isVideoAlive = receiver.map { now &- $0.lastDatagramAt <= NetworkConstants.videoAliveNanoseconds } ?? false
+        let limit = isVideoAlive ? max(pongTimeoutNanoseconds, NetworkConstants.weakLinkPongTimeoutNanoseconds) : pongTimeoutNanoseconds
+        guard now &- lastPongAt <= limit else {
             EventLog.write("pong timeout after \((DispatchTime.now().uptimeNanoseconds - lastPongAt) / 1_000_000) ms")
             fail(.dropped)
             return

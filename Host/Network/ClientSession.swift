@@ -30,7 +30,22 @@ final class ClientSession {
     private var profile: BitrateProfile?
     private var lossHysteresis = LossHysteresis()
     private var congestion = CongestionMonitor()
-    private var isDegraded = false
+    private var quality = QualityLadder()
+    private var linkKind = LinkKind.lan
+    private var isLinkWeak = false
+    private var lastStallAt: UInt64 = 0
+
+    private var activeProfile: BitrateProfile? {
+        isLinkWeak ? profile?.weakLink : profile
+    }
+
+    private var currentIdleTimeoutNanoseconds: UInt64 {
+        isLinkWeak ? NetworkConstants.weakLinkIdleTimeoutNanoseconds : idleTimeoutNanoseconds
+    }
+
+    private var detectsWeakLink: Bool {
+        profile != nil && linkKind == .lan
+    }
     private var isClipboardEnabled = false
     private var clipboardAssembler = ClipboardAssembler()
     private var clipboardTransfer: ClipboardTransfer?
@@ -175,6 +190,9 @@ final class ClientSession {
         }
         incomingOpener = opener
         lastSealedAt = DispatchTime.now().uptimeNanoseconds
+        if isLinkWeak, lastSealedAt &- lastStallAt >= NetworkConstants.weakLinkRecoveryNanoseconds {
+            setLinkWeak(false, reason: "client steady for \(NetworkConstants.weakLinkRecoveryNanoseconds / 1_000_000_000) s")
+        }
         handleSealed(message)
     }
 
@@ -332,7 +350,7 @@ final class ClientSession {
             close(bye: .unknownDevice)
             return
         }
-        guard !refusesAsBusy(deviceID: deviceID) else { return }
+        guard !refusesAsBusy(deviceID: deviceID, deviceName: deviceName) else { return }
         guard role == .screen else {
             self.deviceName = deviceName
             self.deviceID = deviceID
@@ -379,16 +397,18 @@ final class ClientSession {
         phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient, micKey: keys.audioClientToHost))
     }
 
-    private func refusesAsBusy(deviceID: UUID?) -> Bool {
-        guard role == .screen, isAutomatic, let deviceID, let busyDeviceName = server.activeDeviceName(other: deviceID) else { return false }
-        let reason: ByeReason = server.wantsPhoneTrackpad ? .useAsTrackpad : .busy
-        NSLog("SidePane: automatic hello refused, busy with device=%@ reason=%d", busyDeviceName, reason.rawValue)
+    private func refusesAsBusy(deviceID: UUID?, deviceName: String) -> Bool {
+        guard role == .screen, let deviceID, let busyDeviceName = server.activeDeviceName(other: deviceID) else { return false }
+        let wantedAsTrackpad = server.wantsPhoneTrackpad && deviceName == NetworkConstants.phoneDeviceName
+        guard isAutomatic || wantedAsTrackpad else { return false }
+        let reason: ByeReason = wantedAsTrackpad ? .useAsTrackpad : .busy
+        NSLog("SidePane: hello refused, busy with device=%@ reason=%d", busyDeviceName, reason.rawValue)
         close(bye: reason, deviceName: busyDeviceName)
         return true
     }
 
     private func authenticate(_ handshake: SessionHandshake) {
-        guard !refusesAsBusy(deviceID: deviceID) else { return }
+        guard !refusesAsBusy(deviceID: deviceID, deviceName: handshake.deviceName) else { return }
         guard role == .screen else {
             phase = .streaming
             deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
@@ -424,6 +444,7 @@ final class ClientSession {
             }
         )
         let linkKind = LinkClassifier.kind(forHost: "\(host)")
+        self.linkKind = linkKind
         idleTimeoutNanoseconds = linkKind == .tailscale ? NetworkConstants.tailscaleIdleTimeoutNanoseconds : NetworkConstants.idleTimeoutNanoseconds
         clipboardChunkInterval = linkKind == .tailscale ? ClipboardConstants.tailscaleChunkInterval : ClipboardConstants.localChunkInterval
         let profile = BitrateProfile(kind: linkKind)
@@ -438,7 +459,7 @@ final class ClientSession {
         audioKey = handshake.audioKey
         micKey = handshake.micKey
         phase = .streaming
-        deadlineTimer?.schedule(deadline: .now() + NetworkConstants.idleTimeout)
+        deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(NetworkConstants.idleCheckNanoseconds)))
         NSLog(
             "SidePane: session authenticated device=%@ display=%dx%d@%d video=%@:%d",
             handshake.deviceName, handshake.display.pixelWidth, handshake.display.pixelHeight, handshake.display.scale,
@@ -454,8 +475,8 @@ final class ClientSession {
 
     func pipelineReplaced(sequence: UInt16?) {
         guard !isClosed, case .streaming = phase, let pipeline = server.pipeline, let display = server.display else { return }
-        if let profile {
-            pipeline.apply(profile: profile, isDegraded: isDegraded)
+        if let activeProfile {
+            pipeline.apply(profile: activeProfile, quality: quality)
         }
         if let sequence {
             sendDisplayChanged(sequence: sequence, display: display)
@@ -485,9 +506,19 @@ final class ClientSession {
             abort()
             return
         }
-        let idle = DispatchTime.now().uptimeNanoseconds &- lastSealedAt
-        guard idle >= idleTimeoutNanoseconds else {
-            deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(idleTimeoutNanoseconds - idle)))
+        let now = DispatchTime.now().uptimeNanoseconds
+        let idle = now &- lastSealedAt
+        if detectsWeakLink, idle >= NetworkConstants.weakLinkStallNanoseconds {
+            lastStallAt = now
+            if !isLinkWeak {
+                setLinkWeak(true, reason: "client silent for \(idle / 1_000_000) ms")
+            }
+        }
+        let timeout = currentIdleTimeoutNanoseconds
+        guard idle >= timeout else {
+            let remaining = timeout - idle
+            let next = detectsWeakLink ? min(remaining, NetworkConstants.idleCheckNanoseconds) : remaining
+            deadlineTimer?.schedule(deadline: .now() + .nanoseconds(Int(next)))
             return
         }
         NSLog("SidePane: client idle for %llu ms, closing session", idle / 1_000_000)
@@ -528,17 +559,23 @@ final class ClientSession {
         updateDegradation(reason: "retransmitted \(retransmitted) of \(sent) datagrams")
     }
 
+    private func setLinkWeak(_ weak: Bool, reason: String) {
+        isLinkWeak = weak
+        guard let activeProfile else { return }
+        server.pipeline?.apply(profile: activeProfile, quality: quality)
+        NSLog("SidePane: weak link %@ (%@), now %d Mbps", weak ? "on" : "off", reason, activeProfile.bitRate(at: quality) / 1_000_000)
+    }
+
     private func updateDegradation(reason: String) {
-        guard let profile else { return }
-        let shouldDegrade = lossHysteresis.isDegraded || congestion.isCongested
-        guard shouldDegrade != isDegraded else { return }
-        isDegraded = shouldDegrade
-        server.pipeline?.apply(profile: profile, isDegraded: shouldDegrade)
+        guard let profile = activeProfile else { return }
+        let isStressed = lossHysteresis.isDegraded || congestion.isCongested
+        guard quality.update(isStressed: isStressed, now: DispatchTime.now().uptimeNanoseconds) else { return }
+        server.pipeline?.apply(profile: profile, quality: quality)
         NSLog(
             "SidePane: %@, now %d fps at %d Mbps",
             reason,
-            profile.frameRate(isDegraded: shouldDegrade),
-            profile.bitRate(isDegraded: shouldDegrade) / 1_000_000
+            profile.frameRate(at: quality),
+            profile.bitRate(at: quality) / 1_000_000
         )
     }
 

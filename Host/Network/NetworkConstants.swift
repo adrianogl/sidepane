@@ -10,6 +10,11 @@ enum NetworkConstants {
     static let idleTimeout = DispatchTimeInterval.seconds(3)
     static let idleTimeoutNanoseconds: UInt64 = 3_000_000_000
     static let tailscaleIdleTimeoutNanoseconds: UInt64 = 8_000_000_000
+    static let weakLinkIdleTimeoutNanoseconds: UInt64 = 8_000_000_000
+    static let weakLinkStallNanoseconds: UInt64 = 1_500_000_000
+    static let weakLinkRecoveryNanoseconds: UInt64 = 20_000_000_000
+    static let idleCheckNanoseconds: UInt64 = 500_000_000
+    static let phoneDeviceName = "iPhone"
     static let keyframeRequestMinInterval = DispatchTimeInterval.milliseconds(Int(SidePaneConstants.keyframeRequestMinInterval / .milliseconds(1)))
     static let pacingWindowNanoseconds = 3_000_000
     static let pacingBitsPerSecond = 200_000_000

@@ -21,6 +21,14 @@ enum NetworkConstants {
     static let pingInterval: DispatchTimeInterval = .seconds(Int(SidePaneConstants.pingInterval.components.seconds))
     static let pongTimeoutNanoseconds: UInt64 = 3_000_000_000
     static let tailscalePongTimeoutNanoseconds: UInt64 = 8_000_000_000
+    static let weakLinkPongTimeoutNanoseconds: UInt64 = 8_000_000_000
+    static let localProbeInterval: Duration = .seconds(10)
+    static let localProbeTimeout: DispatchTimeInterval = .seconds(2)
+    static let localProbeSuccessesNeeded = 2
+    static let localReturnMaxFailures = 3
+    static let localReturnStableNanoseconds: UInt64 = 60_000_000_000
+    static let localProbeQueueLabel = "dev.aglv.sidepane.local-probe"
+    static let videoAliveNanoseconds: UInt64 = 1_000_000_000
     static let reconnectDelay: Duration = .seconds(1)
     static let reconnectGiveUpAfter: Duration = .seconds(60)
     static let failuresBeforeBonjourFallback = 3

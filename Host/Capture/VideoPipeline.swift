@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import SidePaneKit
 
 final class VideoPipeline: @unchecked Sendable {
     let source: VideoSource
@@ -42,9 +43,9 @@ final class VideoPipeline: @unchecked Sendable {
         }
     }
 
-    func apply(profile: BitrateProfile, isDegraded: Bool = false) {
-        let frameRate = profile.frameRate(isDegraded: isDegraded)
-        encoder.setBitRate(profile.bitRate(isDegraded: isDegraded))
+    func apply(profile: BitrateProfile, quality: QualityLadder = QualityLadder()) {
+        let frameRate = profile.frameRate(at: quality)
+        encoder.setBitRate(profile.bitRate(at: quality))
         encoder.setFrameRate(frameRate)
         let source = source
         lock.withLock {

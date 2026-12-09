@@ -6,9 +6,14 @@ final class HostSettingsModel: ObservableObject {
     @Published private(set) var settings: HostSettings?
     @Published private(set) var apps: [AppUsage]?
     @Published private(set) var icons: [Int32: Data] = [:]
+    @Published private(set) var mediaUsage: MacMediaUsage?
 
     func update(_ settings: HostSettings) {
         self.settings = settings
+    }
+
+    func updateMediaUsage(_ usage: MacMediaUsage) {
+        mediaUsage = usage
     }
 
     func updateApps(_ apps: [AppUsage]) {
@@ -44,5 +49,6 @@ final class HostSettingsModel: ObservableObject {
         settings = nil
         apps = nil
         icons = [:]
+        mediaUsage = nil
     }
 }

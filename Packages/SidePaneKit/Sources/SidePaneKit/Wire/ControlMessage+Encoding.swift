@@ -218,6 +218,21 @@ extension ControlMessage {
             writer.write(pid)
         case .forgetOtherDevices:
             writer.write(ControlMessageType.forgetOtherDevices.rawValue)
+        case let .mediaUsage(usage):
+            writer.write(ControlMessageType.mediaUsage.rawValue)
+            writer.write(UInt8(usage.micApps.count))
+            for app in usage.micApps {
+                writer.write(app)
+            }
+            writer.write(UInt8(usage.otherMicApps.count))
+            for entry in usage.otherMicApps {
+                writer.write(entry.app)
+                writer.write(entry.device)
+            }
+            writer.write(usage.isBlackHoleDefaultInput)
+            writer.write(usage.defaultInputName)
+        case .useMicAsMacDefault:
+            writer.write(ControlMessageType.useMicAsMacDefault.rawValue)
         }
         return writer.data
     }
@@ -390,6 +405,10 @@ extension ControlMessage {
             return try .quitApp(pid: reader.read())
         case .forgetOtherDevices:
             return .forgetOtherDevices
+        case .mediaUsage:
+            return try .mediaUsage(decodeMediaUsage(from: &reader))
+        case .useMicAsMacDefault:
+            return .useMicAsMacDefault
         }
     }
 
@@ -441,6 +460,30 @@ extension ControlMessage {
             let memoryBytes: UInt64 = try reader.read()
             return AppUsage(pid: pid, name: name, cpuPercent: cpuPercent, memoryBytes: memoryBytes)
         }
+    }
+
+    private static func decodeMediaUsage(from reader: inout ControlMessageReader) throws -> MacMediaUsage {
+        let micCount: UInt8 = try reader.read()
+        guard Int(micCount) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(micCount)) }
+        let micApps = try (0..<micCount).map { _ in try readMediaName(from: &reader) }
+        let otherCount: UInt8 = try reader.read()
+        guard Int(otherCount) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(otherCount)) }
+        let otherMicApps = try (0..<otherCount).map { _ in
+            try OtherMicApp(app: readMediaName(from: &reader), device: readMediaName(from: &reader))
+        }
+        return try MacMediaUsage(
+            micApps: micApps,
+            otherMicApps: otherMicApps,
+            isBlackHoleDefaultInput: reader.readBool(),
+            defaultInputName: readMediaName(from: &reader)
+        )
+    }
+
+    private static func readMediaName(from reader: inout ControlMessageReader) throws -> String {
+        let name = try reader.readString()
+        let byteCount = name.utf8.count
+        guard byteCount <= ControlConstants.maxMediaNameByteCount else { throw ControlMessageError.mediaNameTooLong(byteCount) }
+        return name
     }
 
     private static func decodeClipboardOffer(from reader: inout ControlMessageReader) throws -> ControlMessage {

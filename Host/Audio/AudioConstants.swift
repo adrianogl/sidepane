@@ -8,6 +8,11 @@ enum AudioConstants {
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain
     )
+    static let defaultInputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
     static let bitRate = 128_000
     static let nanosecondsPerSecond: UInt64 = 1_000_000_000
     static let queueLabel = "dev.aglv.sidepane.audio"

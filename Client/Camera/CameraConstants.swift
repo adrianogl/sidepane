@@ -17,4 +17,5 @@ enum CameraConstants {
     static let senderQueueLabel = "dev.aglv.sidepane.camera.sender"
     static let nanosecondsPerSecond = 1_000_000_000.0
     static let noticeDuration: Duration = .seconds(5)
+    static let lensKey = "cameraLens"
 }

@@ -27,6 +27,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var isPhoneTrackpadConnected = false
     @Published private(set) var isCameraOn = false
     @Published private(set) var cameraPreviewSession: AVCaptureSession?
+    @Published private(set) var cameraLens: CameraLens
+    @Published private(set) var activeCameraLens: CameraLens
+    @Published private(set) var micInputs: [MicInput] = []
+    @Published private(set) var micInput: MicInput?
+    let cameraLenses: [CameraLens]
     @Published private(set) var isAudioOn = false {
         didSet { updateVolumeForwarding() }
     }
@@ -108,6 +113,7 @@ final class AppModel: ObservableObject {
     private var moreSpaceBeforeResize: Bool?
     private var isObservingHardwareKeyboard = false
     private var isObservingSoftKeyboardFrame = false
+    private var isObservingAudioRoute = false
 
     private var nativeDisplay: ClientDisplay {
         ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: prefersMoreSpace)
@@ -132,6 +138,11 @@ final class AppModel: ObservableObject {
         EventLog.write("screen bounds=\(screen.bounds.size) scale=\(screen.scale) native=\(screen.nativeBounds.size) nativeScale=\(screen.nativeScale) mode=\(screen.currentMode.map { "\($0.size)" } ?? "-")")
         let savedMode = UserDefaults.standard.string(forKey: TrackpadUIConstants.modeKey).flatMap(TrackpadMode.init(rawValue:))
         trackpadMode = savedMode.flatMap { TrackpadMode.available(on: ClientDevice.current).contains($0) ? $0 : nil } ?? .off
+        let lenses = CameraLens.available()
+        let savedLens = CameraLens.saved()
+        cameraLenses = lenses
+        cameraLens = lenses.contains(savedLens) ? savedLens : .front
+        activeCameraLens = lenses.contains(savedLens) ? savedLens : .front
         touchInputView.onInput = { [weak self] event in
             self?.noteCursorMoves([event])
             self?.connection?.sendInput(event)
@@ -167,6 +178,7 @@ final class AppModel: ObservableObject {
         browser.start()
         observeHardwareKeyboard()
         observeSoftKeyboardFrame()
+        observeAudioRoute()
         guard !didHandleLaunchOptions else { return }
         didHandleLaunchOptions = true
         if LaunchOptions.showTelemetryHUD {
@@ -430,6 +442,24 @@ final class AppModel: ObservableObject {
         connection?.setMicEnabled(!isMicOn)
     }
 
+    func selectCameraLens(_ lens: CameraLens) {
+        guard lens != cameraLens else { return }
+        cameraLens = lens
+        lens.save()
+        connection?.setCameraLens(lens)
+    }
+
+    func selectMicInput(_ id: String) {
+        guard id != micInput?.id else { return }
+        micInput = micInputs.first { $0.id == id } ?? micInput
+        ClientAudioEngine.shared.selectInput(uid: id)
+    }
+
+    func useMicAsMacDefault() {
+        EventLog.write("use mic as Mac default input")
+        connection?.sendHostRequest(.useMicAsMacDefault)
+    }
+
     func toggleAudio() {
         isAudioEnabled = !isAudioOn
         connection?.setAudioEnabled(isAudioEnabled)
@@ -562,6 +592,7 @@ final class AppModel: ObservableObject {
         }
         connection.knownHosts = store.hosts
         connection.wantsAudio = isAudioEnabled
+        connection.cameraLens = cameraLens
         return connection
     }
 
@@ -639,6 +670,10 @@ final class AppModel: ObservableObject {
             cameraChanged(status)
         case let .cameraPreview(session):
             cameraPreviewSession = session
+        case let .cameraLens(lens):
+            activeCameraLens = lens
+        case let .mediaUsage(usage):
+            hostSettings.updateMediaUsage(usage)
         case let .mic(status):
             micChanged(status)
         case let .micOff(reason):
@@ -825,6 +860,20 @@ final class AppModel: ObservableObject {
         connection.requestDisplay(display)
     }
 
+    private func observeAudioRoute() {
+        guard !isObservingAudioRoute else { return }
+        isObservingAudioRoute = true
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMicInputs() }
+        }
+    }
+
+    private func refreshMicInputs() {
+        guard isMicOn else { return }
+        micInputs = MicInputs.available(deviceName: device.name)
+        micInput = MicInputs.current(deviceName: device.name)
+    }
+
     private func hardwareKeyboardChanged() {
         hasHardwareKeyboard = GCKeyboard.coalesced != nil
         if hasHardwareKeyboard {
@@ -897,6 +946,7 @@ final class AppModel: ObservableObject {
         switch status {
         case .on:
             isMicOn = true
+            refreshMicInputs()
         case .requested:
             return
         case .off, .denied, .unavailable:

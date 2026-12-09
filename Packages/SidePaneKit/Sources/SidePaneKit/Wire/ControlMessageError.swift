@@ -23,6 +23,8 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case tooManyApps(Int)
     case appIconTooLarge(Int)
     case tooManyDeviceNames(Int)
+    case tooManyMediaApps(Int)
+    case mediaNameTooLong(Int)
     case trailingBytes
     case frameTooLarge(Int)
 }

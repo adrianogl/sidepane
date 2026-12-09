@@ -18,5 +18,7 @@ enum SystemConstants {
     static let appUsageSampleInterval = DispatchTimeInterval.seconds(1)
     static let appUsageSampleSeconds = 1.0
     static let appIconSides = [64, 48, 32]
+    static let mediaUsageQueueLabel = "dev.aglv.sidepane.media-usage"
+    static let responsiblePIDSymbol = "responsibility_get_pid_responsible_for_pid"
     static let excludedAppBundleIDs: Set<String> = ["com.apple.finder"]
 }

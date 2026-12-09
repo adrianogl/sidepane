@@ -10,6 +10,7 @@ enum HostConnectionEvent {
     case hostDetails(fingerprint: String, modelName: String, tailscaleName: String, artwork: Data)
     case camera(CameraStatus)
     case cameraPreview(AVCaptureSession?)
+    case cameraLens(CameraLens)
     case mic(MicStatus)
     case micOff(MicOffReason)
     case audio(isOn: Bool, notice: String?)
@@ -26,5 +27,6 @@ enum HostConnectionEvent {
     case hostSettings(HostSettings)
     case appUsage([AppUsage])
     case appIcon(pid: Int32, icon: Data)
+    case mediaUsage(MacMediaUsage)
     case failed(ConnectionFailure)
 }

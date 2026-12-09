@@ -99,6 +99,14 @@ private let sampleMessages: [ControlMessage] = [
     .quitApp(pid: 812),
     .quitApp(pid: -1),
     .forgetOtherDevices,
+    .mediaUsage(.idle),
+    .mediaUsage(MacMediaUsage(
+        micApps: ["Zoom", "Google Chrome"],
+        otherMicApps: [OtherMicApp(app: "FaceTime", device: "Microfone do MacBook Pro")],
+        isBlackHoleDefaultInput: true,
+        defaultInputName: "BlackHole 2ch"
+    )),
+    .useMicAsMacDefault,
     .hostStats(HostStreamStats(framesPerSecond: 59.5, targetFrameRate: 60, targetBitRate: 40_000_000, encodeP50Micros: 9_000, encodeP95Micros: 14_000, encoderSkipsPerSecond: 0, retransmitPercent: 1.5, sendDropsPerSecond: 0, macCPUPercent: 97.5, memoryUsedBytes: 22 << 30, memoryTotalBytes: 24 << 30, memoryPressure: .critical)),
 ]
 
@@ -366,8 +374,52 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.text("a").encoded() + Data([0])) }
     }
 
-    @Test func typeAfterForgetOtherDevicesIsUnknown() {
-        #expect(throws: ControlMessageError.unknownType(44)) { try ControlMessage(decoding: Data([44])) }
+    @Test func typeAfterUseMicAsMacDefaultIsUnknown() {
+        #expect(throws: ControlMessageError.unknownType(46)) { try ControlMessage(decoding: Data([46])) }
+    }
+
+    @Test func mediaMessagesUseTheirTypeNumbers() {
+        #expect(ControlMessage.mediaUsage(.idle).encoded() == Data([44, 0, 0, 0, 0, 0]))
+        #expect(ControlMessage.useMicAsMacDefault.encoded() == Data([45]))
+    }
+
+    @Test func tooManyMicAppsThrows() {
+        let count = UInt8(ControlConstants.maxMediaAppCount + 1)
+        #expect(throws: ControlMessageError.tooManyMediaApps(Int(count))) { try ControlMessage(decoding: Data([44, count])) }
+    }
+
+    @Test func tooManyOtherMicAppsThrows() {
+        let count = UInt8(ControlConstants.maxMediaAppCount + 1)
+        #expect(throws: ControlMessageError.tooManyMediaApps(Int(count))) { try ControlMessage(decoding: Data([44, 0, count])) }
+    }
+
+    @Test func mediaNameOverLimitThrows() {
+        let size = ControlConstants.maxMediaNameByteCount + 1
+        let usage = MacMediaUsage(micApps: [String(repeating: "a", count: size)], otherMicApps: [], isBlackHoleDefaultInput: false, defaultInputName: "")
+        #expect(throws: ControlMessageError.mediaNameTooLong(size)) { try ControlMessage(decoding: ControlMessage.mediaUsage(usage).encoded()) }
+    }
+
+    @Test func defaultInputNameOverLimitThrows() {
+        let size = ControlConstants.maxMediaNameByteCount + 1
+        let usage = MacMediaUsage(micApps: [], otherMicApps: [], isBlackHoleDefaultInput: false, defaultInputName: String(repeating: "a", count: size))
+        #expect(throws: ControlMessageError.mediaNameTooLong(size)) { try ControlMessage(decoding: ControlMessage.mediaUsage(usage).encoded()) }
+    }
+
+    @Test func mediaUsageWithInvalidBoolThrows() {
+        #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: Data([44, 0, 0, 2, 0, 0])) }
+    }
+
+    @Test func fullMediaUsageFitsInOneFrame() throws {
+        let name = String(repeating: "🙂", count: ControlConstants.maxMediaNameByteCount / 4)
+        let usage = MacMediaUsage(
+            micApps: Array(repeating: name, count: ControlConstants.maxMediaAppCount),
+            otherMicApps: Array(repeating: OtherMicApp(app: name, device: name), count: ControlConstants.maxMediaAppCount),
+            isBlackHoleDefaultInput: true,
+            defaultInputName: name
+        )
+        let encoded = ControlMessage.mediaUsage(usage).encoded()
+        #expect(try ControlMessage(decoding: encoded) == .mediaUsage(usage))
+        #expect(encoded.count + SessionCipher.overhead <= ControlConstants.maxFrameLength)
     }
 
     @Test func newMessagesUseTheirTypeNumbers() {

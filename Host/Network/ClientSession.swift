@@ -39,6 +39,8 @@ final class ClientSession {
     private var sentWirelessState: MacWirelessState?
     private var listedAppPIDs: Set<Int32> = []
     private var sentIconPIDs: Set<Int32> = []
+    private var sentMediaUsage: MacMediaUsage?
+    private var isSamplingMediaUsage = false
     private let resources = MacResourceSampler()
 
     private var activeProfile: BitrateProfile? {
@@ -281,6 +283,8 @@ final class ClientSession {
             server.appUsage.quit(pid: pid)
         case .forgetOtherDevices:
             server.forgetOtherDevices(from: self)
+        case .useMicAsMacDefault:
+            useMicAsMacDefault()
         case let .bye(reason, _):
             receivedBye = reason
             close(bye: nil)
@@ -521,6 +525,7 @@ final class ClientSession {
         isClipboardEnabled = server.isClipboardEnabled
         send(.clipboardSync(enabled: isClipboardEnabled))
         sendHostSettings()
+        refreshMediaUsage()
     }
 
     func sendHostSettings() {
@@ -559,6 +564,32 @@ final class ClientSession {
                 }
             }
         }
+    }
+
+    private func refreshMediaUsage() {
+        guard case .streaming = phase, role == .screen, !isSamplingMediaUsage else { return }
+        isSamplingMediaUsage = true
+        let queue = server.queue
+        server.mediaUsage.sample { [weak self] usage in
+            queue.async {
+                self?.isSamplingMediaUsage = false
+                self?.mediaUsageSampled(usage)
+            }
+        }
+    }
+
+    private func useMicAsMacDefault() {
+        guard case .streaming = phase, role == .screen else { return }
+        let queue = server.queue
+        server.mediaUsage.useBlackHoleAsDefaultInput { [weak self] usage in
+            queue.async { self?.mediaUsageSampled(usage) }
+        }
+    }
+
+    private func mediaUsageSampled(_ usage: MacMediaUsage) {
+        guard !isClosed, case .streaming = phase, usage != sentMediaUsage else { return }
+        sentMediaUsage = usage
+        send(.mediaUsage(usage))
     }
 
     func pipelineReplaced(sequence: UInt16?) {
@@ -677,6 +708,7 @@ final class ClientSession {
         if MacSystemSettings.wirelessState() != sentWirelessState {
             sendHostSettings()
         }
+        refreshMediaUsage()
     }
 
     private func handleRetransmitStats(sent: Int, retransmitted: Int) {

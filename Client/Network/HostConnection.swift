@@ -10,6 +10,7 @@ final class HostConnection: @unchecked Sendable {
     var knownHosts: [SavedHost] = []
     var connectTimeout = NetworkConstants.connectTimeout
     var wantsAudio = true
+    var cameraLens = CameraLens.front
     var isAutomatic = false
     var role = SessionRole.screen
     private var pendingStream: PendingStream?
@@ -155,6 +156,20 @@ final class HostConnection: @unchecked Sendable {
                         return
                     }
                     self.send(.cameraStatus(.requested))
+                }
+            }
+        }
+    }
+
+    func setCameraLens(_ lens: CameraLens) {
+        queue.async {
+            self.cameraLens = lens
+            guard let camera = self.camera else { return }
+            camera.switchLens(to: lens) { active in
+                self.queue.async {
+                    guard self.camera === camera else { return }
+                    EventLog.write("camera lens \(active.rawValue)")
+                    self.emit(.cameraLens(active))
                 }
             }
         }
@@ -431,6 +446,8 @@ final class HostConnection: @unchecked Sendable {
             emit(.appUsage(apps))
         case let (.established, .appIcon(pid, icon)):
             emit(.appIcon(pid: pid, icon: icon))
+        case let (.established, .mediaUsage(usage)):
+            emit(.mediaUsage(usage))
         case let (_, .bye(reason, deviceName)):
             byeReceived(reason, deviceName: deviceName)
         default:
@@ -630,7 +647,7 @@ final class HostConnection: @unchecked Sendable {
         }
         let streamer: CameraStreamer
         do {
-            streamer = try CameraStreamer(host: host, port: videoPort, cipher: cameraCipher) { [weak self] in
+            streamer = try CameraStreamer(host: host, port: videoPort, cipher: cameraCipher, lens: cameraLens) { [weak self] in
                 self?.queue.async { self?.cameraFailed() }
             }
         } catch {
@@ -640,6 +657,7 @@ final class HostConnection: @unchecked Sendable {
         }
         camera = streamer
         streamer.start()
+        emit(.cameraLens(streamer.lens))
         emit(.cameraPreview(streamer.previewSession))
         EventLog.write("camera streaming to port \(videoPort)")
         reportCamera(.on)

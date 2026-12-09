@@ -12,5 +12,7 @@ public enum ControlConstants {
     public static let maxAppIconByteCount = 8 * 1024
     public static let maxOtherDeviceNames = 16
     public static let maxDeviceNameCharacters = 64
+    public static let maxMediaAppCount = 16
+    public static let maxMediaNameByteCount = 128
     public static let preferredDisplayScales: [UInt8] = [2, 3, 1]
 }

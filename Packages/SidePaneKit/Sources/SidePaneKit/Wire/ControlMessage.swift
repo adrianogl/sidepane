@@ -44,4 +44,6 @@ public enum ControlMessage: Sendable, Equatable {
     case appIcon(pid: Int32, icon: Data)
     case quitApp(pid: Int32)
     case forgetOtherDevices
+    case mediaUsage(MacMediaUsage)
+    case useMicAsMacDefault
 }

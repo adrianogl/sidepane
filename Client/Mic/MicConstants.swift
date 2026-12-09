@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 
 enum MicConstants {
     static let bitRate = 48_000
@@ -15,4 +15,6 @@ enum MicConstants {
     static let bitsPerByte = 8.0
     static let bitsPerKilobit = 1_000.0
     static let levelPublishInterval: UInt64 = 50_000_000
+    static let preferredInputKey = "micPreferredInput"
+    static let bluetoothInputTypes: Set<AVAudioSession.Port> = [.bluetoothHFP, .bluetoothLE]
 }

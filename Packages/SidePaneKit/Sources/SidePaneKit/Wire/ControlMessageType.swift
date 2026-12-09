@@ -42,4 +42,6 @@ enum ControlMessageType: UInt8 {
     case quitApp = 41
     case forgetOtherDevices = 42
     case appIcon = 43
+    case mediaUsage = 44
+    case useMicAsMacDefault = 45
 }

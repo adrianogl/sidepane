@@ -98,10 +98,18 @@ struct StreamPanel: View {
                 toggleRow("Som do Mac no \(model.device.name)", isOn: model.isAudioOn) { model.toggleAudio() }
                 separator
                 toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn, showsLevel: model.isMicOn) { model.toggleMic() }
+                if model.isMicOn {
+                    separator
+                    micDetails
+                }
                 separator
                 toggleRow("Câmera do \(model.device.name) no Mac", isOn: model.isCameraOn) { model.toggleCamera() }
+                if model.isCameraOn {
+                    separator
+                    cameraDetails
+                }
                 if showsCameraPreview, let session = model.cameraPreviewSession {
-                    CameraPreview(session: session)
+                    CameraPreview(session: session, lens: model.activeCameraLens)
                         .aspectRatio(UIConstants.cameraPreviewAspectRatio, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius - UIConstants.cameraPreviewInset, style: .continuous))
                         .padding([.horizontal, .bottom], UIConstants.cameraPreviewInset)

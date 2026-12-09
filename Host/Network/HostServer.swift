@@ -38,6 +38,7 @@ final class HostServer: @unchecked Sendable {
     private(set) var silencesDisplays = true
     private(set) var qualityMode = VideoQualityMode.auto
     let appUsage = AppUsageSampler()
+    let mediaUsage = MediaUsageMonitor()
     private var didCheckSpaceShortcuts = false
     private var isChangingDisplay = false
     private var pendingDisplayChange: DisplayChangeRequest?

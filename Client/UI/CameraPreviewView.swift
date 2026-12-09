@@ -4,6 +4,7 @@ import UIKit
 final class CameraPreviewView: UIView {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
+    private var lens: CameraLens?
 
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
@@ -11,19 +12,22 @@ final class CameraPreviewView: UIView {
         layer as! AVCaptureVideoPreviewLayer
     }
 
-    func attach(_ session: AVCaptureSession) {
-        guard previewLayer.session !== session else { return }
-        previewLayer.session = session
+    func attach(_ session: AVCaptureSession, lens: CameraLens) {
+        guard previewLayer.session !== session || self.lens != lens else { return }
+        self.lens = lens
+        if previewLayer.session !== session {
+            previewLayer.session = session
+        }
         previewLayer.videoGravity = .resizeAspectFill
-        configureMirroring()
+        configureMirroring(lens.isMirrored)
         configureRotation(for: session)
     }
 
-    private func configureMirroring() {
+    private func configureMirroring(_ isMirrored: Bool) {
         guard let connection = previewLayer.connection else { return }
         connection.automaticallyAdjustsVideoMirroring = false
         if connection.isVideoMirroringSupported {
-            connection.isVideoMirrored = true
+            connection.isVideoMirrored = isMirrored
         }
     }
 

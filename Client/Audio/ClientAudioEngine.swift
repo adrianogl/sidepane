@@ -14,6 +14,7 @@ final class ClientAudioEngine: @unchecked Sendable {
     private var onCaptureFailure: (@Sendable () -> Void)?
     private var engineObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
+    private var routeObserver: NSObjectProtocol?
     private var retryAttempts = 0
     private var retryGeneration = 0
 
@@ -57,6 +58,14 @@ final class ClientAudioEngine: @unchecked Sendable {
         }
     }
 
+    func selectInput(uid: String) {
+        queue.async {
+            MicInputs.save(uid: uid)
+            guard self.capture != nil else { return }
+            MicInputs.applyPreferred(to: AVAudioSession.sharedInstance())
+        }
+    }
+
     func removeCapture(_ sink: AVAudioSinkNode) {
         queue.sync {
             guard capture === sink else { return }
@@ -86,9 +95,10 @@ final class ClientAudioEngine: @unchecked Sendable {
         let engine = AVAudioEngine()
         var captureFormat: AVAudioFormat?
         if let capture {
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP, .allowBluetoothHFP])
             try? session.setPreferredIOBufferDuration(AudioConstants.ioBufferDuration)
             try session.setActive(true)
+            MicInputs.applyPreferred(to: session)
             let input = engine.inputNode
             try input.setVoiceProcessingEnabled(true)
             input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
@@ -137,6 +147,7 @@ final class ClientAudioEngine: @unchecked Sendable {
     }
 
     private func updateSessionObserver(_ session: AVAudioSession) {
+        updateRouteObserver(session)
         let isNeeded = playback != nil || capture != nil
         if !isNeeded, let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
@@ -149,6 +160,25 @@ final class ClientAudioEngine: @unchecked Sendable {
             self?.queue.async {
                 guard let self, self.engine?.isRunning != true else { return }
                 self.resume(reason: "interruption ended")
+            }
+        }
+    }
+
+    private func updateRouteObserver(_ session: AVAudioSession) {
+        let isNeeded = capture != nil
+        if !isNeeded, let routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+            self.routeObserver = nil
+        }
+        guard isNeeded, routeObserver == nil else { return }
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { [weak self] notification in
+            guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason),
+                  reason == .newDeviceAvailable || reason == .oldDeviceUnavailable
+            else { return }
+            self?.queue.async {
+                guard let self, self.capture != nil, self.engine != nil else { return }
+                MicInputs.applyPreferred(to: session)
             }
         }
     }

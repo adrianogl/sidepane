@@ -3,6 +3,7 @@ import Testing
 @testable import SidePaneKit
 
 struct TouchGestureClassifierTests {
+    let ms: UInt64 = 1_000_000
     func make() -> TouchGestureClassifier { TouchGestureClassifier(viewWidth: 1000, viewHeight: 500) }
     func sample(_ phase: TouchPhase, _ t: UInt64, _ x: Double, _ y: Double, _ n: Int = 1) -> TouchSample {
         TouchSample(phase: phase, timestamp: t, x: x, y: y, touchCount: n)
@@ -44,12 +45,12 @@ struct TouchGestureClassifierTests {
     @Test func dragBeyondSlop() {
         var c = make()
         _ = c.process(sample(.began, 0, 100, 50))
-        let first = c.process(sample(.moved, 10, 107, 50)).events
+        let first = c.process(sample(.moved, 120 * ms, 107, 50)).events
         #expect(first.map(\.kind) == [.touchDown, .touchMove])
         #expect(first[0].x == 0.1)
-        let r5 = c.process(sample(.moved, 20, 200, 50))
+        let r5 = c.process(sample(.moved, 130 * ms, 200, 50))
         #expect(r5.events.map(\.kind) == [.touchMove])
-        let r6 = c.process(sample(.ended, 30, 200, 50))
+        let r6 = c.process(sample(.ended, 140 * ms, 200, 50))
         #expect(r6.events.map(\.kind) == [.touchUp])
     }
 
@@ -95,8 +96,8 @@ struct TouchGestureClassifierTests {
     @Test func secondFingerDuringDragReleasesButton() {
         var c = make()
         _ = c.process(sample(.began, 0, 100, 50))
-        _ = c.process(sample(.moved, 10, 150, 50))
-        let r15 = c.process(sample(.began, 20, 150, 50, 2))
+        _ = c.process(sample(.moved, 120 * ms, 150, 50))
+        let r15 = c.process(sample(.began, 200 * ms, 150, 50, 2))
         #expect(r15.events.map(\.kind) == [.touchUp, .touchMove])
     }
 
@@ -120,17 +121,17 @@ struct TouchGestureClassifierTests {
     @Test func thirdFingerDuringDragReleasesButton() {
         var c = make()
         _ = c.process(sample(.began, 0, 100, 50))
-        _ = c.process(sample(.moved, 10, 150, 50))
-        let out = c.process(sample(.began, 20, 150, 50, 3))
+        _ = c.process(sample(.moved, 120 * ms, 150, 50))
+        let out = c.process(sample(.began, 200 * ms, 150, 50, 3))
         #expect(out.events.map(\.kind) == [.touchUp])
-        #expect(c.process(sample(.moved, 30, 170, 50, 3)).count == 0)
+        #expect(c.process(sample(.moved, 210 * ms, 170, 50, 3)).count == 0)
     }
 
     @Test func cancelDuringDragReleasesButton() {
         var c = make()
         _ = c.process(sample(.began, 0, 100, 50))
-        _ = c.process(sample(.moved, 10, 150, 50))
-        let out = c.process(sample(.cancelled, 20, 150, 50)).events
+        _ = c.process(sample(.moved, 120 * ms, 150, 50))
+        let out = c.process(sample(.cancelled, 200 * ms, 150, 50)).events
         #expect(out.map(\.kind) == [.touchUp])
         #expect(out[0].x == 0.15)
     }
@@ -309,5 +310,79 @@ struct TouchGestureClassifierTests {
         startPair(&c)
         _ = c.process(pair(.moved, 10, 500, 250, span: 120))
         #expect(c.process(pair(.cancelled, 20, 500, 250, span: 120)).events.map(\.kind) == [.gestureEnd])
+    }
+
+    @Test func secondFingerLandingLateDuringMovementScrollsWithoutClick() {
+        for delay: UInt64 in [30, 50, 80] {
+            var c = make()
+            var outputs = [c.process(sample(.began, 0, 100, 300))]
+            var t: UInt64 = 0
+            var y = 300.0
+            while t + 8 * ms < delay * ms {
+                t += 8 * ms
+                y -= 4
+                outputs.append(c.process(sample(.moved, t, 100, y)))
+            }
+            outputs.append(c.process(pair(.began, delay * ms, 120, y, span: 40)))
+            for step in 1...10 {
+                outputs.append(c.process(pair(.moved, delay * ms + UInt64(step) * 8 * ms, 120, y - Double(step) * 6, span: 40)))
+            }
+            let all = kinds(outputs)
+            #expect(!all.contains(.touchDown), "delay \(delay) ms")
+            #expect(all.contains(.scroll), "delay \(delay) ms")
+        }
+    }
+
+    @Test func remainingFingerAfterScrollNeverDrags() {
+        for lead: UInt64 in [20, 40, 60] {
+            var c = make()
+            _ = c.process(sample(.began, 0, 100, 300))
+            _ = c.process(pair(.began, 40 * ms, 110, 300, span: 40))
+            var outputs: [GestureOutput] = []
+            for step in 1...10 {
+                outputs.append(c.process(pair(.moved, 40 * ms + UInt64(step) * 8 * ms, 110, 300 - Double(step) * 6, span: 40)))
+            }
+            let liftAt = 130 * ms
+            outputs.append(c.process(pair(.ended, liftAt, 110, 240, span: 40)))
+            for step in 1...5 {
+                outputs.append(c.process(sample(.moved, liftAt + UInt64(step) * lead * ms / 5, 110, 240 - Double(step) * 10)))
+                outputs.append(c.tick(timestamp: liftAt + UInt64(step) * lead * ms / 5))
+            }
+            outputs.append(c.process(sample(.ended, liftAt + lead * ms, 110, 190)))
+            outputs.append(c.tick(timestamp: liftAt + 900 * ms))
+            let all = kinds(outputs)
+            #expect(!all.contains(.touchDown), "lead \(lead) ms")
+            #expect(!all.contains(.secondaryClick), "lead \(lead) ms")
+        }
+    }
+
+    @Test func dragThatMovesInsideSecondFingerWindowStartsOnTick() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        #expect(c.process(sample(.moved, 40 * ms, 130, 50)).count == 0)
+        #expect(c.tick(timestamp: 90 * ms).count == 0)
+        let out = c.tick(timestamp: 100 * ms).events
+        #expect(out.map(\.kind) == [.touchDown, .touchMove])
+        #expect(out[0].x == 0.1 && out[1].x == 0.13)
+        #expect(c.tick(timestamp: 600 * ms).count == 0)
+        #expect(c.process(sample(.ended, 700 * ms, 130, 50)).events.map(\.kind) == [.touchUp])
+    }
+
+    @Test func quickSwipeInsideWindowIsDragNotClick() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        _ = c.process(sample(.moved, 30 * ms, 160, 50))
+        let out = c.process(sample(.ended, 60 * ms, 200, 50)).events
+        #expect(out.map(\.kind) == [.touchDown, .touchUp])
+        #expect(out[0].x == 0.1 && out[1].x == 0.2)
+    }
+
+    @Test func movedFingerHeldStillDoesNotRightClick() {
+        var c = make()
+        _ = c.process(sample(.began, 0, 100, 50))
+        _ = c.process(sample(.moved, 20 * ms, 120, 50))
+        _ = c.tick(timestamp: 100 * ms)
+        #expect(c.tick(timestamp: 600 * ms).count == 0)
+        #expect(c.process(sample(.ended, 700 * ms, 120, 50)).events.map(\.kind) == [.touchUp])
     }
 }

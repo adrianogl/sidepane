@@ -27,6 +27,7 @@ public struct TouchGestureClassifier: Sendable {
     private var rotationTotal = 0.0
     private var isRotating = false
     private var isRotationGesture = false
+    private var movedBeyondSlop = false
 
     public var isTwoFingerGestureActive: Bool {
         state == .scrolling || state == .transforming
@@ -47,7 +48,12 @@ public struct TouchGestureClassifier: Sendable {
     }
 
     public mutating func tick(timestamp: UInt64) -> GestureOutput {
-        guard state == .pending, timestamp &- startTime >= InputConstants.longPressNanoseconds else { return .none }
+        guard state == .pending else { return .none }
+        let elapsed = timestamp &- startTime
+        if movedBeyondSlop {
+            return elapsed >= InputConstants.secondFingerWindowNanoseconds ? startDrag(lastX, lastY, timestamp) : .none
+        }
+        guard elapsed >= InputConstants.longPressNanoseconds else { return .none }
         state = .longPressed
         return GestureOutput(event(.secondaryClick, startX, startY, timestamp))
     }
@@ -88,6 +94,7 @@ public struct TouchGestureClassifier: Sendable {
             return GestureOutput(closing ?? pointerMove, closing == nil ? nil : pointerMove)
         }
         state = .pending
+        movedBeyondSlop = false
         startX = sample.x
         startY = sample.y
         startTime = sample.timestamp
@@ -121,16 +128,16 @@ public struct TouchGestureClassifier: Sendable {
         case .pending:
             let dx = sample.x - startX
             let dy = sample.y - startY
+            lastX = sample.x
+            lastY = sample.y
             if dx * dx + dy * dy > InputConstants.slopPoints * InputConstants.slopPoints {
-                state = .dragging
-                lastX = sample.x
-                lastY = sample.y
-                return GestureOutput(
-                    event(.touchDown, startX, startY, sample.timestamp),
-                    event(.touchMove, sample.x, sample.y, sample.timestamp)
-                )
+                movedBeyondSlop = true
             }
-            if sample.timestamp &- startTime >= InputConstants.longPressNanoseconds {
+            let elapsed = sample.timestamp &- startTime
+            if movedBeyondSlop {
+                return elapsed >= InputConstants.secondFingerWindowNanoseconds ? startDrag(sample.x, sample.y, sample.timestamp) : .none
+            }
+            if elapsed >= InputConstants.longPressNanoseconds {
                 state = .longPressed
                 return GestureOutput(event(.secondaryClick, startX, startY, sample.timestamp))
             }
@@ -149,6 +156,12 @@ public struct TouchGestureClassifier: Sendable {
         case .dragging:
             return GestureOutput(event(.touchUp, sample.x, sample.y, sample.timestamp))
         case .pending:
+            if movedBeyondSlop {
+                return GestureOutput(
+                    event(.touchDown, startX, startY, startTime),
+                    event(.touchUp, sample.x, sample.y, sample.timestamp)
+                )
+            }
             if sample.timestamp &- startTime >= InputConstants.longPressNanoseconds {
                 return GestureOutput(event(.secondaryClick, startX, startY, sample.timestamp))
             }
@@ -163,6 +176,16 @@ public struct TouchGestureClassifier: Sendable {
         let output = closeCurrent(sample.timestamp)
         state = .idle
         return output
+    }
+
+    private mutating func startDrag(_ x: Double, _ y: Double, _ timestamp: UInt64) -> GestureOutput {
+        state = .dragging
+        lastX = x
+        lastY = y
+        return GestureOutput(
+            event(.touchDown, startX, startY, timestamp),
+            event(.touchMove, x, y, timestamp)
+        )
     }
 
     private mutating func trackRotation(_ angle: Double) -> Double {

@@ -7,7 +7,7 @@ import SidePaneKit
 final class PointerInjector {
     private var displayID: CGDirectDisplayID?
     private let source = CGEventSource(stateID: .hidSystemState)
-    private var scroll = ScrollAccumulator()
+    private let scroll = ScrollEmitter()
     private var clicks = ClickCounter()
     private var clickState: Int64 = 1
     private var buttonDownAt: CGPoint?
@@ -246,18 +246,7 @@ final class PointerInjector {
     }
 
     private func postScroll(deltaX: Float, deltaY: Float) {
-        let wheel = scroll.consume(deltaX: deltaX, deltaY: deltaY)
-        guard wheel.x != 0 || wheel.y != 0 else { return }
-        guard let event = CGEvent(
-            scrollWheelEvent2Source: source,
-            units: .pixel,
-            wheelCount: InputConstants.scrollWheelCount,
-            wheel1: wheel.y,
-            wheel2: wheel.x,
-            wheel3: 0
-        ) else { return }
-        event.flags = modifierFlags()
-        event.post(tap: .cghidEventTap)
+        scroll.add(deltaX: deltaX, deltaY: deltaY, flags: modifierFlags())
     }
 
     private func hasAccessibility() -> Bool {

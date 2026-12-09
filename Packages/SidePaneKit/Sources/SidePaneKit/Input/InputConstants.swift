@@ -1,6 +1,7 @@
 enum InputConstants {
     static let slopPoints = 6.0
     static let longPressNanoseconds: UInt64 = 500_000_000
+    static let secondFingerWindowNanoseconds: UInt64 = 100_000_000
     static let swipeTouchCount = 3
     static let ignoredTouchCount = 4
     static let twoFingerSlopPoints = 8.0
@@ -19,4 +20,6 @@ enum InputConstants {
     static let momentumMaxSpeed = 8000.0
     static let momentumDecayPerMillisecond = 0.997
     static let doubleClickSlopPoints = 12.0
+    static let scrollPacerTimeConstantNanoseconds = 16_000_000.0
+    static let scrollPacerSnapPixels = 2.0
 }

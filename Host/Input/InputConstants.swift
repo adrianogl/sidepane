@@ -4,6 +4,8 @@ import Foundation
 enum InputConstants {
     static let accessibilityRecheckNanoseconds: UInt64 = 2_000_000_000
     static let scrollWheelCount: UInt32 = 2
+    static let scrollQueueLabel = "dev.aglv.sidepane.scroll"
+    static let scrollTickNanoseconds: UInt64 = 8_333_333
     static let edgeInsetPoints = 1.0
     static let nanosecondsPerSecond = 1_000_000_000.0
     static let minKeyRepeatIntervalSeconds = 0.015

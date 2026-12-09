@@ -35,7 +35,7 @@ Gravação no Keychain:
 1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role, video)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8. Depois vem o `isAutomatic`, como bool (u8 `0` ou `1`), e o `role` (`SessionRole`, u8): `0` é `screen`, a sessão com vídeo, e `1` é `trackpad`, o iPhone servindo de trackpad (ver [Trackpad virtual](#trackpad-virtual)). Outro valor é erro de decodificação (`ControlMessageError.unknownSessionRole`). Por último vem o `video` (`VideoSize`, u16 largura e u16 altura): o tamanho em pixels em que o aparelho quer receber o vídeo, ou `0 × 0` para receber no tamanho da tela (ver [Vídeo menor que a tela](#vídeo-menor-que-a-tela)).
    - `isAutomatic = 1` quando o app conectou sozinho: a contagem de 3 s da lista de Macs, a reconexão ao voltar para o app na tela do Mac e as novas tentativas depois de queda (`scheduleReconnect`), inclusive quando o cliente passa para o próximo endereço (cabo, Bonjour, Tailscale) dentro dessas tentativas.
    - `isAutomatic = 0` quando a pessoa tocou em algo: no Mac da lista, em Conectar no endereço digitado, em Tentar de novo ou em Usar aqui, e no `hello` que segue o pareamento.
-2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a sessão ativa pediu o iPhone como trackpad, o motivo é `useAsTrackpad` em vez de `busy`, e nesse caso o `hello` do iPhone (`deviceName` "iPhone") é recusado mesmo com `isAutomatic = 0`: tocar no Mac na lista do iPhone também entra como trackpad em vez de tomar a tela. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight, video)`, com o `pk` do host, o tamanho em pixels da tela aplicada (`streamWidth`/`streamHeight`, ver [Tamanho da tela](#tamanho-da-tela)) e o tamanho do vídeo que vai de fato para o aparelho (u16, u16). Para o iPhone @3: `helloAck(..., 1912, 880, 1912 × 880)`. O cliente descobre a tela aplicada só pelo `displayWidth`/`displayHeight`; o `video` diz em que tamanho os frames chegam. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a sessão ativa pediu o iPhone como trackpad, o motivo é `useAsTrackpad` em vez de `busy`, e nesse caso o `hello` do iPhone (`deviceName` "iPhone") é recusado mesmo com `isAutomatic = 0`: tocar no Mac na lista do iPhone também entra como trackpad em vez de tomar a tela. Se a tela extra estiver desligada no menu, manda `bye(displayUnavailable)`. A tela estacionada no fim de uma sessão não conta como desligada (ver [Tela extra ao fim da sessão](#tela-extra-ao-fim-da-sessão)). Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight, video)`, com o `pk` do host, o tamanho em pixels da tela aplicada (`streamWidth`/`streamHeight`, ver [Tamanho da tela](#tamanho-da-tela)) e o tamanho do vídeo que vai de fato para o aparelho (u16, u16). Para o iPhone @3: `helloAck(..., 1912, 880, 1912 × 880)`. O cliente descobre a tela aplicada só pelo `displayWidth`/`displayHeight`; o `video` diz em que tamanho os frames chegam. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
@@ -60,7 +60,7 @@ Gravação no Keychain:
    - `clipboardOffer`, `clipboardChunk` e `clipboardSync` para a área de transferência (ver [Área de transferência](#área-de-transferência)).
    - `displayChange` e `displayChanged` para girar a tela (ver [Giro da tela](#giro-da-tela)).
    - `hostStats`, `hostSettings`, `changeHostSetting`, `openMacSettings`, `appUsageRequest`, `appUsage`, `appIcon`, `quitApp` e `forgetOtherDevices` para a telemetria e os ajustes do Mac (ver [Telemetria e ajustes do Mac](#telemetria-e-ajustes-do-mac)).
-   - `bye(closing)` para encerrar.
+   - `bye(closing)` para encerrar, ou `bye(ended)` quando a pessoa toca em Desconectar (ver [Tela extra ao fim da sessão](#tela-extra-ao-fim-da-sessão)).
 8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
 
@@ -142,6 +142,7 @@ O `bye` leva um byte com o motivo (`ByeReason`). O cliente usa o motivo para dec
 | 5 | `busy` | A conexão automática foi recusada porque outro aparelho está com a tela. Volta para a lista e avisa, sem reconectar |
 | 6 | `useAsTrackpad` | Como `busy`, mas o aparelho com a tela pediu o iPhone como trackpad. O iPhone conecta de novo com `role = trackpad`, sem alerta. Outro iPad trata como `busy` |
 | 7 | `trackpadEnded` | O iPad escolheu outra opção de trackpad. O iPhone sai do modo trackpad e volta para a lista, sem alerta e sem reconectar |
+| 8 | `ended` | Só vai do cliente para o host: a pessoa tocou em Desconectar. O host desliga a tela extra na hora |
 
 Bytes do `bye(replaced)`: `0B 04`. O host manda `replaced` quando fecha a sessão ativa porque um aparelho com outro `deviceID` abriu sessão, seja na autenticação, seja na recriação da tela pedida pelo `hello` desse outro aparelho. Isso só acontece com `hello` de `isAutomatic = 0`.
 
@@ -150,6 +151,17 @@ Só o `bye(busy)` e o `bye(useAsTrackpad)` levam mais um campo: depois do motivo
 No cliente, `replaced` e `busy` param toda reconexão automática: sem `scheduleReconnect`, sem passar para outro endereço e sem a contagem de 3 s da lista, nem ao voltar para o app. A contagem só volta a valer quando a pessoa conecta tocando em algo ou quando o app abre de novo. O `busy` mostra "O Mac está mostrando a tela no iPhone." (ou "em outro aparelho." quando o nome vem vazio), com os botões OK e Usar aqui. No iPhone aparece também Usar como trackpad, que conecta com `role = trackpad`. Usar aqui conecta de novo ao mesmo Mac com `isAutomatic = 0`, e o host substitui a outra sessão com `bye(replaced)`.
 
 Um motivo desconhecido é erro de decodificação (`ControlMessageError.unknownByeReason`).
+
+### Tela extra ao fim da sessão
+
+Quando a sessão de tela termina, o host estaciona a tela virtual: desliga a tela no macOS (`SLSConfigureDisplayEnabled`), solta o pipeline e o input, e guarda o `CGVirtualDisplay` para reaproveitar.
+
+- Com `bye(ended)` (Desconectar no iPad), estaciona na hora.
+- Com qualquer outro fim (`bye(closing)` ao ir para o fundo ou trocar de Mac, queda, prazo estourado), estaciona 30 s depois, se nenhuma sessão de tela conectar antes. Um `hello` de tela nesse meio tempo cancela a espera.
+- O fim de uma sessão de trackpad não estaciona nada.
+- Com `-synthetic YES`, não há tela para estacionar.
+
+Com a tela estacionada, o host continua aceitando conexões. O `hello` seguinte sempre passa pelo caminho de [Tamanho da tela](#tamanho-da-tela): o host religa a mesma tela, aplica o tamanho pedido e monta o pipeline antes do `helloAck`, mesmo quando o tamanho não mudou. Uma sessão que já recebeu o `helloAck` quando a tela é estacionada leva `bye(closing)` e reconecta. No menu do Mac, a tela estacionada continua como ligada ("Desligar tela extra", status "Aguardando o iPad ou o iPhone"). Desligar a tela extra pelo menu continua fazendo o host recusar conexões com `bye(displayUnavailable)`.
 
 ### Prazos no host
 
@@ -690,10 +702,11 @@ Layout no fio do `appUsage`: `40` · contagem u8 · para cada app: `pid` i32 · 
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 23 |
+| Versão do protocolo (`protocolVersion`) | 24 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
+| Espera para estacionar a tela extra depois de uma queda | 30 s |
 | Tamanho aceito no `hello` | 640...8192 px por lado, par |
 | Escala aceita no `hello` | 1...3 (o vídeo sai em 2x quando a escala é 3) |
 | Porta UDP da câmera no Mac | qualquer, informada no `cameraOn` |

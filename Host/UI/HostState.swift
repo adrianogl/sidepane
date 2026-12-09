@@ -69,6 +69,8 @@ final class HostState {
     @ObservationIgnored private var isChangingMode = false
     @ObservationIgnored private var deferredEvents: [HostServerEvent] = []
     @ObservationIgnored private var disabledVirtualDisplays: Set<CGDirectDisplayID> = []
+    @ObservationIgnored private var isDisplayParked = false
+    @ObservationIgnored private var parkDeadline: DispatchWorkItem?
 
     private var isServingVideo: Bool { isSynthetic || isDisplayOn }
     private var deviceLabel: String { connectedDevice?.displayName ?? HostUIConstants.genericDeviceName }
@@ -159,6 +161,7 @@ final class HostState {
     }
 
     func startDisplay() {
+        cancelParking()
         startDisplay(closing: .closing)
     }
 
@@ -205,6 +208,8 @@ final class HostState {
 
     func stopDisplay() {
         guard virtualDisplay != nil else { return }
+        cancelParking()
+        isDisplayParked = false
         releaseDisplays()
         showOnlyVirtualDisplay(nil)
         if !isSynthetic {
@@ -349,6 +354,11 @@ final class HostState {
     }
 
     private func resizeDisplay(to requested: ClientDisplay, video: VideoSize, replacesActive: Bool) {
+        cancelParking()
+        guard !isDisplayParked else {
+            unparkDisplay(as: requested, video: video)
+            return
+        }
         let shownMode = isSynthetic ? nil : virtualDisplay?.currentMode
         let changesVideo = requested.videoSize(requested: video) != displayMode.videoSize(requested: videoRequest)
         guard requested != displayMode || (shownMode != nil && shownMode != requested) || changesVideo else {
@@ -374,6 +384,41 @@ final class HostState {
         } else {
             server?.setPipeline(nil, display: nil)
         }
+    }
+
+    private func scheduleParking(endedByUser: Bool) {
+        cancelParking()
+        guard !endedByUser else {
+            parkDisplay()
+            return
+        }
+        let deadline = DispatchWorkItem { [weak self] in self?.parkDisplay() }
+        parkDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + HostUIConstants.displayParkDelay, execute: deadline)
+    }
+
+    private func cancelParking() {
+        parkDeadline?.cancel()
+        parkDeadline = nil
+    }
+
+    private func parkDisplay() {
+        parkDeadline = nil
+        guard !isSynthetic, !isDisplayParked, virtualDisplay != nil else { return }
+        if case .connected = status { return }
+        isDisplayParked = true
+        NSLog("SidePane: parking virtual display")
+        showOnlyVirtualDisplay(nil)
+        server?.setInputDisplay(nil)
+        server?.parkDisplay()
+    }
+
+    private func unparkDisplay(as requested: ClientDisplay, video: VideoSize) {
+        NSLog("SidePane: unparking virtual display for %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
+        isDisplayParked = false
+        storeDisplayMode(requested, video: video)
+        virtualDisplay = nil
+        startDisplay(closing: .closing)
     }
 
     private func changeDisplay(to request: DisplayChangeRequest) {
@@ -498,6 +543,7 @@ final class HostState {
             }
             closePairing()
         case .connected(let deviceName):
+            cancelParking()
             let device = DeviceKind(deviceName: deviceName)
             connectedDevice = device
             status = .connected(deviceName: device.displayName, framesPerSecond: nil)
@@ -510,7 +556,7 @@ final class HostState {
         case .frameRate(let framesPerSecond):
             guard case let .connected(deviceName, _) = status else { return }
             status = .connected(deviceName: deviceName, framesPerSecond: Int(framesPerSecond.rounded()))
-        case .disconnected:
+        case .disconnected(let endedByUser):
             connectedDevice = nil
             status = isServingVideo ? .waiting : .off
             releaseDisplays()
@@ -519,6 +565,7 @@ final class HostState {
             isMicOn = false
             clipboardNotice = nil
             clipboard.sessionEnded()
+            scheduleParking(endedByUser: endedByUser)
         case .clipboard(let item):
             clipboard.apply(item)
         case .spaceShortcuts(let enabled):

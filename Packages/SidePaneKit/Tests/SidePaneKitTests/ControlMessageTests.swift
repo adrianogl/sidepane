@@ -33,6 +33,7 @@ private let sampleMessages: [ControlMessage] = [
     .bye(.replaced),
     .bye(.busy, deviceName: "iPhone"),
     .bye(.busy),
+    .bye(.ended),
     .lossReport(received: 60, lost: 0),
     .lossReport(received: 0, lost: 3),
     .lossReport(received: .max, lost: .max),
@@ -186,6 +187,7 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func unknownByeReasonThrows() {
         #expect(throws: ControlMessageError.unknownByeReason(0x42)) { try ControlMessage(decoding: Data([11, 0x42])) }
+        #expect(throws: ControlMessageError.unknownByeReason(9)) { try ControlMessage(decoding: Data([11, 9])) }
     }
 
     @Test(arguments: CameraStatus.allCases)
@@ -433,6 +435,7 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.bye(.closing).encoded() == Data([11, 0]))
         #expect(ControlMessage.bye(.displayUnavailable).encoded() == Data([11, 3]))
         #expect(ControlMessage.bye(.replaced).encoded() == Data([0x0B, 0x04]))
+        #expect(ControlMessage.bye(.ended).encoded() == Data([0x0B, 0x08]))
     }
 
     @Test func lossReportIsTypeTwelveWithBigEndianCounts() {

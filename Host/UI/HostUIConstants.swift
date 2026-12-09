@@ -15,6 +15,7 @@ enum HostUIConstants {
     static let displayChangeDelayArgument = "displayChangeDelay"
     static let restoringSignals: [Int32] = [SIGTERM, SIGINT, SIGHUP]
     static let takeOverRetryDelays: [TimeInterval] = [1, 3]
+    static let displayParkDelay: TimeInterval = 30
     static let disablesOtherDisplaysDefaultsKey = "disablesOtherDisplays"
     static let qualityModeDefaultsKey = "videoQualityMode"
     static let pairingCodeFontSize: CGFloat = 56

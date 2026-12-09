@@ -409,7 +409,7 @@ final class AppModel: ObservableObject {
         reconnectingSince = nil
         reconnectTask?.cancel()
         reconnectTask = nil
-        connection?.leave()
+        connection?.leave(reason: .ended)
         connection = nil
         activeSession = nil
         connectingTargetID = nil

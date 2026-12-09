@@ -61,6 +61,7 @@ final class ClientSession {
     private var clipboardChunkInterval = ClipboardConstants.localChunkInterval
     private(set) var deviceName = ""
     private(set) var deviceID: UUID?
+    private(set) var receivedBye: ByeReason?
     private var isAutomatic = false
     private var role = SessionRole.screen
 
@@ -225,7 +226,8 @@ final class ClientSession {
         case (.awaitingPairConfirm, .bye), (.awaitingReveal, .bye):
             server.pairingEnded(self, paired: false)
             close(bye: nil)
-        case (_, .bye):
+        case let (_, .bye(reason, _)):
+            receivedBye = reason
             close(bye: nil)
         default:
             close(bye: .closing)
@@ -279,7 +281,8 @@ final class ClientSession {
             server.appUsage.quit(pid: pid)
         case .forgetOtherDevices:
             server.forgetOtherDevices(from: self)
-        case .bye:
+        case let .bye(reason, _):
+            receivedBye = reason
             close(bye: nil)
         default:
             abort()
@@ -390,7 +393,7 @@ final class ClientSession {
             finishHello(SessionRequest(deviceName: deviceName, pairingKey: device.symmetricKey, clientNonce: clientNonce, videoPort: 0, display: display, video: video))
             return
         }
-        guard server.display != nil, videoPort != 0 else {
+        guard server.display != nil || server.isDisplayParked, videoPort != 0 else {
             NSLog("SidePane: hello refused, no video source")
             close(bye: .displayUnavailable)
             return
@@ -464,7 +467,7 @@ final class ClientSession {
             return
         }
         guard let pipeline = server.pipeline else {
-            close(bye: .displayUnavailable)
+            close(bye: server.isDisplayParked ? .closing : .displayUnavailable)
             return
         }
         let queue = server.queue

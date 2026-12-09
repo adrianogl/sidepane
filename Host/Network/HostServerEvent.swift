@@ -4,7 +4,7 @@ enum HostServerEvent: Sendable {
     case pairingCode(code: String, deviceName: String)
     case pairingEnded(paired: Bool)
     case connected(deviceName: String)
-    case disconnected
+    case disconnected(endedByUser: Bool)
     case frameRate(Double)
     case listenerFailed
     case listenerReady

@@ -218,10 +218,10 @@ final class HostConnection: @unchecked Sendable {
         }
     }
 
-    func leave() {
+    func leave(reason: ByeReason = .closing) {
         queue.async {
             guard self.phase != .closed else { return }
-            self.close(sending: self.phase == .established ? .bye(.closing) : nil)
+            self.close(sending: self.phase == .established ? .bye(reason) : nil)
         }
     }
 

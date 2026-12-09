@@ -7,6 +7,7 @@ public enum ByeReason: UInt8, Sendable, Equatable, CaseIterable {
     case busy = 5
     case useAsTrackpad = 6
     case trackpadEnded = 7
+    case ended = 8
 
     public var carriesDeviceName: Bool {
         self == .busy || self == .useAsTrackpad

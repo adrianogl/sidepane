@@ -41,6 +41,7 @@ final class HostServer: @unchecked Sendable {
     private var didCheckSpaceShortcuts = false
     private var isChangingDisplay = false
     private var pendingDisplayChange: DisplayChangeRequest?
+    private(set) var isDisplayParked = false
 
     init(
         identity: HostIdentity,
@@ -100,6 +101,7 @@ final class HostServer: @unchecked Sendable {
 
     func setPipeline(_ newPipeline: VideoPipeline?, display newDisplay: ClientDisplay?, closing reason: ByeReason = .closing) {
         queue.async { [self] in
+            isDisplayParked = false
             if pipeline !== newPipeline {
                 let previous = pipeline
                 pipeline = newPipeline
@@ -114,6 +116,18 @@ final class HostServer: @unchecked Sendable {
             isChangingDisplay = false
             pendingDisplayChange = nil
             resumeSessionsAwaitingDisplay()
+        }
+    }
+
+    func parkDisplay() {
+        queue.async { [self] in
+            isDisplayParked = true
+            let previous = pipeline
+            pipeline = nil
+            display = nil
+            activeSession?.close(bye: .closing)
+            previous?.stop()
+            NSLog("SidePane: display parked")
         }
     }
 
@@ -434,7 +448,7 @@ final class HostServer: @unchecked Sendable {
         keyboard.releaseAll()
         senderLock.withLock { activeSender = nil }
         pipeline?.stop()
-        onEvent(.disconnected)
+        onEvent(.disconnected(endedByUser: session.receivedBye == .ended))
     }
 
     private func resumeSessionsAwaitingDisplay() {

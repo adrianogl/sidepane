@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SidePane · o iPad ou o iPhone como segunda tela do Mac</title>
-<meta name="description" content="O SidePane estende a tela do Mac para o iPad ou o iPhone pela rede, com som, microfone e câmera. Funciona sem Bluetooth na mesma rede e em qualquer Wi-Fi pelo Tailscale.">
+<meta name="description" content="O SidePane estende a tela do Mac para o iPad ou o iPhone pela rede, com som, microfone e câmera. Funciona sem Bluetooth na mesma rede e em qualquer Wi-Fi pelo Tailscale, e mostra no iPad onde está o gargalo.">
 <link rel="canonical" href="https://sidepane.aglv.dev/">
 <meta property="og:url" content="https://sidepane.aglv.dev/">
 <meta property="og:title" content="SidePane">
@@ -26,6 +26,7 @@
 <svg class="sprite" aria-hidden="true" focusable="false">
   <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
   <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-trackpad" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M3 15h18"/><path d="M12 15v4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></symbol>
   <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
@@ -122,7 +123,7 @@
   </div>
 
   <div class="hero-stage">
-    <div class="ipad" role="img" aria-label="iPad em paisagem mostrando a tela do Mac, com um editor de código, uma janela com um cronômetro em milissegundos e o painel lateral do SidePane aberto à direita">
+    <div class="ipad" role="img" aria-label="iPad em paisagem mostrando a tela do Mac, com um editor de código, uma janela com um cronômetro em milissegundos e o painel lateral do SidePane aberto à direita, com as chaves de som, microfone e câmera, a qualidade do vídeo e o desempenho de cada etapa">
       <div class="ipad-body">
         <span class="ipad-cam"></span>
         <div class="ipad-screen">
@@ -192,29 +193,41 @@
             </div>
 
             <div class="sp-sec">
-              <span class="sp-label">Tela</span>
-              <div class="sp-group">
-                <div class="sp-row"><span>Teclado na tela</span><span class="sp-btn">Abrir</span></div>
-                <div class="sp-row"><span>Girar com o iPad</span><span class="tog on"></span></div>
-              </div>
-            </div>
-
-            <div class="sp-sec">
               <span class="sp-label">Áudio e vídeo</span>
               <div class="sp-group">
                 <div class="sp-row"><span>Som do Mac no iPad</span><span class="tog on"></span></div>
                 <div class="sp-row"><span>Microfone do iPad no Mac</span><span class="tog on"></span></div>
-                <div class="sp-row"><span>Câmera do iPad no Mac</span><span class="tog on"></span></div>
-                <div class="sp-preview"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><use href="#room"/></svg></div>
+                <div class="sp-row"><span>Câmera do iPad no Mac</span><span class="tog"></span></div>
               </div>
             </div>
 
             <div class="sp-sec">
-              <span class="sp-label">Conexão</span>
-              <div class="sp-group sp-metrics">
-                <span><b>60</b>fps</span>
-                <span><b>14 ms</b>atraso</span>
-                <span><b>0,0%</b>perda</span>
+              <span class="sp-label">Mac</span>
+              <div class="sp-group">
+                <div class="sp-quality">
+                  <span>Qualidade do vídeo</span>
+                  <span class="sp-seg"><i class="on">Automática</i><i>Fluidez</i><i>Nitidez</i></span>
+                </div>
+                <div class="sp-row"><span>Apps no Mac</span><svg class="sp-go"><use href="#i-chevron"/></svg></div>
+              </div>
+            </div>
+
+            <div class="sp-sec">
+              <span class="sp-label">Desempenho</span>
+              <div class="sp-group sp-perf">
+                <div class="sp-stages">
+                  <span><em>Mac</em><b>10 ms</b><small>CPU 23% · RAM 58%</small></span>
+                  <span><em>Rede</em><b>0,0%</b></span>
+                  <span><em>iPad</em><b>4 ms</b></span>
+                </div>
+                <span class="sp-ok"><b>Tudo certo</b>Nenhuma etapa perto do limite.</span>
+                <svg class="sp-chart" viewBox="0 0 200 52" preserveAspectRatio="none" aria-hidden="true">
+                  <line x1="0" y1="19" x2="200" y2="19" class="sp-chart-limit"/>
+                  <path d="M0.0 23.7 L5.0 21.7 L10.0 21.6 L15.0 23.5 L20.0 26.3 L25.0 28.3 L30.0 28.4 L35.0 26.5 L40.0 23.7 L45.0 21.7 L50.0 21.6 L55.0 23.5 L60.0 26.3 L65.0 28.3 L70.0 28.4 L75.0 26.5 L80.0 23.7 L85.0 21.7 L90.0 21.6 L95.0 23.5 L100.0 26.3 L105.0 28.3 L110.0 28.4 L115.0 26.5 L120.0 23.7 L125.0 21.7 L130.0 21.6 L135.0 23.5 L140.0 26.3 L145.0 28.3 L150.0 28.4 L155.0 26.5 L160.0 23.7 L165.0 21.7 L170.0 21.6 L175.0 23.5 L180.0 26.3 L185.0 28.3 L190.0 28.4 L195.0 26.5 L200.0 23.7 L200.0 32.5 L195.0 33.7 L190.0 34.5 L185.0 34.4 L180.0 33.5 L175.0 32.3 L170.0 31.5 L165.0 31.6 L160.0 32.5 L155.0 33.7 L150.0 34.5 L145.0 34.4 L140.0 33.5 L135.0 32.3 L130.0 31.5 L125.0 31.6 L120.0 32.5 L115.0 33.7 L110.0 34.5 L105.0 34.4 L100.0 33.5 L95.0 32.3 L90.0 31.5 L85.0 31.6 L80.0 32.5 L75.0 33.7 L70.0 34.5 L65.0 34.4 L60.0 33.5 L55.0 32.3 L50.0 31.5 L45.0 31.6 L40.0 32.5 L35.0 33.7 L30.0 34.5 L25.0 34.4 L20.0 33.5 L15.0 32.3 L10.0 31.5 L5.0 31.6 L0.0 32.5 Z" fill="#bf5af2"/>
+                  <path d="M0.0 32.5 L5.0 31.6 L10.0 31.5 L15.0 32.3 L20.0 33.5 L25.0 34.4 L30.0 34.5 L35.0 33.7 L40.0 32.5 L45.0 31.6 L50.0 31.5 L55.0 32.3 L60.0 33.5 L65.0 34.4 L70.0 34.5 L75.0 33.7 L80.0 32.5 L85.0 31.6 L90.0 31.5 L95.0 32.3 L100.0 33.5 L105.0 34.4 L110.0 34.5 L115.0 33.7 L120.0 32.5 L125.0 31.6 L130.0 31.5 L135.0 32.3 L140.0 33.5 L145.0 34.4 L150.0 34.5 L155.0 33.7 L160.0 32.5 L165.0 31.6 L170.0 31.5 L175.0 32.3 L180.0 33.5 L185.0 34.4 L190.0 34.5 L195.0 33.7 L200.0 32.5 L200.0 35.0 L195.0 35.8 L190.0 36.2 L185.0 35.8 L180.0 35.0 L175.0 34.2 L170.0 33.8 L165.0 34.2 L160.0 35.0 L155.0 35.8 L150.0 36.2 L145.0 35.8 L140.0 35.0 L135.0 34.2 L130.0 33.8 L125.0 34.2 L120.0 35.0 L115.0 35.8 L110.0 36.2 L105.0 35.8 L100.0 35.0 L95.0 34.2 L90.0 33.8 L85.0 34.2 L80.0 35.0 L75.0 35.8 L70.0 36.2 L65.0 35.8 L60.0 35.0 L55.0 34.2 L50.0 33.8 L45.0 34.2 L40.0 35.0 L35.0 35.8 L30.0 36.2 L25.0 35.8 L20.0 35.0 L15.0 34.2 L10.0 33.8 L5.0 34.2 L0.0 35.0 Z" fill="#ff9f0a"/>
+                  <path d="M0.0 35.0 L5.0 34.2 L10.0 33.8 L15.0 34.2 L20.0 35.0 L25.0 35.8 L30.0 36.2 L35.0 35.8 L40.0 35.0 L45.0 34.2 L50.0 33.8 L55.0 34.2 L60.0 35.0 L65.0 35.8 L70.0 36.2 L75.0 35.8 L80.0 35.0 L85.0 34.2 L90.0 33.8 L95.0 34.2 L100.0 35.0 L105.0 35.8 L110.0 36.2 L115.0 35.8 L120.0 35.0 L125.0 34.2 L130.0 33.8 L135.0 34.2 L140.0 35.0 L145.0 35.8 L150.0 36.2 L155.0 35.8 L160.0 35.0 L165.0 34.2 L170.0 33.8 L175.0 34.2 L180.0 35.0 L185.0 35.8 L190.0 36.2 L195.0 35.8 L200.0 35.0 L200.0 44.0 L195.0 44.0 L190.0 44.0 L185.0 44.0 L180.0 44.0 L175.0 44.0 L170.0 44.0 L165.0 44.0 L160.0 44.0 L155.0 44.0 L150.0 44.0 L145.0 44.0 L140.0 44.0 L135.0 44.0 L130.0 44.0 L125.0 44.0 L120.0 44.0 L115.0 44.0 L110.0 44.0 L105.0 44.0 L100.0 44.0 L95.0 44.0 L90.0 44.0 L85.0 44.0 L80.0 44.0 L75.0 44.0 L70.0 44.0 L65.0 44.0 L60.0 44.0 L55.0 44.0 L50.0 44.0 L45.0 44.0 L40.0 44.0 L35.0 44.0 L30.0 44.0 L25.0 44.0 L20.0 44.0 L15.0 44.0 L10.0 44.0 L5.0 44.0 L0.0 44.0 Z" fill="#0a84ff"/>
+                  <polyline points="0.0,3.0 5.0,3.4 10.0,3.4 15.0,2.9 20.0,2.5 25.0,2.6 30.0,3.2 35.0,3.5 40.0,3.3 45.0,2.8 50.0,2.5 55.0,2.8 60.0,3.3 65.0,3.5 70.0,3.2 75.0,2.6 80.0,2.5 85.0,2.9 90.0,3.4 95.0,3.4 100.0,3.0 105.0,2.6 110.0,2.6 115.0,3.1 120.0,3.5 125.0,3.4 130.0,2.8 135.0,2.5 140.0,2.7 145.0,3.2 150.0,3.5 155.0,3.2 160.0,2.7 165.0,2.5 170.0,2.8 175.0,3.4 180.0,3.5 185.0,3.1 190.0,2.6 195.0,2.6 200.0,3.0" transform="translate(0 45)" class="sp-chart-fps"/>
+                </svg>
               </div>
             </div>
 
@@ -443,8 +456,9 @@
 
       <ul class="extras">
         <li><svg class="ico"><use href="#i-keyboard"/></svg><div><b>Teclado na tela</b><span>Sem teclado físico, o teclado do iPad ou do iPhone abre por cima da imagem e digita no Mac.</span></div></li>
+        <li><svg class="ico"><use href="#i-trackpad"/></svg><div><b>Trackpad</b><span>Um trackpad no painel ou flutuando sobre a imagem, com os gestos do Mac. O iPhone também vira trackpad do iPad.</span></div></li>
         <li><svg class="ico"><use href="#i-clipboard"/></svg><div><b>Área de transferência</b><span>Texto e imagem copiados no Mac colam no iPad, e o contrário.</span></div></li>
-        <li><svg class="ico"><use href="#i-panel"/></svg><div><b>Painel lateral</b><span>Três dedos na tela abrem o painel com o teclado, as chaves de som, microfone e câmera e os números da conexão.</span></div></li>
+        <li><svg class="ico"><use href="#i-panel"/></svg><div><b>Painel lateral</b><span>Três dedos na tela abrem o painel: som, microfone, câmera, qualidade do vídeo, apps abertos no Mac e onde está o gargalo.</span></div></li>
       </ul>
     </div>
   </section>
@@ -528,6 +542,7 @@
               <hr>
               <span class="mm-item">Desligar tela extra</span>
               <span class="mm-item"><svg><use href="#i-check"/></svg>Desligar monitores durante a sessão</span>
+              <span class="mm-item">Qualidade do vídeo<kbd>Automática ›</kbd></span>
               <hr>
               <span class="mm-item"><svg><use href="#i-check"/></svg>Área de transferência compartilhada</span>
               <hr>

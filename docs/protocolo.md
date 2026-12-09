@@ -32,10 +32,10 @@ Gravação no Keychain:
 
 ### Sessão
 
-1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8. Depois vem o `isAutomatic`, como bool (u8 `0` ou `1`), e por último o `role` (`SessionRole`, u8): `0` é `screen`, a sessão com vídeo, e `1` é `trackpad`, o iPhone servindo de trackpad (ver [Trackpad virtual](#trackpad-virtual)). Outro valor é erro de decodificação (`ControlMessageError.unknownSessionRole`).
+1. O cliente abre um `NWListener` UDP numa porta qualquer e manda `hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role, video)`, com `clientNonce = SessionKeys.makeNonce()`. O `deviceName` é o modelo genérico ("iPad" ou "iPhone"). O `display` é um `ClientDisplay(pixelWidth, pixelHeight, scale)`: o tamanho nativo da tela do aparelho em pixels (`UIScreen.nativeBounds`) na orientação atual da interface (largura menor que altura em retrato), e a escala nativa arredondada. No iPhone com "Mais espaço" ligado, a escala vai como 2 em vez de 3. No fio vão depois do `videoPort`, como u16, u16 e u8. Depois vem o `isAutomatic`, como bool (u8 `0` ou `1`), e o `role` (`SessionRole`, u8): `0` é `screen`, a sessão com vídeo, e `1` é `trackpad`, o iPhone servindo de trackpad (ver [Trackpad virtual](#trackpad-virtual)). Outro valor é erro de decodificação (`ControlMessageError.unknownSessionRole`). Por último vem o `video` (`VideoSize`, u16 largura e u16 altura): o tamanho em pixels em que o aparelho quer receber o vídeo, ou `0 × 0` para receber no tamanho da tela (ver [Vídeo menor que a tela](#vídeo-menor-que-a-tela)).
    - `isAutomatic = 1` quando o app conectou sozinho: a contagem de 3 s da lista de Macs, a reconexão ao voltar para o app na tela do Mac e as novas tentativas depois de queda (`scheduleReconnect`), inclusive quando o cliente passa para o próximo endereço (cabo, Bonjour, Tailscale) dentro dessas tentativas.
    - `isAutomatic = 0` quando a pessoa tocou em algo: no Mac da lista, em Conectar no endereço digitado, em Tentar de novo ou em Usar aqui, e no `hello` que segue o pareamento.
-2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a sessão ativa pediu o iPhone como trackpad, o motivo é `useAsTrackpad` em vez de `busy`, e nesse caso o `hello` do iPhone (`deviceName` "iPhone") é recusado mesmo com `isAutomatic = 0`: tocar no Mac na lista do iPhone também entra como trackpad em vez de tomar a tela. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight)`, com o `pk` do host e o tamanho em pixels do vídeo que vai de fato para o aparelho (ver [Tamanho da tela](#tamanho-da-tela)). Para o iPhone @3: `helloAck(..., 1912, 880)`. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
+2. O host rejeita na decodificação (`ControlMessageError.invalidDisplay`) um `display` com largura ou altura fora de 640...8192, número ímpar, escala fora de 1...3 ou tamanho que não divide pela escala. Nesse caso fecha com `bye(closing)`, como em qualquer mensagem inválida. Se a versão do protocolo for diferente, o host manda `bye(unsupportedVersion)` e fecha. Se não conhece o `deviceID`, manda `bye(unknownDevice)`. Se o `hello` tem `isAutomatic = 1` e há sessão ativa de outro aparelho (outro `deviceID`), manda `bye(busy)` com o nome desse aparelho e fecha, sem mexer na sessão ativa nem na tela. Se a sessão ativa pediu o iPhone como trackpad, o motivo é `useAsTrackpad` em vez de `busy`, e nesse caso o `hello` do iPhone (`deviceName` "iPhone") é recusado mesmo com `isAutomatic = 0`: tocar no Mac na lista do iPhone também entra como trackpad em vez de tomar a tela. Se a tela extra estiver desligada, manda `bye(displayUnavailable)`. Nos outros casos responde `helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight, video)`, com o `pk` do host, o tamanho em pixels da tela aplicada (`streamWidth`/`streamHeight`, ver [Tamanho da tela](#tamanho-da-tela)) e o tamanho do vídeo que vai de fato para o aparelho (u16, u16). Para o iPhone @3: `helloAck(..., 1912, 880, 1912 × 880)`. O cliente descobre a tela aplicada só pelo `displayWidth`/`displayHeight`; o `video` diz em que tamanho os frames chegam. O cliente usa o `pk` para escolher a `pairingKey` do Mac salvo certo, mesmo quando abriu a conexão esperando outro. Se o `pk` não for de nenhum Mac salvo, encerra como `notRecognized`.
 3. Os dois derivam `SessionKeys.derive(pairingKey, hostNonce, clientNonce)`:
    - `clientToHost`: controle do cliente para o host. O host abre com `SessionOpener(requiresIncreasingCounter: true)`.
    - `hostToClient`: controle do host para o cliente. O cliente abre em modo estrito.
@@ -59,6 +59,7 @@ Gravação no Keychain:
    - `micOn`, `micOff` e `micStatus` para o microfone do iPad (ver [Microfone do iPad](#microfone-do-ipad)).
    - `clipboardOffer`, `clipboardChunk` e `clipboardSync` para a área de transferência (ver [Área de transferência](#área-de-transferência)).
    - `displayChange` e `displayChanged` para girar a tela (ver [Giro da tela](#giro-da-tela)).
+   - `hostStats`, `hostSettings`, `changeHostSetting`, `openMacSettings`, `appUsageRequest`, `appUsage`, `appIcon`, `quitApp` e `forgetOtherDevices` para a telemetria e os ajustes do Mac (ver [Telemetria e ajustes do Mac](#telemetria-e-ajustes-do-mac)).
    - `bye(closing)` para encerrar.
 8. Uma falha ao abrir mensagem de controle cifrada encerra a sessão. Um datagrama de vídeo que falha é só descartado.
 9. O cliente só aceita datagramas de vídeo vindos do mesmo IP da conexão TCP, e de um fluxo por vez. Um fluxo novo do mesmo IP substitui o anterior.
@@ -67,7 +68,7 @@ Gravação no Keychain:
 
 Se o `display` do `hello` for diferente da tela atual (tamanho ou escala), o host recria a tela virtual, o capturador e o encoder nesse tamanho antes de mandar o `helloAck`. A tela virtual usa modo HiDPI com pontos = pixels / escala, e cada tela nova ganha um número de série novo, porque no macOS 27 a tela liberada pode continuar registrada e criar outra com o mesmo número falha. Com `-synthetic YES`, a fonte sintética é recriada no tamanho do vídeo. Se a sessão de outro aparelho (outro `deviceID`) estiver ativa, ela é fechada com `bye(replaced)`; se for o mesmo aparelho reconectando, com `bye(closing)`. Se a recriação falhar, o `hello` recebe `bye(displayUnavailable)`.
 
-A tela virtual tem `pixels / escala` pontos e é HiDPI quando a escala é maior que 1. O macOS só desenha em 1x ou 2x, então o vídeo tem `pontos × 2` pixels quando a escala é 2 ou 3, e `pixels` quando é 1 (`ClientDisplay.streamWidth`/`streamHeight`). O capturador, o encoder, o `helloAck` e o `displayChanged` usam esse tamanho. No iPhone 16 Pro Max (2868×1320): @3 é 956×440 pt com vídeo de 1912×880, ampliado 1,5x no aparelho; @2 ("Mais espaço") é 1434×660 pt com vídeo de 2868×1320, pixel a pixel. No iPad (2732×2048 @2) o vídeo é 2732×2048.
+A tela virtual tem `pixels / escala` pontos e é HiDPI quando a escala é maior que 1. O macOS só desenha em 1x ou 2x, então o vídeo tem `pontos × 2` pixels quando a escala é 2 ou 3, e `pixels` quando é 1 (`ClientDisplay.streamWidth`/`streamHeight`). O `displayWidth`/`displayHeight` do `helloAck` e do `displayChanged` usam esse tamanho, e o capturador e o encoder também, a não ser que o aparelho peça um vídeo menor. No iPhone 16 Pro Max (2868×1320): @3 é 956×440 pt com vídeo de 1912×880, ampliado 1,5x no aparelho; @2 ("Mais espaço") é 1434×660 pt com vídeo de 2868×1320, pixel a pixel. No iPad (2732×2048 @2) o vídeo é 2732×2048.
 
 Cada painel (largura × altura em paisagem) tem uma tela virtual só, com os modos das duas orientações vezes as escalas válidas para ele: 2 sempre, e 3 quando largura e altura dividem por 3. Trocar a escala ou a orientação no mesmo painel troca o modo da tela que já existe.
 
@@ -75,10 +76,23 @@ Se só a orientação muda (mesmo painel, largura e altura trocadas), o host nã
 
 Durante a sessão, o aparelho pede outro tamanho com `displayChange`, seja para girar, seja para trocar a escala ("Mais espaço" no iPhone). Na mesma tela virtual, o host troca o modo (não cria outra) e responde com `displayChanged`. Exemplos da troca de escala no iPhone (`sequence` 1 e 2):
 
-- para 2x: `1A 00 01 0B 34 05 28 02` → `1B 00 01 0B 34 05 28`;
-- de volta a 3x: `1A 00 02 0B 34 05 28 03` → `1B 00 02 07 78 03 70`.
+- para 2x: `1A 00 01 0B 34 05 28 02 00 00 00 00` → `1B 00 01 0B 34 05 28 0B 34 05 28`;
+- de volta a 3x: `1A 00 02 0B 34 05 28 03 00 00 00 00` → `1B 00 02 07 78 03 70 07 78 03 70`.
+
+O iPhone não está na tabela de painéis, então pede `video` `0 × 0` e o host responde com o vídeo no tamanho da tela.
 
 O cliente desenha o vídeo em tela cheia com `resizeAspect`, sem proporção fixa.
+
+### Vídeo menor que a tela
+
+No iPad Air 13" (M4, `iPad16,10` e `iPad16,11`) com o "Mais espaço" do iPadOS ligado, o `UIScreen` informa 3180×2384, mas o painel tem 2732×2048 e o iPadOS reduz a imagem. Para não codificar pixels que o painel não mostra, o cliente pede o vídeo no tamanho do painel e o host captura já reduzido. A tela virtual continua igual: mesmos pontos (1590×1192) e mesmo modo HiDPI.
+
+- O cliente tem uma tabela de modelo (`hw.machine`, via `uname`) para pixels do painel em paisagem (`PanelConstants`). Hoje só `iPad16,10` e `iPad16,11` → 2732×2048. Em retrato, largura e altura trocam.
+- O cliente manda o tamanho do painel no `video` do `hello` e do `displayChange` só quando ele é menor que `streamWidth`/`streamHeight` da tela pedida. Modelo fora da tabela, ou painel do mesmo tamanho ou maior que a tela, manda `0 × 0`.
+- O host aceita o `video` quando ele não é `0 × 0`, largura e altura estão em 320...8192 e são pares, não passa de `streamWidth`/`streamHeight` da tela e a proporção difere menos de 1% da proporção da tela (`ClientDisplay.videoSize(requested:)`). Fora disso, usa o tamanho da tela. O decoder não recusa a mensagem por causa do `video`; a validação é do host.
+- O capturador (`SCStreamConfiguration.width`/`height`) e o encoder usam o tamanho de vídeo; o ScreenCaptureKit reduz a imagem. O `helloAck` e o `displayChanged` mandam a tela em `displayWidth`/`displayHeight` e o tamanho de vídeo em `video`.
+- Um `hello` ou `displayChange` com a mesma tela e outro `video` conta como mudança: o host recria o capturador e o encoder sem trocar o modo da tela.
+- O toque, o trackpad e a caneta vão normalizados (0...1) sobre a área da tela no aparelho, calculada pela proporção de `displayWidth`/`displayHeight`, e o Mac mapeia sobre `CGDisplayBounds` da tela virtual. O tamanho do vídeo não entra nessa conta, então o clique cai no mesmo ponto de antes. A diferença de proporção entre 2732×2048 e 3180×2384 é de 0,007%, menos de 0,1 pt de faixa no `resizeAspect`.
 
 ### Giro da tela
 
@@ -86,17 +100,17 @@ Ao girar o iPad, a tela virtual do Mac gira junto sem fechar a sessão. A câmer
 
 | Mensagem | Tipo | Sentido | Campos |
 |---|---|---|---|
-| `displayChange(sequence, display)` | 26 | iPad → Mac | `sequence` (u16), `ClientDisplay` pedido (u16 largura, u16 altura, u8 escala) |
-| `displayChanged(sequence, displayWidth, displayHeight)` | 27 | Mac → iPad | `sequence` (u16), tamanho em pixels que vai para o iPad (u16, u16) |
+| `displayChange(sequence, display, video)` | 26 | iPad → Mac | `sequence` (u16), `ClientDisplay` pedido (u16 largura, u16 altura, u8 escala), `video` pedido (u16, u16; `0 × 0` = tamanho da tela) |
+| `displayChanged(sequence, displayWidth, displayHeight, video)` | 27 | Mac → iPad | `sequence` (u16), tamanho em pixels da tela aplicada (u16, u16), tamanho do vídeo que vai para o iPad (u16, u16) |
 
 Layout no fio (big-endian):
 
 | Mensagem | Bytes |
 |---|---|
-| `displayChange` | `26` · `sequence` u16 · `pixelWidth` u16 · `pixelHeight` u16 · `scale` u8 = 8 bytes |
-| `displayChanged` | `27` · `sequence` u16 · `displayWidth` u16 · `displayHeight` u16 = 7 bytes |
+| `displayChange` | `26` · `sequence` u16 · `pixelWidth` u16 · `pixelHeight` u16 · `scale` u8 · `videoWidth` u16 · `videoHeight` u16 = 12 bytes |
+| `displayChanged` | `27` · `sequence` u16 · `displayWidth` u16 · `displayHeight` u16 · `videoWidth` u16 · `videoHeight` u16 = 11 bytes |
 
-Exemplos (retrato do iPad Air 13", `sequence` 0x0102): `displayChange` = `1A 01 02 08 00 0A AC 02`, `displayChanged` = `1B 01 02 08 00 0A AC`.
+Exemplos (retrato do iPad Air 13", `sequence` 0x0102, sem pedido de vídeo): `displayChange` = `1A 01 02 08 00 0A AC 02 00 00 00 00`, `displayChanged` = `1B 01 02 08 00 0A AC 08 00 0A AC`. Com o "Mais espaço" do iPadOS no `iPad16,10` em retrato (`sequence` 3): `displayChange` = `1A 00 03 09 50 0C 6C 02 08 00 0A AC` → `displayChanged` = `1B 00 03 09 50 0C 6C 08 00 0A AC`.
 
 Regras:
 
@@ -104,8 +118,8 @@ Regras:
 2. O `display` do `displayChange` passa pela mesma validação do `hello`. Se for inválido, a decodificação falha (`invalidDisplay`) e o host encerra a sessão.
 3. A `sequence` começa em 1 a cada sessão e soma 1 a cada pedido, com estouro. O host devolve o mesmo valor no `displayChanged`.
 4. O cliente só manda outro `displayChange` depois do `displayChanged` do anterior (`DisplayChangeTracker`). Um giro feito antes do `helloAck` vira vontade: o `hello` já leva esse tamanho e, se o `helloAck` vier com outro, o pedido sai logo depois. No host, um pedido que chega com outro em andamento substitui o pendente, e só o último recebe resposta, depois que o atual termina.
-5. Se o `display` pedido já é a tela atual, a resposta vem na hora, sem mexer no vídeo.
-6. O `displayChanged` leva sempre o tamanho do vídeo que de fato vai para o aparelho. O cliente compara com `streamWidth`/`streamHeight` do pedido: se for diferente, o host não conseguiu trocar e continua no tamanho anterior. No giro, o aparelho mostra "Não deu para girar a tela do Mac." e só pede de novo no próximo giro. Na troca de escala, mostra "Não deu para mudar o tamanho da tela do Mac." e a escolha de "Mais espaço" volta ao valor anterior.
+5. Se o `display` pedido já é a tela atual e o `video` validado é o tamanho do vídeo atual, a resposta vem na hora, sem mexer no vídeo.
+6. O `displayChanged` leva sempre o tamanho da tela aplicada em `displayWidth`/`displayHeight` e o tamanho do vídeo que de fato vai para o aparelho em `video`. O cliente compara `displayWidth`/`displayHeight` com `streamWidth`/`streamHeight` do pedido: se for diferente, o host não conseguiu trocar e continua no tamanho anterior. No giro, o aparelho mostra "Não deu para girar a tela do Mac." e só pede de novo no próximo giro. Na troca de escala, mostra "Não deu para mudar o tamanho da tela do Mac." e a escolha de "Mais espaço" volta ao valor anterior.
 7. O fluxo UDP, o `frameID` e o contador da cifra do vídeo continuam. O host para o pipeline antigo, troca o modo da tela, cria o capturador e o encoder novos, aplica o perfil e a redução atuais da sessão, manda o `displayChanged` e, por fim, liga o pipeline novo com frame-chave. Alguns P-frames antigos ainda podem chegar antes do frame-chave; o decoder troca de sessão quando os parameter sets mudam. O pedido de frame-chave vindo do `VideoSender` vai sempre para o pipeline atual.
 8. Depois da troca, o host solta o botão do mouse, reinicia a captura do som (sem contar como falha), chama de novo o "Desligar monitores durante a sessão" se estiver ligado.
 9. Se a troca falhar, o host liga de novo o pipeline antigo e responde com o tamanho antigo. Se nem isso der, fecha a sessão com `bye(displayUnavailable)`.
@@ -220,6 +234,14 @@ O iPhone nesse modo não mostra vídeo, em paisagem ou em retrato: a tela toda �
 |---|---|---|---|
 | `trackpadRequest(enabled)` | 32 | iPad → Mac | bool (u8) |
 | `trackpadStatus(connected)` | 33 | Mac → iPad | bool (u8) |
+
+### Tema do Mac
+
+O host manda `hostAppearance(isDark)` para a sessão de tela logo depois da autenticação e sempre que o Mac troca entre tema claro e escuro. O iPad usa o valor para pintar o teclado na tela e a barra de modificadores com o mesmo tema do Mac. Cliente antigo descarta a mensagem, porque não conhece o tipo.
+
+| Mensagem | Tipo | Direção | Campos |
+|---|---|---|---|
+| `hostAppearance(isDark)` | 34 | Mac → iPad | bool (u8) |
 
 ### Caneta
 
@@ -557,6 +579,108 @@ Detecção no iPad:
 
 Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o detector ignora esse valor) e o SHA-256 de `kind` + bytes do último item mandado ou recebido. Um item novo com o mesmo digest não é mandado, o que cobre o caso em que a cópia universal entrega de novo ao Mac o mesmo conteúdo. O log mostra só o tipo e o tamanho em bytes, nunca o conteúdo.
 
+## Telemetria e ajustes do Mac
+
+O painel do iPad mostra o estado do stream e do Mac, deixa trocar alguns ajustes do host e lista os apps abertos. As mensagens só valem cifradas, na sessão autenticada. Todas pertencem à sessão `screen`: o host não manda `hostStats`, `hostSettings`, `appUsage` nem `appIcon` para uma sessão `trackpad`, e ignora `appUsageRequest` e `quitApp` vindos dela. O cliente também só manda esses pedidos quando o `role` é `screen`. `changeHostSetting`, `openMacSettings` e `forgetOtherDevices` só valem para a sessão ativa (a de tela). Uma mensagem de controle que o host não trata nessa fase fecha a conexão sem `bye`.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `hostStats(stats)` | 35 | Mac → iPad | `HostStreamStats` (ver abaixo) |
+| `hostSettings(settings)` | 36 | Mac → iPad | `HostSettings` (ver abaixo) |
+| `changeHostSetting(change)` | 37 | iPad → Mac | `kind` (u8) e o valor |
+| `openMacSettings(pane)` | 38 | iPad → Mac | `MacSettingsPane` (u8) |
+| `appUsageRequest` | 39 | iPad → Mac | nenhum |
+| `appUsage(apps)` | 40 | Mac → iPad | contagem (u8) e `AppUsage` repetido |
+| `quitApp(pid)` | 41 | iPad → Mac | `pid` (i32) |
+| `forgetOtherDevices` | 42 | iPad → Mac | nenhum |
+| `appIcon(pid, icon)` | 43 | Mac → iPad | `pid` (i32) e PNG (u16 de tamanho + bytes) |
+
+### `hostStats`
+
+O host manda um `hostStats` a cada 2 s durante o stream (o mesmo intervalo das estatísticas do `VideoSender`). Os campos vão nesta ordem, em big-endian. `Float` vai como o `bitPattern` de 32 bits.
+
+| Campo | Tipo no fio | Significado |
+|---|---|---|
+| `framesPerSecond` | Float | Frames enviados por segundo na janela |
+| `targetFrameRate` | u8 | fps alvo do perfil e do degrau de qualidade atuais |
+| `targetBitRate` | u32 | taxa alvo em bit/s, saturada em `UInt32.max` |
+| `encodeP50Micros` | u32 | mediana da duração do encode, em µs |
+| `encodeP95Micros` | u32 | p95 da duração do encode, em µs |
+| `encoderSkipsPerSecond` | Float | frames que o encoder pulou por segundo |
+| `retransmitPercent` | Float | datagramas retransmitidos sobre o total enviado, em % |
+| `sendDropsPerSecond` | Float | frames descartados no envio por segundo |
+| `macCPUPercent` | Float | uso de CPU do Mac inteiro, em % |
+| `memoryUsedBytes` | u64 | memória em uso no Mac |
+| `memoryTotalBytes` | u64 | memória física do Mac |
+| `memoryPressure` | u8 | `MacMemoryPressure`: 0 `normal`, 1 `warning`, 2 `critical` |
+
+Valor de `memoryPressure` fora de 0...2 é erro de decodificação (`ControlMessageError.unknownMemoryPressure`).
+De onde o host tira os valores novos (`MacResourceSampler`):
+
+- `macCPUPercent`: `host_statistics` com `HOST_CPU_LOAD_INFO`. O valor é a variação entre duas leituras seguidas: `(user + system + nice)` dividido pelo total de ticks, incluindo `idle`. Na primeira leitura da sessão, ou se o contador não avançou, vai 0.
+- `memoryUsedBytes`: `host_statistics64` com `HOST_VM_INFO64`. Soma `internal_page_count` (menos `purgeable_count`), `wire_count` e `compressor_page_count`, vezes `vm_kernel_page_size`. Se a chamada falhar, vai 0.
+- `memoryTotalBytes`: `ProcessInfo.physicalMemory`.
+- `memoryPressure`: `sysctl kern.memorystatus_vm_pressure_level`. Nível 4 ou mais vira `critical`, nível 2 ou 3 vira `warning`, o resto (e falha na leitura) vira `normal`.
+
+### Diagnóstico no cliente
+
+O cliente monta um `PerformanceSample` com o último `hostStats` e a telemetria local (perda, decode, exibição) e calcula um `PerformanceDiagnosis` com três estágios: `mac`, `network` e `device`, cada um `good`, `warning` ou `critical`. Sem nenhum frame decodificado, o diagnóstico é `idle` (tudo `good`). Sem `hostStats` ainda, o estágio `mac` fica `good`. O estágio culpado é o pior nível, e no empate vale a ordem `network`, `mac`, `device`. O alerta só aparece depois de 3 s com o mesmo culpado (`PerformanceAlertTracker`) e só some depois de 3 s sem culpado.
+
+O nível do estágio `mac` é o pior entre três causas:
+
+| Causa (`MacPerformanceCause`) | `warning` | `critical` |
+|---|---|---|
+| `encoder` | pulos acima de 2% dos frames tentados, ou `encodeP50Micros` acima de 33,3 ms | pulos acima de 10%, ou `encodeP50Micros` acima de 50 ms |
+| `cpu` | `macCPUPercent` ≥ 85 | `macCPUPercent` ≥ 95 |
+| `memory` | `memoryPressure` = `warning` | `memoryPressure` = `critical` |
+
+- A CPU só conta quando o vídeo sofre: `encoderSkipsPerSecond > 0` ou `framesPerSecond < targetFrameRate - 5`. Com o stream em dia, CPU alta não vira alerta.
+- A memória não tem essa condição: a pressão do sistema já é o sinal.
+- `macCause` devolve a causa de maior nível. No empate vale a ordem `encoder`, `memory`, `cpu`. Se nenhuma passa de `good`, devolve `encoder`.
+- O painel mostra "CPU x% · RAM y%" quando `memoryTotalBytes` é maior que 0, com `y = memoryUsedBytes / memoryTotalBytes`.
+
+### Ajustes do host
+
+O host manda `hostSettings` para a sessão de tela:
+
+1. logo depois do `clipboardSync` que segue o `hostDetails`;
+2. quando um ajuste muda, no menu do Mac ou por `changeHostSetting` (desligar monitores, área de transferência, modo de qualidade);
+3. depois de `forgetOtherDevices`;
+4. quando o estado de AirDrop ou do Controle Universal muda no Mac. O host confere a cada `hostStats`.
+
+Layout no fio de `hostSettings`: `36` · `silencesDisplays` bool · `sharesClipboard` bool · `quality` u8 · `isAirDropOn` bool · `isUniversalControlOn` bool · contagem u8 · nomes (cada um com u16 de tamanho + UTF-8).
+
+| Campo | Significado |
+|---|---|
+| `silencesDisplays` | "Desligar monitores durante a sessão" ligado |
+| `sharesClipboard` | área de transferência compartilhada ligada |
+| `quality` | `VideoQualityMode`: 0 `auto`, 1 `smooth` (fluidez), 2 `sharp` (nitidez) |
+| `isAirDropOn` | AirDrop não está em "Off" no `com.apple.sharingd` |
+| `isUniversalControlOn` | o `Disable` de `com.apple.universalcontrol` não é verdadeiro |
+| `otherDeviceNames` | nomes dos outros aparelhos pareados, ordenados, até 16, cada um cortado em 64 caracteres. O aparelho da própria sessão fica de fora |
+
+Bool fora de 0 e 1 é `invalidBool`, `quality` desconhecido é `unknownQualityMode` e mais de 16 nomes é `tooManyDeviceNames`.
+
+`changeHostSetting`: `37` · `kind` u8 · valor. O valor é um bool para `kind` 0 (`silencesDisplays`) e 1 (`sharesClipboard`), e um `VideoQualityMode` (u8) para `kind` 2 (`quality`). `kind` desconhecido é `unknownHostSettingKind`. O host aplica a mudança como se fosse feita no menu e devolve o `hostSettings` novo. Na mudança de `quality`, o host aplica o modo ao encoder da sessão na hora. O cliente já reflete o valor localmente antes da resposta.
+
+`openMacSettings`: `38` · `MacSettingsPane` u8, com 0 `airDrop` e 1 `displays`. Valor desconhecido é `unknownMacSettingsPane`. O host abre o painel correspondente nos Ajustes do Sistema, na tela do Mac. O cliente usa quando o diagnóstico culpa AirDrop ou o Controle Universal.
+
+`forgetOtherDevices`: o host apaga o pareamento de todos os aparelhos, menos o da sessão, fecha as sessões deles com `bye(closing)` e manda o `hostSettings` novo.
+
+### Apps abertos no Mac
+
+1. O iPad manda `appUsageRequest` quando a pessoa abre a lista de apps do Mac, e de novo para atualizar.
+2. O host mede a CPU de cada app por 1 s (duas leituras de `proc_pid_rusage`, tempo de usuário mais sistema) e responde `appUsage`. Se já houver uma medição em andamento, o pedido é ignorado e não há resposta.
+3. Entram só apps com `activationPolicy == .regular`, sem o próprio SidePane e sem o Finder, ordenados por CPU decrescente e limitados a 128.
+4. Para cada app, `AppUsage` leva `pid` (i32), `name` (string), `cpuPercent` (Float, % de um núcleo, então passa de 100 com vários núcleos) e `memoryBytes` (u64, `ri_phys_footprint`).
+5. O `name` é `localizedName`, ou o bundle ID, ou o `pid`, sem caracteres de controle nas pontas, e cortado em 128 bytes UTF-8 sem partir um scalar.
+
+Layout no fio do `appUsage`: `40` · contagem u8 · para cada app: `pid` i32 · `name` (u16 + UTF-8) · `cpuPercent` Float · `memoryBytes` u64. Mais de 128 apps é `tooManyApps`, e nome que não é UTF-8 válido é `invalidUTF8`.
+
+Ícones: depois do `appUsage`, o host manda um `appIcon` para cada app da lista que ainda não teve ícone enviado nessa sessão. Cada `pid` vai uma vez só por sessão. O ícone é um PNG quadrado de 64, 48 ou 32 px, o primeiro que cabe em 8 KB (8192 bytes). App sem ícone que caiba não gera `appIcon`. Layout: `43` · `pid` i32 · `icon` (u16 + bytes). Ícone maior que 8192 bytes é `appIconTooLarge`.
+
+`quitApp(pid)`: `41` · `pid` i32. O host só atende se a sessão é de tela e o `pid` estava no último `appUsage` mandado para ela. Fora disso, ignora em silêncio. Atendendo, chama `NSRunningApplication.terminate()`, um pedido educado de encerramento: o app pode recusar ou abrir um diálogo de salvar. O cliente tira o app da lista local na hora, sem esperar confirmação.
+
 ## Portas e constantes
 
 | Constante | Valor |
@@ -566,7 +690,7 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 18 |
+| Versão do protocolo (`protocolVersion`) | 23 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |
@@ -586,3 +710,8 @@ Eco: `ClipboardEchoGuard` guarda o `changeCount` resultante de cada escrita (o d
 | Teto da área de transferência | texto 4 MiB, imagem 16 MiB |
 | Polling do pasteboard no Mac | 500 ms |
 | Texto por mensagem `text` | 1...1024 bytes UTF-8 |
+| Intervalo do `hostStats` | 2 s |
+| Apps no `appUsage` | até 128, nome até 128 bytes UTF-8 |
+| Ícone no `appIcon` | PNG de até 8 KB (8192 bytes) |
+| Outros aparelhos no `hostSettings` | até 16, nome até 64 caracteres |
+| Amostra de CPU por app | 1 s |

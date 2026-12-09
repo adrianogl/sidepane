@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="SidePane: o iPad como segunda tela do Mac, em qualquer rede" width="100%">
+  <img src="docs/images/banner.pt-BR.png" alt="SidePane: o iPad como segunda tela do Mac, em qualquer rede" width="100%">
 </p>
 
 # SidePane
@@ -11,7 +11,7 @@ O SidePane transforma o iPad numa segunda tela do Mac pela rede. Faz o que o Sid
 O app do Mac cria uma tela virtual do tamanho do iPad, captura com ScreenCaptureKit, comprime com VideoToolbox e manda por UDP cifrado. O app do iPad decodifica em hardware e mostra cada frame assim que ele chega.
 
 <p align="center">
-  <img src="docs/images/ipad-sintetico.png" alt="Simulador do iPad mostrando o vídeo de teste sintético: um cronômetro em milissegundos, um contador de frames e uma barra que varre a tela" width="560">
+  <img src="docs/images/ipad.png" alt="iPad mostrando a tela do Mac com o painel lateral do SidePane aberto: som, microfone e câmera, qualidade do vídeo, apps no Mac e o desempenho de cada etapa" width="720">
 </p>
 
 > **Status: protótipo em uso.** Tela virtual, toque, teclado e trackpad da capa, barra de menus e reconexão funcionam num iPad real. Falta validar o uso fora de casa pelo hotspot do celular.
@@ -84,12 +84,30 @@ Quando há um Mac pareado só e ele está disponível, a lista conecta sozinha d
 
 ## Painel lateral
 
-Toque com três dedos na tela para abrir ou fechar o painel lateral. No iPhone, segurar dois dedos parados por 0,7 s também abre (ver [iPhone](#iphone)). No topo ficam o logo do app, a imagem e o nome do Mac e por onde a conexão passa (cabo de rede, Wi-Fi ou Tailscale). Embaixo vêm quatro seções e o botão Desconectar:
+Toque com três dedos na tela para abrir ou fechar o painel lateral. No iPhone, segurar dois dedos parados por 0,7 s também abre (ver [iPhone](#iphone)). No topo ficam o logo do app, a imagem e o nome do Mac e por onde a conexão passa (cabo de rede, Wi-Fi ou Tailscale). Embaixo vêm as seções e o botão Desconectar:
 
 - **Trackpad.** Desligado, No painel, Flutuante e, no iPad, iPhone. "No painel" fixa um trackpad no rodapé do painel. "Flutuante" fecha o painel e deixa um trackpad translúcido sobre a imagem, que muda de lugar pela alça e de tamanho pelo canto. "iPhone" transforma o iPhone no trackpad do iPad (ver [iPhone](#iphone)). Os gestos são os do trackpad do Mac: um dedo move o cursor, toque clica, toque com dois dedos é o clique secundário, dois dedos rolam e toque duplo e segura arrasta.
-- **Tela.** "Teclado na tela", com o botão Abrir/Fechar, ou "Use o teclado físico" quando há um teclado conectado. No iPad, a chave "Girar com o iPad"; no iPhone, a chave "Mais espaço".
+- **Tela.** "Teclado na tela", com o botão Abrir/Fechar, ou "Use o teclado físico" quando há um teclado conectado. No iPad, as chaves "Capa com ⌘ e ⌥ trocados" e "Girar com o iPad"; no iPhone, a chave "Mais espaço". "Capa com ⌘ e ⌥ trocados" serve para quem trocou Command e Option em Ajustes › Geral › Teclado › Teclado Físico › Teclas Modificadoras: o Mac recebe as teclas como estão impressas na capa, e o ⌘Tab passa a trocar de app no Mac.
 - **Áudio e vídeo.** As chaves "Som do Mac no iPad", "Microfone do iPad no Mac" e "Câmera do iPad no Mac" (no iPhone, com "iPhone" no nome). Com a câmera ligada, uma prévia ao vivo da câmera em 16:9 aparece embaixo da chave.
-- **Conexão.** fps, atraso e perda da sessão. Um ponto ao lado de cada número mostra o estado: verde (fps de 50 para cima, atraso até 40 ms, perda até 1%), amarelo (fps de 25 a 49, atraso até 80 ms, perda até 5%) ou vermelho (abaixo ou acima disso).
+- **Mac.** Só aparece quando o Mac manda os ajustes dele. "Desligar monitores do Mac" (com o aviso "Só durante a sessão"), "Área de transferência compartilhada" e o seletor "Qualidade do vídeo" ficam sincronizados com o menu do Mac: mudar em um lado muda no outro. A qualidade tem três modos, e a nota embaixo do seletor explica o escolhido:
+  - "Automática": ajusta sozinha conforme a rede e mostra a taxa de agora (por exemplo, "Hoje: 60 fps, 40 Mbps").
+  - "Fluidez": mantém 60 fps e usa no máximo 15 Mbps. Bom para Wi-Fi fraco.
+  - "Nitidez": mantém a imagem nítida (25 a 40 Mbps) e aceita cair para 30 fps.
+
+  "Apps no Mac" abre uma lista de todos os apps abertos no Mac, com a CPU do último segundo e a memória ocupada, atualizada a cada 2 s. Tem busca por nome, ordenação por CPU, Memória ou Nome, o ícone de cada app e um botão "Fechar" que pede confirmação. Se o app tiver documento aberto, o macOS pede para salvar. "Esquecer outros aparelhos" apaga o pareamento dos outros aparelhos do Mac, depois de uma confirmação; este aparelho continua pareado. Sem outros aparelhos, a linha mostra "Nenhum outro aparelho pareado".
+- **Desempenho.** Mostra em qual etapa o vídeo está perdendo tempo. Três cards, Mac, Rede e iPad, trazem o dado de cada etapa: o Mac mostra o p50 do encode, a rede mostra a perda e o iPad mostra o p50 do decode. O card do Mac tem ainda a linha "CPU · RAM" com o uso de CPU e de memória do Mac, que fica amarela a partir de 85% de CPU. Cada card tem um ponto colorido do estado da etapa e, quando a etapa é a culpada, ganha destaque. Abaixo vem o gráfico do atraso empilhado por etapa, com uma linha guia em 50 ms, uma faixa de fps com marcas vermelhas onde houve perda e a média recente de cada etapa. A janela é de 1 min ou de 5 min, à escolha.
+
+  Quando uma etapa passa do limite, o painel mostra o título do problema, o que está acontecendo e uma dica. Sem problema, mostra "Tudo certo". Se mais de uma etapa estiver ruim, vale a pior; em empate, Rede vem antes de Mac e de iPad. Os limites:
+  - Mac, encoder lento: encode com p50 acima de 33 ms ou mais de 2% dos quadros pulados (crítico a partir de 50 ms ou 10%).
+  - Mac, sem CPU: CPU a partir de 85% (crítico a partir de 95%). Só conta quando o vídeo sofre, ou seja, há quadros pulados no encoder ou o fps está mais de 5 abaixo do alvo.
+  - Mac, sem memória: pressão de memória "warning" ou "critical" no macOS.
+  - Rede: perda acima de 1%, reenvio acima de 5% dos pacotes, mais de 1 descarte por segundo no envio, ou o Mac ter baixado o alvo abaixo de 60 fps (crítico com perda acima de 5% ou reenvio acima de 20%).
+  - iPad: decode ou exibição com p95 acima de 16,7 ms, ou mais de 1 quadro descartado por segundo (crítico acima de 33 ms ou de 5 quadros por segundo).
+
+  Com o painel fechado, o problema aparece como uma pílula no canto superior direito da tela ("Lento no Mac", "Mac sem CPU", "Mac sem memória", "Lento na rede" ou "Lento no iPad"). Ela aparece quando o problema dura 3 s e some depois de 3 s sem problema. Algumas dicas trazem um botão:
+  - "Desligar Mais espaço": só quando a causa é o encoder e o iPhone está com "Mais espaço" ligado.
+  - "Ver apps no Mac": abre a lista de apps já ordenada pela causa, por Memória quando falta memória e por CPU nos outros casos.
+  - "Abrir ajustes no Mac": aparece nos problemas de rede quando o AirDrop ou o Controle Universal estão ligados no Mac. Abre na tela do Mac os Ajustes de AirDrop e Handoff, ou Monitores quando só o Controle Universal está ligado. Depois do toque, o botão vira "Ajustes aberto na tela do Mac".
 
 ## Teclado na tela
 
@@ -151,6 +169,19 @@ Com o microfone ligado, o iPad usa o processamento de voz (cancelamento de eco) 
 - **Sem vídeo antes da autenticação.** O host só começa a mandar vídeo depois de abrir a primeira mensagem cifrada do cliente.
 - As chaves ficam no Keychain dos dois aparelhos. Aparelho não pareado recebe `bye` e é desconectado.
 
+## Instalar
+
+No Mac:
+
+1. Baixe o zip do app em [github.com/adrianogl/sidepane/releases/latest](https://github.com/adrianogl/sidepane/releases/latest) e arraste o SidePane Host para Aplicativos.
+2. Abra o app. Na primeira vez, o macOS bloqueia, porque o app ainda não é notarizado: vá em Ajustes do Sistema › Privacidade e Segurança e clique em Abrir Mesmo Assim.
+3. Permita Gravação de Tela e Acessibilidade (ver [Permissões](#permissões)).
+4. Clique no ícone da barra de menus e em "Parear iPad ou iPhone…".
+
+No iPad ou no iPhone, instale pelo Xcode (ver [Build](#build) e [iPhone](#iphone)).
+
+Opcionais: o OBS leva a câmera do iPad para os apps de vídeo (ver [Câmera do iPad no Mac](#câmera-do-ipad-no-mac)) e o BlackHole leva o microfone (ver [Microfone do iPad no Mac](#microfone-do-ipad-no-mac)).
+
 ## Build
 
 Requisitos: Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen), macOS 15 ou mais novo no Mac e iPadOS 18 ou mais novo no iPad.
@@ -191,9 +222,11 @@ Os dois apps aceitam launch arguments (Xcode › Scheme › Arguments, ou depois
 | Host | `-displayChangeDelay <s>` | Atrasa a resposta ao giro do iPad em `s` segundos, para testar o prazo de 5 s (só em build de debug) |
 | Cliente | `-autoConnect <host[:porta]>` | Conecta num endereço no launch, sem passar pela lista de Macs |
 | Cliente | `-autoAcceptPairing YES` | Aceita o código de pareamento sem o toque (só para teste) |
-| Cliente | `-showTelemetryHUD YES` | Abre a tela de stream com o painel lateral aberto e os valores de conexão zerados, sem host (só em build debug) |
+| Cliente | `-showTelemetryHUD YES` | Abre a tela de stream com o painel lateral aberto e as medidas de desempenho zeradas, sem host (só em build debug) |
 | Cliente | `-mockHostList <pasta>` | Mostra quatro Macs de exemplo na lista, com as imagens PNG da pasta, sem rede (só em build debug) |
 | Cliente | `-mockHostCount <n>` | Com `-mockHostList`, mostra só os primeiros `n` Macs; `0` mostra a lista vazia |
+| Cliente | `-performancePreview YES` | Abre uma tela com a seção Desempenho em vários cenários de exemplo e a pílula de aviso, sem host (só em build debug) |
+| Cliente | `-keyboardPreview YES` | Abre o teclado na tela e grava `keyboard-reference.png` e `keyboard-dictating.png` na pasta temporária do app (só em build debug) |
 
 Ponta a ponta num Mac só, com o cliente no simulador:
 
@@ -219,7 +252,7 @@ Com `-networkProbe YES`, o host troca o vídeo de cada sessão por um teste de r
 ## Problemas conhecidos
 
 - No macOS 27.2, um `CGVirtualDisplay` nunca é removido. A tela continua lá depois de soltar o objeto, de fechar o host, de desligá-la (`SLSConfigureDisplayEnabled`) e de tentar espelhá-la ou movê-la, e a reconfiguração falha com o erro 1014. Encerrar a sessão do Mac limpa essas telas. O host reaproveita a tela que já criou para cada tamanho de iPad, então desligar e ligar a tela extra não cria outra, mas cada vez que o host abre fica uma tela a mais. Criar outra com o mesmo serial falha. O host desliga as telas virtuais que não estão em uso e guarda o tamanho do último iPad, para abrir já com a tela certa.
-- Com Cursor e Teclado (Controle Universal), AirDrop ou Receptor AirPlay ligados, o Wi-Fi do iPad sai do canal do roteador para o AWDL e perde cerca de 25% dos pacotes, a qualquer taxa. Desligue o Cursor e Teclado no iPad (Ajustes › Geral › AirPlay e Continuidade) e no Mac, o AirDrop nos dois e o Receptor AirPlay no Mac. O Handoff sozinho não afeta.
+- Com Cursor e Teclado (Controle Universal), AirDrop ou Receptor AirPlay ligados, o Wi-Fi do iPad sai do canal do roteador para o AWDL e perde cerca de 25% dos pacotes, a qualquer taxa. Desligue o Cursor e Teclado no iPad (Ajustes › Geral › AirPlay e Continuidade) e no Mac, o AirDrop nos dois e o Receptor AirPlay no Mac. O Handoff sozinho não afeta. O painel lateral detecta AirDrop e Controle Universal ligados no Mac, mostra o aviso na seção Desempenho e oferece o botão "Abrir ajustes no Mac".
 - Com "Desligar monitores durante a sessão" ligado no menu (padrão), o host desliga os outros monitores quando o iPad conecta e torna a tela do iPad a principal. Ele religa os monitores quando o iPad desconecta, ao sair do app e ao receber SIGTERM, SIGINT ou SIGHUP. Se o host travar ou levar SIGKILL com o iPad conectado, os monitores ficam desligados: abra o SidePane Host de novo (ele religa ao abrir) ou desconecte e reconecte o cabo do monitor.
 - Ao girar o iPad, o macOS reorganiza as janelas da tela do iPad (encolhe e move as que não cabem) e não restaura o layout ao voltar. O SidePane não salva posição de janela.
 - `CGVirtualDisplay` é API privada, então o app do Mac não pode ir para a Mac App Store.

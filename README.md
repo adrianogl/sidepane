@@ -11,7 +11,7 @@ SidePane turns an iPad into a second display for a Mac over the network. It does
 The Mac app creates a virtual display the size of the iPad, captures it with ScreenCaptureKit, encodes it with VideoToolbox and sends it over encrypted UDP. The iPad app decodes it in hardware and shows each frame as soon as it arrives.
 
 <p align="center">
-  <img src="docs/images/ipad-sintetico.png" alt="iPad simulator showing the synthetic test stream: a millisecond clock, a frame counter and a sweeping bar" width="560">
+  <img src="docs/images/ipad.png" alt="iPad showing the Mac screen with the SidePane side panel open: sound, microphone and camera, video quality, apps on the Mac and the performance of each stage" width="720">
 </p>
 
 > **Status: prototype in daily use.** Virtual display, touch, the keyboard and trackpad cover, the menu bar and reconnection work on a real iPad. Use away from home over a phone hotspot is still being validated.
@@ -84,12 +84,30 @@ When only one Mac is paired and it's available, the list connects on its own aft
 
 ## Side panel
 
-Tap the screen with three fingers to open or close the side panel. On the iPhone, holding two fingers still for 0.7 s also opens it (see [iPhone](#iphone)). The top shows the app logo, the Mac's picture and name, and how the connection runs (Ethernet, Wi-Fi or Tailscale). Below that come four sections and the Desconectar button:
+Tap the screen with three fingers to open or close the side panel. On the iPhone, holding two fingers still for 0.7 s also opens it (see [iPhone](#iphone)). The top shows the app logo, the Mac's picture and name, and how the connection runs (Ethernet, Wi-Fi or Tailscale). Below that come the sections and the Desconectar button:
 
 - **Trackpad.** Desligado, No painel, Flutuante and, on the iPad, iPhone. "No painel" pins a trackpad to the bottom of the panel. "Flutuante" closes the panel and leaves a translucent trackpad over the picture, moved by its handle and resized by its corner. "iPhone" turns the iPhone into the iPad's trackpad (see [iPhone](#iphone)). Gestures match the Mac trackpad: one finger moves the pointer, a tap clicks, a two-finger tap is a secondary click, two fingers scroll, and double-tap and hold drags.
-- **Tela.** "Teclado na tela", with an Abrir/Fechar button, or "Use o teclado físico" when a keyboard is attached. On the iPad, the "Girar com o iPad" switch; on the iPhone, the "Mais espaço" switch.
+- **Tela.** "Teclado na tela", with an Abrir/Fechar button, or "Use o teclado físico" when a keyboard is attached. On the iPad, the "Capa com ⌘ e ⌥ trocados" and "Girar com o iPad" switches; on the iPhone, the "Mais espaço" switch. "Capa com ⌘ e ⌥ trocados" is for those who swapped Command and Option in Settings › General › Keyboard › Hardware Keyboard › Modifier Keys: the Mac receives the keys as printed on the cover, and ⌘Tab switches apps on the Mac.
 - **Áudio e vídeo.** The "Som do Mac no iPad", "Microfone do iPad no Mac" and "Câmera do iPad no Mac" switches (on the iPhone, they say "iPhone"). With the camera on, a live 16:9 camera preview shows up under its switch.
-- **Conexão.** The session's fps, delay and loss. A dot next to each number shows its state: green (fps 50 or more, delay up to 40 ms, loss up to 1%), yellow (fps 25 to 49, delay up to 80 ms, loss up to 5%) or red (beyond that).
+- **Mac.** Only shows up when the Mac sends its settings. "Desligar monitores do Mac" (with the "Só durante a sessão" note), "Área de transferência compartilhada" and the "Qualidade do vídeo" selector stay in sync with the Mac menu: changing one side changes the other. Quality has three modes, and the note under the selector explains the chosen one:
+  - "Automática": adjusts by itself to the network and shows the current rate (for example, "Hoje: 60 fps, 40 Mbps").
+  - "Fluidez": keeps 60 fps and uses at most 15 Mbps. Good for weak Wi-Fi.
+  - "Nitidez": keeps the picture sharp (25 to 40 Mbps) and accepts dropping to 30 fps.
+
+  "Apps no Mac" opens a list of every app open on the Mac, with the CPU of the last second and the memory in use, refreshed every 2 s. It has search by name, sorting by CPU, Memória or Nome, each app's icon and a "Fechar" button that asks for confirmation. If the app has an open document, macOS asks to save. "Esquecer outros aparelhos" removes the pairing of the Mac's other devices, after a confirmation; this device stays paired. With no other devices, the row reads "Nenhum outro aparelho pareado".
+- **Desempenho.** Shows which stage is costing the video time. Three cards, Mac, Rede and iPad, show each stage's data: the Mac shows the encode p50, the network shows loss and the iPad shows the decode p50. The Mac card also has a "CPU · RAM" line with the Mac's CPU and memory use, which turns yellow from 85% CPU. Each card has a colored dot for the stage's state and, when the stage is the culprit, it is highlighted. Below comes the delay chart stacked by stage, with a guide line at 50 ms, an fps strip with red marks where there was loss, and each stage's recent average. The window is 1 min or 5 min, your choice.
+
+  When a stage crosses its limit, the panel shows the problem's title, what is happening and a tip. With no problem, it shows "Tudo certo". If more than one stage is bad, the worst one wins; on a tie, Rede comes before Mac and iPad. The limits:
+  - Mac, slow encoder: encode p50 above 33 ms or more than 2% of frames skipped (critical from 50 ms or 10%).
+  - Mac, out of CPU: CPU from 85% (critical from 95%). It only counts when the video suffers, meaning the encoder is skipping frames or fps is more than 5 below the target.
+  - Mac, out of memory: macOS memory pressure at "warning" or "critical".
+  - Network: loss above 1%, retransmits above 5% of packets, more than 1 send drop per second, or the Mac having lowered the target below 60 fps (critical with loss above 5% or retransmits above 20%).
+  - iPad: decode or display p95 above 16.7 ms, or more than 1 dropped frame per second (critical above 33 ms or 5 frames per second).
+
+  With the panel closed, the problem shows up as a pill in the top right corner of the screen ("Lento no Mac", "Mac sem CPU", "Mac sem memória", "Lento na rede" or "Lento no iPad"). It appears once the problem lasts 3 s and goes away after 3 s without one. Some tips come with a button:
+  - "Desligar Mais espaço": only when the cause is the encoder and the iPhone has "Mais espaço" on.
+  - "Ver apps no Mac": opens the app list already sorted by the cause, by Memória when memory is short and by CPU otherwise.
+  - "Abrir ajustes no Mac": shows up on network problems when AirDrop or Universal Control is on at the Mac. It opens the AirDrop & Handoff settings on the Mac screen, or Displays when only Universal Control is on. After the tap, the button turns into "Ajustes aberto na tela do Mac".
 
 ## On-screen keyboard
 
@@ -151,6 +169,19 @@ While the mic is on, the iPad uses voice processing (echo cancellation) on the s
 - **No video before auth.** The host only starts sending video after it opens the client's first encrypted message.
 - Keys live in the Keychain on both devices. Unpaired devices get a `bye` and are disconnected.
 
+## Installing
+
+On the Mac:
+
+1. Download the app zip from [github.com/adrianogl/sidepane/releases/latest](https://github.com/adrianogl/sidepane/releases/latest) and drag SidePane Host to Applications.
+2. Open the app. The first time, macOS blocks it because the app isn't notarized yet: go to System Settings › Privacy & Security and click Open Anyway.
+3. Allow Screen Recording and Accessibility (see [Permissions](#permissions)).
+4. Click the menu bar icon and "Parear iPad ou iPhone…".
+
+On the iPad or iPhone, install from Xcode (see [Building](#building) and [iPhone](#iphone)).
+
+Optional: OBS takes the iPad camera to video apps (see [iPad camera on the Mac](#ipad-camera-on-the-mac)) and BlackHole takes the microphone (see [iPad microphone on the Mac](#ipad-microphone-on-the-mac)).
+
 ## Building
 
 Requirements: Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen), macOS 15 or later on the Mac, iPadOS 18 or later on the iPad.
@@ -191,9 +222,11 @@ Both apps take launch arguments (Xcode › Scheme › Arguments, or after the bi
 | Host | `-displayChangeDelay <s>` | Delays the reply to an iPad rotation by `s` seconds, to test the 5 s deadline (debug builds only) |
 | Client | `-autoConnect <host[:port]>` | Connects to an address at launch, skipping the host list |
 | Client | `-autoAcceptPairing YES` | Accepts the pairing code without the tap (testing only) |
-| Client | `-showTelemetryHUD YES` | Opens the stream screen with the side panel open and zeroed connection values, without a host (debug builds only) |
+| Client | `-showTelemetryHUD YES` | Opens the stream screen with the side panel open and zeroed performance measurements, without a host (debug builds only) |
 | Client | `-mockHostList <folder>` | Shows four sample Macs in the list, with the PNG images from the folder, no network (debug builds only) |
 | Client | `-mockHostCount <n>` | With `-mockHostList`, shows only the first `n` Macs; `0` shows the empty list |
+| Client | `-performancePreview YES` | Opens a screen with the Desempenho section in several sample scenarios and the warning pill, without a host (debug builds only) |
+| Client | `-keyboardPreview YES` | Opens the on-screen keyboard and writes `keyboard-reference.png` and `keyboard-dictating.png` to the app's temporary folder (debug builds only) |
 
 End-to-end on one Mac, with the client in the simulator:
 
@@ -219,7 +252,7 @@ With `-networkProbe YES`, the host replaces each session's video with a network 
 ## Known issues
 
 - On macOS 27.2, a `CGVirtualDisplay` is never removed: releasing it, quitting the host, disabling it (`SLSConfigureDisplayEnabled`) and mirroring or moving it all leave the screen in place, and reconfiguration fails with error 1014. Logging out clears them. The host reuses the screen it already created for each iPad size, so turning the extra display off and on doesn't add more, but each host launch leaves one behind. Recreating one with the same serial fails. The host turns off virtual screens it isn't using and remembers the last iPad size, so it starts with the right screen.
-- With Cursor and Keyboard (Universal Control), AirDrop or AirPlay Receiver on, the iPad's Wi-Fi leaves the router's channel for AWDL and loses about 25% of packets at any rate. Turn off Cursor and Keyboard on the iPad (Settings › General › AirPlay & Continuity) and on the Mac, AirDrop on both and AirPlay Receiver on the Mac. Handoff alone doesn't affect it.
+- With Cursor and Keyboard (Universal Control), AirDrop or AirPlay Receiver on, the iPad's Wi-Fi leaves the router's channel for AWDL and loses about 25% of packets at any rate. Turn off Cursor and Keyboard on the iPad (Settings › General › AirPlay & Continuity) and on the Mac, AirDrop on both and AirPlay Receiver on the Mac. Handoff alone doesn't affect it. The side panel detects AirDrop and Universal Control on at the Mac, shows the warning in the Desempenho section and offers the "Abrir ajustes no Mac" button.
 - With "Desligar monitores durante a sessão" on in the menu (the default), the host turns the other monitors off when the iPad connects and makes the iPad screen the main display. It turns them back on when the iPad disconnects, on quit, and on SIGTERM, SIGINT or SIGHUP. If the host crashes or gets SIGKILL while the iPad is connected, the monitors stay off: open SidePane Host again (it turns them on at launch) or unplug and replug the monitor cable.
 - When the iPad rotates, macOS rearranges the windows on the iPad screen (shrinks and moves the ones that don't fit) and doesn't restore the layout when it rotates back. SidePane doesn't save window positions.
 - `CGVirtualDisplay` is a private API, so the Mac app can't go to the Mac App Store.

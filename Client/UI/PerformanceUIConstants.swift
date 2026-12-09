@@ -1,0 +1,49 @@
+import CoreGraphics
+
+enum PerformanceUIConstants {
+    static let microsecondsPerMillisecond = 1000.0
+    static let missingValue = "—"
+    static let sectionTitle = "Desempenho"
+    static let spacing: CGFloat = 10
+    static let stageSpacing: CGFloat = 4
+    static let stagePadding: CGFloat = 8
+    static let stageCornerRadius: CGFloat = 10
+    static let stageBorderWidth: CGFloat = 1.5
+    static let stageFillOpacity = 0.06
+    static let stageHotFillOpacity = 0.16
+    static let stageNameSize: CGFloat = 13
+    static let stageValueSize: CGFloat = 19
+    static let stageLabelSize: CGFloat = 11
+    static let stageRowSize: CGFloat = 11
+    static let arrowSize: CGFloat = 10
+    static let summarySize: CGFloat = 13
+    static let reasonTitleSize: CGFloat = 14
+    static let reasonTextSize: CGFloat = 13
+    static let reasonSpacing: CGFloat = 3
+    static let pillInset: CGFloat = 16
+    static let healthyTitle = "Tudo certo"
+    static let healthyDetail = "Nenhuma etapa perto do limite."
+    static let waitingDetail = "A tela do Mac está parada, sem quadros para medir."
+    static let stageDetailSize: CGFloat = 12
+    static let historyCapacity = 600
+    static let historySamplesPerSecond = 2
+    static let chartMaxPoints = 120
+    static let chartWindows = [60, 300]
+    static let chartHeight: CGFloat = 130
+    static let fpsStripHeight: CGFloat = 30
+    static let chartGuideMilliseconds = 50.0
+    static let chartMinimumMilliseconds = 100.0
+    static let chartFullFrameRate = 60.0
+    static let chartLayerOpacity = 0.85
+    static let chartLegendSize: CGFloat = 12
+    static let chartHeaderSize: CGFloat = 13
+    static let chartCurrentSamples = 6
+    static let macLayerHex: UInt32 = 0x0A84FF
+    static let networkLayerHex: UInt32 = 0xFF9F0A
+    static let deviceLayerHex: UInt32 = 0xBF5AF2
+    static let fpsLineHex: UInt32 = 0x30D158
+    static let lossMarkHex: UInt32 = 0xFF453A
+    static let chartAxisInset: CGFloat = 30
+    static let chartNowLabel = "agora"
+    static let chartLatencySuffix = " de atraso agora"
+}

@@ -31,6 +31,8 @@
 	<string>O SidePane procura o seu Mac na rede local.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O SidePane usa o microfone para mandar a sua voz para o Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>O SidePane transforma o que você dita no teclado em texto para o Mac.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

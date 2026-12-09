@@ -15,6 +15,10 @@ enum VirtualDisplaySelfTest {
             runPhone(output: output)
             return
         }
+        guard !UserDefaults.standard.bool(forKey: VirtualDisplayConstants.rotateSelfTestArgument) else {
+            runRotate(output: output)
+            return
+        }
         var lines = ["start \(onlineDisplays())"]
         let serial = UInt32(UserDefaults.standard.integer(forKey: "selfTestSerial"))
         var display = try? VirtualDisplay(mode: VirtualDisplayConstants.defaultDisplay, serialNumber: serial == 0 ? VirtualDisplay.nextSerialNumber() : serial)
@@ -68,6 +72,54 @@ enum VirtualDisplaySelfTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + VirtualDisplayConstants.phoneSelfTestPause) { step() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + VirtualDisplayConstants.phoneSelfTestPause) { step() }
+    }
+
+    private static func runRotate(output: URL) {
+        let landscape = ClientDisplay(pixelWidth: 3180, pixelHeight: 2384, scale: 2)
+        let portrait = landscape.oriented(.portrait)
+        var lines = ["start \(onlineDisplays())"]
+        guard let display = try? VirtualDisplay(mode: landscape) else {
+            try? "create failed".write(to: output, atomically: true, encoding: .utf8)
+            exit(1)
+        }
+        func attempt(_ label: String, _ target: ClientDisplay) {
+            let started = DispatchTime.now().uptimeNanoseconds
+            var failure = "none"
+            do {
+                try display.apply(target)
+            } catch {
+                failure = "\(error)"
+            }
+            let elapsed = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+            lines.append("\(label) to \(describe(target)) \(describe(display.displayID)) ms=\(elapsed) error=\(failure)")
+        }
+        let steps: [(TimeInterval, () -> Void)] = [
+            (2, { attempt("enabled", portrait) }),
+            (2, { attempt("enabled", landscape) }),
+            (2, { PhysicalDisplays.disableAll(except: display.displayID); lines.append("disabled others") }),
+            (3, { attempt("single", portrait) }),
+            (3, { lines.append("after3s \(describe(display.displayID))") }),
+            (1, { attempt("single", landscape) }),
+            (3, { lines.append("after3s \(describe(display.displayID))") }),
+            (1, { attempt("keyboard", landscape.keepingTop(fraction: 636.0 / 1192.0)) }),
+            (1, { attempt("keyboard closed", landscape) }),
+            (1, { PhysicalDisplays.enableDisabled(); lines.append("enabled others") }),
+            (3, {
+                lines.append("final \(describe(display.displayID))")
+                try? lines.joined(separator: "\n").write(to: output, atomically: true, encoding: .utf8)
+                exit(0)
+            }),
+        ]
+        var remaining = steps
+        func next() {
+            guard !remaining.isEmpty else { return }
+            let (delay, action) = remaining.removeFirst()
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                action()
+                next()
+            }
+        }
+        next()
     }
 
     private static func describe(_ mode: ClientDisplay) -> String {

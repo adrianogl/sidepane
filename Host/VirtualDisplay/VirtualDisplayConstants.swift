@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import SidePaneKit
 
 enum VirtualDisplayConstants {
@@ -8,6 +9,7 @@ enum VirtualDisplayConstants {
     static let hiDPIScale: UInt8 = 2
     static let panelScales: [UInt8] = [2, 3]
     static let phoneSelfTestArgument = "selfTestPhone"
+    static let rotateSelfTestArgument = "selfTestRotate"
     static let phoneSelfTestSwitches = 20
     static let phoneSelfTestPause: TimeInterval = 0.5
     static let refreshRate: Double = 60
@@ -17,7 +19,7 @@ enum VirtualDisplayConstants {
     static let productID: UInt32 = 0x0001
     static let firstSerialNumber: UInt32 = 0x0001
     static let serialNumberDefaultsKey = "virtualDisplaySerialNumber"
-    static let modeSettleTimeout: TimeInterval = 1
+    static let modeSettleTimeout: TimeInterval = 4
     static let modeSettlePollInterval: TimeInterval = 0.01
     static let lastDisplayModeDefaultsKey = "lastDisplayMode"
     static let disabledDisplaysDefaultsKey = "disabledPhysicalDisplays"

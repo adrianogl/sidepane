@@ -12,14 +12,6 @@ enum VideoCodec {
         }
     }
 
-    var usesLowLatencyRateControl: Bool {
-        self == .h264
-    }
-
-    var bitRateKey: CFString {
-        usesLowLatencyRateControl ? kVTCompressionPropertyKey_AverageBitRate : kVTCompressionPropertyKey_ConstantBitRate
-    }
-
     var profileLevel: CFString {
         switch self {
         case .hevc: kVTProfileLevel_HEVC_Main_AutoLevel

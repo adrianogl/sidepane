@@ -36,4 +36,20 @@ enum LaunchOptions {
         false
         #endif
     }
+
+    static var performancePreview: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: AppConstants.performancePreviewArgument)
+        #else
+        false
+        #endif
+    }
+
+    static var keyboardPreview: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: AppConstants.keyboardPreviewArgument)
+        #else
+        false
+        #endif
+    }
 }

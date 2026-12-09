@@ -54,6 +54,7 @@ final class MicStreamer: @unchecked Sendable {
         }
         ClientAudioEngine.shared.removeCapture(capture.sink)
         sender.stop()
+        MicLevelMeter.shared.reset()
     }
 
     private func inputChanged(format: AVAudioFormat, latency: TimeInterval) throws {
@@ -79,6 +80,7 @@ final class MicStreamer: @unchecked Sendable {
 
     private func drain() {
         guard let chunk = capture.drain() else { return }
+        MicLevelMeter.shared.record(chunk.samples)
         for frame in slicer.append(chunk.samples, timestamp: chunk.timestamp) {
             guard let payload = encoder.encode(frame.samples) else { continue }
             encodedBytes += payload.count

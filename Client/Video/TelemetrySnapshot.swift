@@ -4,6 +4,8 @@ struct TelemetrySnapshot: Equatable {
     var decodedFrames: Int
     var lostFrames: Int
     var droppedFrames: Int
+    var droppedFramesPerSecond: Double
+    var newlyLostFrames: Int
     var network: StageLatency
     var decode: StageLatency
     var display: StageLatency
@@ -15,6 +17,8 @@ struct TelemetrySnapshot: Equatable {
         decodedFrames: 0,
         lostFrames: 0,
         droppedFrames: 0,
+        droppedFramesPerSecond: 0,
+        newlyLostFrames: 0,
         network: .empty,
         decode: .empty,
         display: .empty,

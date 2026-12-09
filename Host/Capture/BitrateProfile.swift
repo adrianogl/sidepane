@@ -23,11 +23,7 @@ struct BitrateProfile: Equatable {
         BitrateProfile(bitRate: min(bitRate, EncoderConstants.tailscaleBitRate), frameRate: frameRate)
     }
 
-    func bitRate(at quality: QualityLadder) -> Int {
-        Int(Double(bitRate) * quality.bitRateFactor)
-    }
-
-    func frameRate(at quality: QualityLadder) -> Int32 {
-        quality.isLowest ? min(frameRate, EncoderConstants.degradedFrameRate) : frameRate
+    func target(at quality: QualityLadder, mode: VideoQualityMode) -> StreamTarget {
+        mode.target(baseBitRate: bitRate, baseFrameRate: frameRate, quality: quality)
     }
 }

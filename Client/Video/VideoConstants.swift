@@ -27,4 +27,5 @@ enum VideoConstants {
     static let outputBufferAttributes = [
         kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]() as CFDictionary
     ] as CFDictionary
+    static let recentLossWindowNanoseconds: UInt64 = 10_000_000_000
 }

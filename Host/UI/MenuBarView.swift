@@ -1,3 +1,4 @@
+import SidePaneKit
 import SwiftUI
 
 struct MenuBarView: View {
@@ -23,6 +24,14 @@ struct MenuBarView: View {
             get: { state.disablesOtherDisplays },
             set: { state.disablesOtherDisplays = $0 }
         ))
+        Picker("Qualidade do vídeo", selection: Binding(
+            get: { state.qualityMode },
+            set: { state.qualityMode = $0 }
+        )) {
+            ForEach(VideoQualityMode.allCases, id: \.self) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
         Divider()
         Group {
             if state.isCameraOn {

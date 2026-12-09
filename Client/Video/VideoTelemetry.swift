@@ -19,6 +19,9 @@ final class VideoTelemetry {
     private var snapshotMarkAt = DispatchTime.now().uptimeNanoseconds
     private var snapshotMarkDecodedFrames = 0
     private var snapshotMarkBytes = 0
+    private var snapshotMarkDroppedFrames = 0
+    private var snapshotMarkLostFrames = 0
+    private var lossMarks: [LossMark] = []
 
     func recordBytes(_ count: Int) {
         receivedBytes += count
@@ -33,6 +36,10 @@ final class VideoTelemetry {
     func recordDropped() {
         droppedFrames += 1
         sessionDroppedFrames += 1
+    }
+
+    func recordDiscardedForKeyframe() {
+        droppedFrames += 1
     }
 
     func recordKeyframeRequest() {
@@ -75,17 +82,27 @@ final class VideoTelemetry {
         snapshotMarkAt = periodStartedAt
         snapshotMarkDecodedFrames = 0
         snapshotMarkBytes = 0
+        snapshotMarkDroppedFrames = 0
+        snapshotMarkLostFrames = 0
+        lossMarks = []
     }
 
     func makeSnapshot() -> TelemetrySnapshot {
         let now = DispatchTime.now().uptimeNanoseconds
         let seconds = max(Double(now - snapshotMarkAt) / 1e9, .leastNonzeroMagnitude)
+        lossMarks.append(LossMark(at: now, decodedFrames: sessionDecodedFrames, lostFrames: sessionLostFrames))
+        while lossMarks.count > 1, now &- lossMarks[0].at > VideoConstants.recentLossWindowNanoseconds {
+            lossMarks.removeFirst()
+        }
+        let base = lossMarks[0]
         let snapshot = TelemetrySnapshot(
             framesPerSecond: Double(sessionDecodedFrames - snapshotMarkDecodedFrames) / seconds,
             megabitsPerSecond: Double(sessionBytes - snapshotMarkBytes) * 8 / seconds / 1e6,
-            decodedFrames: sessionDecodedFrames,
-            lostFrames: sessionLostFrames,
+            decodedFrames: sessionDecodedFrames - base.decodedFrames,
+            lostFrames: sessionLostFrames - base.lostFrames,
             droppedFrames: sessionDroppedFrames,
+            droppedFramesPerSecond: Double(sessionDroppedFrames - snapshotMarkDroppedFrames) / seconds,
+            newlyLostFrames: sessionLostFrames - snapshotMarkLostFrames,
             network: StageLatency(p50: networkLatencies.p50, p95: networkLatencies.p95),
             decode: StageLatency(p50: decodeDurations.p50, p95: decodeDurations.p95),
             display: StageLatency(p50: displayDurations.p50, p95: displayDurations.p95),
@@ -94,6 +111,8 @@ final class VideoTelemetry {
         snapshotMarkAt = now
         snapshotMarkDecodedFrames = sessionDecodedFrames
         snapshotMarkBytes = sessionBytes
+        snapshotMarkDroppedFrames = sessionDroppedFrames
+        snapshotMarkLostFrames = sessionLostFrames
         return snapshot
     }
 

@@ -26,6 +26,7 @@ enum NetworkConstants {
     static let congestionRecoverWindows = 3
     static let congestionTriggerWindows = 2
     static let congestionStartupWindows = 2
+    static let lossStartupGraceNanoseconds: UInt64 = 5_000_000_000
     static let systemProfilerPath = "/usr/sbin/system_profiler"
     static let systemProfilerArguments = ["SPHardwareDataType", "-json"]
     static let tailscalePaths = ["/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]

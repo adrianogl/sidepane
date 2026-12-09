@@ -4,4 +4,5 @@ public enum KeyModifier: Sendable, Equatable, CaseIterable {
     case option
     case command
     case capsLock
+    case function
 }

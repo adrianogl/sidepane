@@ -1,13 +1,18 @@
+import SidePaneKit
 import SwiftUI
 
 struct StreamPanel: View {
     let hostName: String
     @ObservedObject var model: AppModel
     @ObservedObject var telemetry: TelemetryModel
+    @ObservedObject var performance: PerformanceModel
+    @ObservedObject var hostSettings: HostSettingsModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShowingMacApps = false
+    @State private var macAppsSort = AppUsageSort.cpu
 
-    private let accent = Color(uiColor: UIColor(hex: UIConstants.accentHex))
-    private let secondary = Color(uiColor: UIColor(hex: UIConstants.secondaryTextHex))
+    let accent = Color(uiColor: UIColor(hex: UIConstants.accentHex))
+    let secondary = Color(uiColor: UIColor(hex: UIConstants.secondaryTextHex))
 
     var body: some View {
         layout
@@ -22,6 +27,9 @@ struct StreamPanel: View {
             )
             .shadow(color: .black.opacity(UIConstants.panelShadowOpacity), radius: UIConstants.panelShadowRadius, y: UIConstants.panelShadowY)
             .frame(maxWidth: UIConstants.panelWidth)
+            .sheet(isPresented: $isShowingMacApps) {
+                MacAppsSheet(hostSettings: hostSettings, initialSort: macAppsSort, onRefresh: model.requestMacApps, onQuit: model.quitMacApp)
+            }
     }
 
     @ViewBuilder
@@ -77,6 +85,8 @@ struct StreamPanel: View {
                 keyboardRow
                 if !model.device.isPhone {
                     separator
+                    toggleRow("Capa com ⌘ e ⌥ trocados", isOn: model.swapsCommandAndOption) { model.swapsCommandAndOption.toggle() }
+                    separator
                     toggleRow("Girar com o iPad", isOn: !model.locksLandscape) { model.toggleLandscapeLock() }
                 }
                 if model.device.supportsMoreSpace {
@@ -87,7 +97,7 @@ struct StreamPanel: View {
             section("Áudio e vídeo") {
                 toggleRow("Som do Mac no \(model.device.name)", isOn: model.isAudioOn) { model.toggleAudio() }
                 separator
-                toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn) { model.toggleMic() }
+                toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn, showsLevel: model.isMicOn) { model.toggleMic() }
                 separator
                 toggleRow("Câmera do \(model.device.name) no Mac", isOn: model.isCameraOn) { model.toggleCamera() }
                 if showsCameraPreview, let session = model.cameraPreviewSession {
@@ -100,8 +110,21 @@ struct StreamPanel: View {
                 }
             }
             .animation(.easeInOut(duration: UIConstants.panelAnimationDuration), value: showsCameraPreview)
-            section("Conexão") {
-                metrics
+            if let settings = hostSettings.settings {
+                section(MacSettingsUIConstants.sectionTitle) {
+                    macSettingsRows(settings)
+                }
+            }
+            section(PerformanceUIConstants.sectionTitle) {
+                PerformanceSection(
+                    snapshot: telemetry.snapshot,
+                    history: performance.history,
+                    host: performance.hostStats,
+                    diagnosis: performance.diagnosis,
+                    canReduceSpace: model.device.supportsMoreSpace && model.prefersMoreSpace,
+                    settings: hostSettings.settings,
+                    onAction: performTipAction
+                )
             }
             if fillsHeight {
                 Spacer(minLength: 0)
@@ -122,6 +145,27 @@ struct StreamPanel: View {
         }
         .padding(.vertical, UIConstants.panelVerticalPadding)
         .padding(.horizontal, UIConstants.panelHorizontalPadding)
+    }
+
+    func showMacApps() {
+        showMacApps(sortedBy: .cpu)
+    }
+
+    private func showMacApps(sortedBy sort: AppUsageSort) {
+        macAppsSort = sort
+        hostSettings.clearApps()
+        isShowingMacApps = true
+    }
+
+    private func performTipAction(_ action: PerformanceTipAction) {
+        switch action {
+        case .reduceSpace:
+            model.setPrefersMoreSpace(false)
+        case .showMacApps:
+            showMacApps(sortedBy: performance.hostStats.map { PerformanceDiagnosis.macCause($0).appsSort } ?? .cpu)
+        case let .openMacSettings(pane):
+            model.openMacSettings(pane)
+        }
     }
 
     private var showsCameraPreview: Bool {
@@ -216,17 +260,22 @@ struct StreamPanel: View {
         .buttonStyle(.plain)
     }
 
-    private func toggleRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    func toggleRow(_ title: String, isOn: Bool, showsLevel: Bool = false, action: @escaping () -> Void) -> some View {
         Toggle(isOn: Binding(get: { isOn }, set: { _ in action() })) {
-            Text(title)
-                .font(.system(size: UIConstants.panelRowFontSize))
+            HStack(spacing: UIConstants.micPillSpacing) {
+                Text(title)
+                    .font(.system(size: UIConstants.panelRowFontSize))
+                if showsLevel {
+                    MicLevelBars()
+                }
+            }
         }
         .tint(accent)
         .padding(.horizontal, UIConstants.panelRowInset)
         .frame(height: UIConstants.settingsRowHeight)
     }
 
-    private var separator: some View {
+    var separator: some View {
         Rectangle()
             .fill(.white.opacity(UIConstants.panelSeparatorOpacity))
             .frame(height: 1)
@@ -242,47 +291,6 @@ struct StreamPanel: View {
                 content()
             }
             .background(.white.opacity(UIConstants.panelGroupOpacity), in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous))
-        }
-    }
-
-    private var metrics: some View {
-        let snapshot = telemetry.snapshot
-        let hasSamples = snapshot.decodedFrames > 0
-        let latencyMilliseconds = snapshot.total.p50.map { (Double($0) / UIConstants.nanosecondsPerMillisecond).rounded() }
-        let latency = latencyMilliseconds.map { "\(Int($0)) ms" } ?? "—"
-        let framesPerSecond = snapshot.framesPerSecond.rounded()
-        let lossPercent = (snapshot.lossPercent * 10).rounded() / 10
-        let loss = lossPercent.formatted(.number.precision(.fractionLength(1))) + "%"
-        return LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: UIConstants.panelMetricSpacing, alignment: .leading), count: UIConstants.panelMetricCount),
-            alignment: .leading,
-            spacing: UIConstants.panelMetricSpacing
-        ) {
-            metric(String(format: "%.0f", framesPerSecond), label: "fps", health: hasSamples ? .frameRate(framesPerSecond) : nil)
-            metric(latency, label: "atraso", health: latencyMilliseconds.map { .latency(milliseconds: $0) })
-            metric(loss, label: "perda", health: hasSamples ? .loss(percent: lossPercent) : nil)
-        }
-        .padding(.vertical, UIConstants.panelMetricsVerticalPadding)
-        .padding(.horizontal, UIConstants.panelMetricsHorizontalPadding)
-    }
-
-    private func metric(_ value: String, label: String, health: ConnectionHealth?) -> some View {
-        VStack(alignment: .leading, spacing: UIConstants.panelMetricLabelSpacing) {
-            Text(value)
-                .font(.system(size: UIConstants.panelMetricValueSize, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            HStack(spacing: ConnectionHealthConstants.dotSpacing) {
-                if let health {
-                    Circle()
-                        .fill(health.color)
-                        .frame(width: ConnectionHealthConstants.dotSize, height: ConnectionHealthConstants.dotSize)
-                }
-                Text(label)
-                    .font(.system(size: UIConstants.panelMetricLabelSize))
-                    .foregroundStyle(secondary)
-            }
         }
     }
 }

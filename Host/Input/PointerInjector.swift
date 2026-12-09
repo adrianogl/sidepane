@@ -25,6 +25,10 @@ final class PointerInjector {
     private var pencilSampleWindowStart: UInt64 = 0
     #endif
 
+    var modifierFlags: () -> CGEventFlags = { [] } {
+        didSet { tablet.modifierFlags = modifierFlags }
+    }
+
     init(queue: DispatchQueue) {
         gestures = GestureInjector(queue: queue)
     }
@@ -237,6 +241,7 @@ final class PointerInjector {
     private func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) {
         guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
         event.setIntegerValueField(.mouseEventClickState, value: clickState)
+        event.flags = modifierFlags()
         event.post(tap: .cghidEventTap)
     }
 
@@ -251,6 +256,7 @@ final class PointerInjector {
             wheel2: wheel.x,
             wheel3: 0
         ) else { return }
+        event.flags = modifierFlags()
         event.post(tap: .cghidEventTap)
     }
 

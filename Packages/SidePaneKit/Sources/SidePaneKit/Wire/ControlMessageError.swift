@@ -16,6 +16,13 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case invalidTextLength(Int)
     case invalidBool(UInt8)
     case invalidDisplay(width: UInt16, height: UInt16, scale: UInt8)
+    case unknownQualityMode(UInt8)
+    case unknownHostSettingKind(UInt8)
+    case unknownMacSettingsPane(UInt8)
+    case unknownMemoryPressure(UInt8)
+    case tooManyApps(Int)
+    case appIconTooLarge(Int)
+    case tooManyDeviceNames(Int)
     case trailingBytes
     case frameTooLarge(Int)
 }

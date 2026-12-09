@@ -19,6 +19,11 @@ struct ControlMessageWriter {
         withUnsafeBytes(of: value.uuid) { data.append(contentsOf: $0) }
     }
 
+    mutating func write(_ value: VideoSize) {
+        write(value.width)
+        write(value.height)
+    }
+
     mutating func write(_ value: String) {
         write(Data(value.utf8))
     }

@@ -29,6 +29,7 @@ final class VideoPipeline {
         decoder.onKeyframeNeeded = { [weak self] reason in self?.requestKeyframe(reason) }
         decoder.onDisplayed = { [weak self] timing in self?.record(timing) }
         decoder.onDropped = { [weak self] in self?.telemetry.recordDropped() }
+        decoder.onDiscardedForKeyframe = { [weak self] in self?.telemetry.recordDiscardedForKeyframe() }
     }
 
     func beginSession(

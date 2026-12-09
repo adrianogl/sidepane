@@ -8,6 +8,7 @@ final class VideoDecoder {
     var onKeyframeNeeded: ((KeyframeRequestReason) -> Void)?
     var onDisplayed: ((FrameTiming) -> Void)?
     var onDropped: (() -> Void)?
+    var onDiscardedForKeyframe: (() -> Void)?
 
     private let queue: DispatchQueue
     private let renderer: AVSampleBufferVideoRenderer
@@ -52,7 +53,7 @@ final class VideoDecoder {
 
     func submit(_ frame: EncodedFrame, receivedAt: UInt64) {
         if needsKeyframe, !frame.isKeyframe {
-            onDropped?()
+            onDiscardedForKeyframe?()
             onKeyframeNeeded?(.stillWaiting)
             return
         }
@@ -62,7 +63,7 @@ final class VideoDecoder {
             return
         }
         if frame.isKeyframe {
-            pending.forEach { _ in onDropped?() }
+            pending.forEach { _ in onDiscardedForKeyframe?() }
             pending = [incoming]
             return
         }

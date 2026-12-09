@@ -10,6 +10,10 @@ public enum ProfileConstants {
     public static let recoverSampleCount = 5
     public static let minLossSampleFrames = 60
     public static let qualityBitRateFactors = [1.0, 0.6, 0.35]
+    public static let degradedFrameRate: Int32 = 30
+    public static let smoothMaxBitRate = 15_000_000
+    public static let sharpMinBitRate = 25_000_000
+    public static let sharpMaxBitRate = 40_000_000
     public static let qualityStepDownNanoseconds: UInt64 = 4_000_000_000
     public static let qualityRecoveryBaseNanoseconds: UInt64 = 10_000_000_000
     public static let qualityRecoveryMaxNanoseconds: UInt64 = 120_000_000_000

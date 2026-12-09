@@ -14,4 +14,5 @@ enum MicConstants {
     static let samplesPerMillisecond = 48.0
     static let bitsPerByte = 8.0
     static let bitsPerKilobit = 1_000.0
+    static let levelPublishInterval: UInt64 = 50_000_000
 }

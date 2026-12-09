@@ -8,4 +8,5 @@ struct SessionRequest {
     let clientNonce: Data
     let videoPort: UInt16
     let display: ClientDisplay
+    let video: VideoSize
 }

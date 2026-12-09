@@ -4,6 +4,7 @@ import Foundation
 final class TabletInjector {
     private let source = CGEventSource(stateID: .hidSystemState)
     private(set) var lastPoint = CGPoint.zero
+    var modifierFlags: () -> CGEventFlags = { [] }
 
     func enterProximity(at point: CGPoint) {
         lastPoint = point
@@ -37,6 +38,7 @@ final class TabletInjector {
         event.setDoubleValueField(.tabletEventTiltX, value: tiltX)
         event.setDoubleValueField(.tabletEventTiltY, value: tiltY)
         event.setDoubleValueField(.tabletEventRotation, value: rotation)
+        event.flags = modifierFlags()
         event.post(tap: .cghidEventTap)
     }
 

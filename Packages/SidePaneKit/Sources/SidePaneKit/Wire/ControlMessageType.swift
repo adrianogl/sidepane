@@ -32,4 +32,14 @@ enum ControlMessageType: UInt8 {
     case text = 31
     case trackpadRequest = 32
     case trackpadStatus = 33
+    case hostAppearance = 34
+    case hostStats = 35
+    case hostSettings = 36
+    case changeHostSetting = 37
+    case openMacSettings = 38
+    case appUsageRequest = 39
+    case appUsage = 40
+    case quitApp = 41
+    case forgetOtherDevices = 42
+    case appIcon = 43
 }

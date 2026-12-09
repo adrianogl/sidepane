@@ -33,6 +33,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isMicOn = false
     @Published private(set) var streamNotice: String?
     @Published private(set) var isKeyboardOpen = false
+    @Published private(set) var videoBottomInset: CGFloat = 0
+    private var keyboardInset: CGFloat = 0
     @Published private(set) var connectionPath: HostLink?
     @Published private(set) var connectedArtwork: UIImage?
     @Published private(set) var hasHardwareKeyboard = false
@@ -61,6 +63,8 @@ final class AppModel: ObservableObject {
         return forwarder
     }()
     let telemetry = TelemetryModel()
+    let performance = PerformanceModel()
+    let hostSettings = HostSettingsModel()
     private let store = HostStore()
     private let browser = HostBrowser()
     private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
@@ -103,9 +107,17 @@ final class AppModel: ObservableObject {
     private var rotationNoticeTask: Task<Void, Never>?
     private var moreSpaceBeforeResize: Bool?
     private var isObservingHardwareKeyboard = false
+    private var isObservingSoftKeyboardFrame = false
 
     private var nativeDisplay: ClientDisplay {
         ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: prefersMoreSpace)
+    }
+
+    private func displayToRequest(_ orientation: DisplayOrientation) -> ClientDisplay {
+        let full = nativeDisplay.oriented(locksToLandscape ? .landscape : orientation)
+        let screenHeight = UIScreen.main.bounds.height
+        guard keyboardInset > 0, screenHeight > keyboardInset else { return full }
+        return full.keepingTop(fraction: Double((screenHeight - keyboardInset) / screenHeight))
     }
 
     private var locksToLandscape: Bool {
@@ -116,17 +128,28 @@ final class AppModel: ObservableObject {
         identity = ClientIdentity(deviceID: store.deviceID, deviceName: UIDevice.current.model, privateKey: store.privateKey)
         display = ClientDisplay(nativeOf: UIScreen.main, prefersMoreSpace: UserDefaults.standard.bool(forKey: AppConstants.prefersMoreSpaceKey))
         pipeline = VideoPipeline(renderer: displayView.renderer, clock: clock)
+        let screen = UIScreen.main
+        EventLog.write("screen bounds=\(screen.bounds.size) scale=\(screen.scale) native=\(screen.nativeBounds.size) nativeScale=\(screen.nativeScale) mode=\(screen.currentMode.map { "\($0.size)" } ?? "-")")
         let savedMode = UserDefaults.standard.string(forKey: TrackpadUIConstants.modeKey).flatMap(TrackpadMode.init(rawValue:))
         trackpadMode = savedMode.flatMap { TrackpadMode.available(on: ClientDevice.current).contains($0) ? $0 : nil } ?? .off
-        touchInputView.onInput = { [weak self] event in self?.connection?.sendInput(event) }
-        touchInputView.onInputs = { [weak self] events in self?.connection?.sendInputs(events) }
+        touchInputView.onInput = { [weak self] event in
+            self?.noteCursorMoves([event])
+            self?.connection?.sendInput(event)
+        }
+        touchInputView.onInputs = { [weak self] events in
+            self?.noteCursorMoves(events)
+            self?.connection?.sendInputs(events)
+        }
         touchInputView.swapsCommandAndOption = swapsCommandAndOption
         touchInputView.onKey = { [weak self] usage, isDown in self?.connection?.sendKey(usage: usage, isDown: isDown) }
         touchInputView.onOrientationChange = { [weak self] orientation in self?.orientationChanged(orientation) }
-        pipeline.onSnapshot = { [weak telemetry] snapshot in
-            Task { @MainActor in telemetry?.update(snapshot) }
+        pipeline.onSnapshot = { [weak telemetry, weak performance] snapshot in
+            Task { @MainActor in
+                telemetry?.update(snapshot)
+                performance?.update(snapshot)
+            }
         }
-        telemetry.onVisibilityChange = { [pipeline] visible in pipeline.setPublishesSnapshots(visible) }
+        pipeline.setPublishesSnapshots(true)
         clipboard.onSend = { [weak self] item in self?.connection?.sendClipboard(item) }
         clipboard.onNotice = { [weak self] notice in self?.showNotice(notice) }
         browser.onChange = { [weak self] hosts in
@@ -143,6 +166,7 @@ final class AppModel: ObservableObject {
     func appeared() {
         browser.start()
         observeHardwareKeyboard()
+        observeSoftKeyboardFrame()
         guard !didHandleLaunchOptions else { return }
         didHandleLaunchOptions = true
         if LaunchOptions.showTelemetryHUD {
@@ -318,8 +342,34 @@ final class AppModel: ObservableObject {
         EventLog.write("more space \(value ? "on" : "off")")
         guard let connection, case .stream = screen else { return }
         moreSpaceBeforeResize = moreSpaceBeforeResize ?? previous
-        display = nativeDisplay.oriented(locksToLandscape ? .landscape : OrientationLock.interfaceOrientation())
+        display = displayToRequest(OrientationLock.interfaceOrientation())
         connection.requestDisplay(display)
+    }
+
+    func changeHostSetting(_ change: HostSettingChange) {
+        EventLog.write("host setting \(change)")
+        hostSettings.apply(change)
+        connection?.sendHostRequest(.changeHostSetting(change))
+    }
+
+    func openMacSettings(_ pane: MacSettingsPane) {
+        EventLog.write("open Mac settings \(pane)")
+        connection?.sendHostRequest(.openMacSettings(pane))
+    }
+
+    func requestMacApps() {
+        connection?.sendHostRequest(.appUsageRequest)
+    }
+
+    func quitMacApp(_ app: AppUsage) {
+        EventLog.write("quit Mac app \(app.name)")
+        hostSettings.removeApp(pid: app.pid)
+        connection?.sendHostRequest(.quitApp(pid: app.pid))
+    }
+
+    func forgetOtherDevices() {
+        EventLog.write("forget other devices")
+        connection?.sendHostRequest(.forgetOtherDevices)
     }
 
     func openKeyboard() {
@@ -367,6 +417,7 @@ final class AppModel: ObservableObject {
         isMicOn = false
         isAudioOn = false
         clipboard.sessionEnded()
+        hostSettings.reset()
         pipeline.stop()
         screen = .hosts
     }
@@ -404,6 +455,7 @@ final class AppModel: ObservableObject {
         switch phase {
         case .background:
             EventLog.write("app went to background, leaving session")
+            softKeyboardView.forgetModifiers()
             stopLocalProbing()
             finishRotation()
             reconnectingSince = nil
@@ -527,8 +579,9 @@ final class AppModel: ObservableObject {
             screen = .hosts
             isAutomaticAttempt = false
             startSession(ActiveSession(host: host, endpoint: sender.endpoint))
-        case let .streaming(host, address, videoSize):
+        case let .streaming(host, address, displaySize):
             EventLog.write("streaming from \(sender.endpoint)")
+            softKeyboardView.forgetModifiers()
             pairingFallback = nil
             reconnectingSince = nil
             if let session = activeSession {
@@ -539,7 +592,11 @@ final class AppModel: ObservableObject {
             connectingTargetID = nil
             failuresSinceStreaming = 0
             clipboard.sessionStarted()
-            touchInputView.videoSize = videoSize
+            applyDisplaySize(displaySize)
+            if keyboardInset > 0 {
+                display = displayToRequest(OrientationLock.interfaceOrientation())
+                connection?.requestDisplay(display)
+            }
             if let address, !address.isTailscale || store.tailscaleAddress(for: host.fingerprint) == nil {
                 store.setLastAddress(address, for: host.fingerprint)
                 rebuildTargets()
@@ -548,6 +605,7 @@ final class AppModel: ObservableObject {
             connectedArtwork = store.artwork(for: host.fingerprint)
             updateVolumeForwarding()
             sender.setPhoneTrackpadWanted(trackpadMode == .phone)
+            performance.reset()
             screen = .stream(StreamStatus(hostName: host.name, isReconnecting: false, notice: nil))
             startLocalProbing()
         case let .trackpadReady(host):
@@ -555,6 +613,16 @@ final class AppModel: ObservableObject {
             connectingTargetID = nil
             OrientationLock.setAllowsPhonePortrait(true)
             screen = .trackpad(hostName: host.name)
+        case let .hostAppearance(isDark):
+            softKeyboardView.applyHostAppearance(isDark: isDark)
+        case let .hostStats(stats):
+            performance.updateHost(stats)
+        case let .hostSettings(settings):
+            hostSettings.update(settings)
+        case let .appUsage(apps):
+            hostSettings.updateApps(apps)
+        case let .appIcon(pid, icon):
+            hostSettings.updateIcon(icon, for: pid)
         case let .trackpadStatus(connected):
             EventLog.write("phone trackpad \(connected ? "connected" : "disconnected")")
             isPhoneTrackpadConnected = connected
@@ -591,18 +659,18 @@ final class AppModel: ObservableObject {
             clipboard.apply(item)
         case let .displayChangeRequested(sequence):
             rotationStarted(sequence: sequence)
-        case let .displayChanged(sequence, videoSize):
-            rotationApplied(sequence: sequence, videoSize: videoSize)
-        case let .displayChangeRefused(_, videoSize):
+        case let .displayChanged(sequence, displaySize, videoSize):
+            rotationApplied(sequence: sequence, displaySize: displaySize, videoSize: videoSize)
+        case let .displayChangeRefused(_, displaySize):
             let revertsMoreSpace = moreSpaceBeforeResize
             finishRotation()
-            touchInputView.videoSize = videoSize
+            applyDisplaySize(displaySize)
             guard let revertsMoreSpace else {
                 showNotice(AppConstants.rotationRefusedNotice)
                 return
             }
             prefersMoreSpace = revertsMoreSpace
-            display = nativeDisplay.oriented(locksToLandscape ? .landscape : OrientationLock.interfaceOrientation())
+            display = displayToRequest(OrientationLock.interfaceOrientation())
             connection?.requestDisplay(display)
             showNotice(AppConstants.resizeRefusedNotice)
         case let .failed(failure):
@@ -690,7 +758,7 @@ final class AppModel: ObservableObject {
     }
 
     private func orientationChanged(_ orientation: DisplayOrientation) {
-        display = nativeDisplay.oriented(locksToLandscape ? .landscape : orientation)
+        display = displayToRequest(orientation)
         connection?.requestDisplay(display)
     }
 
@@ -705,6 +773,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func noteCursorMoves(_ events: [InputEvent]) {
+        guard isKeyboardOpen, events.contains(where: { AppConstants.cursorMovingInputKinds.contains($0.kind) }) else { return }
+        softKeyboardView.resetWord()
+    }
+
     private func observeHardwareKeyboard() {
         guard !isObservingHardwareKeyboard else { return }
         isObservingHardwareKeyboard = true
@@ -714,6 +787,42 @@ final class AppModel: ObservableObject {
                 MainActor.assumeIsolated { self?.hardwareKeyboardChanged() }
             }
         }
+    }
+
+    private func applyDisplaySize(_ size: CGSize) {
+        touchInputView.displaySize = size
+        let screen = UIScreen.main.bounds.size
+        let sameOrientation = (size.width > size.height) == (screen.width > screen.height)
+        guard keyboardInset > 0, sameOrientation, size.width > 0 else {
+            videoBottomInset = 0
+            return
+        }
+        let videoHeight = screen.width * size.height / size.width
+        videoBottomInset = max(0, (screen.height - videoHeight).rounded())
+    }
+
+    private func observeSoftKeyboardFrame() {
+        guard !isObservingSoftKeyboardFrame, !device.isPhone else { return }
+        isObservingSoftKeyboardFrame = true
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let isHiding = notification.name == UIResponder.keyboardWillHideNotification
+                let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                MainActor.assumeIsolated { self?.softKeyboardFrameChanged(isHiding ? nil : frame) }
+            }
+        }
+    }
+
+    private func softKeyboardFrameChanged(_ frame: CGRect?) {
+        let screenBounds = UIScreen.main.bounds
+        let covered = frame.map { max(0, screenBounds.maxY - $0.minY) } ?? 0
+        let inset = softKeyboardView.isFirstResponder && covered < screenBounds.height ? covered.rounded() : 0
+        guard abs(inset - keyboardInset) >= 1 else { return }
+        keyboardInset = inset
+        EventLog.write("keyboard inset \(Int(inset))")
+        guard let connection, case .stream = screen else { return }
+        display = displayToRequest(OrientationLock.interfaceOrientation())
+        connection.requestDisplay(display)
     }
 
     private func hardwareKeyboardChanged() {
@@ -750,10 +859,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func rotationApplied(sequence: UInt16, videoSize: CGSize) {
+    private func rotationApplied(sequence: UInt16, displaySize: CGSize, videoSize: CGSize) {
         let startedAt = rotationStartedAt ?? .now
         finishRotation()
-        touchInputView.videoSize = videoSize
+        applyDisplaySize(displaySize)
         pipeline.notifyFirstFrame(of: videoSize) {
             EventLog.write("rotation seq=\(sequence) first frame +\(Int((ContinuousClock.now - startedAt) / .milliseconds(1)))ms")
         }
@@ -848,6 +957,7 @@ final class AppModel: ObservableObject {
             reconnectingSince = nil
             connectingTargetID = nil
             activeSession = nil
+            hostSettings.reset()
             pipeline.stop()
             screen = .hosts
             alertOffersTrackpad = false
@@ -878,6 +988,7 @@ final class AppModel: ObservableObject {
         isMicOn = false
         isAudioOn = false
         clipboard.sessionEnded()
+        hostSettings.reset()
         pipeline.stop()
         screen = .hosts
         if case .busy = failure {

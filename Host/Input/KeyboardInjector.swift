@@ -57,6 +57,10 @@ final class KeyboardInjector {
         }
     }
 
+    var heldModifierFlags: CGEventFlags {
+        currentFlags().subtracting(.maskAlphaShift)
+    }
+
     func releaseAll() {
         stopRepeating()
         let held = pressed
@@ -134,6 +138,7 @@ final class KeyboardInjector {
             case .shift: flags.insert(.maskShift)
             case .option: flags.insert(.maskAlternate)
             case .command: flags.insert(.maskCommand)
+            case .function: flags.insert(.maskSecondaryFn)
             case .capsLock, nil: break
             }
         }

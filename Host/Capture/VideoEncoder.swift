@@ -14,20 +14,33 @@ final class VideoEncoder: @unchecked Sendable {
     private let lock = NSLock()
     private var keyframeRequested = true
     private var inFlight = 0
+    private var skippedFrames = 0
     private var timeline = PresentationTimeline()
     private var lastPixelBuffer: CVPixelBuffer?
     private var keyframeRequestGeneration = 0
     private let refreshQueue = DispatchQueue(label: EncoderConstants.keyframeRefreshQueueLabel, qos: .userInteractive)
 
-    init(width: Int32, height: Int32, bitRate: Int, onFrame: @escaping @Sendable (HostEncodedFrame) -> Void) throws {
+    let usesLowLatencyRateControl: Bool
+    private let usesAverageBitRate: Bool
+    private let limitsDataRate: Bool
+    private let maxFramesInFlight: Int
+
+    init(
+        width: Int32,
+        height: Int32,
+        bitRate: Int,
+        options: VideoEncoderOptions = .standard,
+        onFrame: @escaping @Sendable (HostEncodedFrame) -> Void
+    ) throws {
         self.onFrame = onFrame
+        maxFramesInFlight = options.maxFramesInFlight
         var created: (VTCompressionSession, VideoCodec)?
         var lastStatus: OSStatus = noErr
-        for codec in [VideoCodec.hevc, .h264] {
+        for codec in options.codecs {
             var specification: [CFString: Any] = [
                 kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
             ]
-            if codec.usesLowLatencyRateControl {
+            if options.lowLatencyCodecs.contains(codec) {
                 specification[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true
             }
             var session: VTCompressionSession?
@@ -51,6 +64,9 @@ final class VideoEncoder: @unchecked Sendable {
         guard let created else { throw VideoEncoderError.sessionCreationFailed(lastStatus) }
         session = created.0
         codec = created.1
+        usesLowLatencyRateControl = options.lowLatencyCodecs.contains(created.1)
+        usesAverageBitRate = usesLowLatencyRateControl || options.averageBitRateCodecs.contains(created.1)
+        limitsDataRate = options.limitsDataRate
         configure(bitRate: bitRate)
         VTCompressionSessionPrepareToEncodeFrames(session)
     }
@@ -67,6 +83,10 @@ final class VideoEncoder: @unchecked Sendable {
             return keyframeRequestGeneration
         }
         scheduleKeyframeRefresh(generation: generation, attempt: 1)
+    }
+
+    var skippedFrameCount: Int {
+        lock.withLock { skippedFrames }
     }
 
     func forgetLastFrame() {
@@ -91,7 +111,10 @@ final class VideoEncoder: @unchecked Sendable {
     }
 
     func setBitRate(_ bitRate: Int) {
-        VTSessionSetProperty(session, key: codec.bitRateKey, value: bitRate as CFNumber)
+        VTSessionSetProperty(session, key: bitRateKey, value: bitRate as CFNumber)
+        if limitsDataRate {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: Self.dataRateLimits(bitRate: bitRate))
+        }
     }
 
     func setFrameRate(_ frameRate: Int32) {
@@ -101,7 +124,10 @@ final class VideoEncoder: @unchecked Sendable {
     @discardableResult
     func encode(_ pixelBuffer: CVPixelBuffer, captureTimestamp: UInt64) -> Bool {
         let accepted: (forceKeyframe: Bool, presentationTime: CMTime)? = lock.withLock {
-            guard inFlight < EncoderConstants.maxFramesInFlight else { return nil }
+            guard inFlight < maxFramesInFlight else {
+                skippedFrames += 1
+                return nil
+            }
             inFlight += 1
             lastPixelBuffer = pixelBuffer
             defer { keyframeRequested = false }
@@ -143,21 +169,33 @@ final class VideoEncoder: @unchecked Sendable {
     }
 
     private func configure(bitRate: Int) {
-        let properties: [CFString: Any] = [
+        var properties: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ExpectedFrameRate: EncoderConstants.frameRate,
-            codec.bitRateKey: bitRate,
+            bitRateKey: bitRate,
             kVTCompressionPropertyKey_MaxKeyFrameInterval: EncoderConstants.keyFrameIntervalFrames,
             kVTCompressionPropertyKey_MaximizePowerEfficiency: false,
             kVTCompressionPropertyKey_ProfileLevel: codec.profileLevel
         ]
+        if limitsDataRate {
+            properties[kVTCompressionPropertyKey_DataRateLimits] = Self.dataRateLimits(bitRate: bitRate)
+        }
         for (key, value) in properties {
             let status = VTSessionSetProperty(session, key: key, value: value as CFTypeRef)
             if status != noErr {
                 NSLog("SidePane: encoder property %@ rejected (%d)", key as String, status)
             }
         }
+    }
+
+    private static func dataRateLimits(bitRate: Int) -> CFArray {
+        let bytesPerWindow = Double(bitRate) / 8 * EncoderConstants.dataRateLimitWindow * EncoderConstants.dataRateLimitHeadroom
+        return [bytesPerWindow, EncoderConstants.dataRateLimitWindow] as CFArray
+    }
+
+    private var bitRateKey: CFString {
+        usesAverageBitRate ? kVTCompressionPropertyKey_AverageBitRate : kVTCompressionPropertyKey_ConstantBitRate
     }
 
     private static func isKeyframe(_ sampleBuffer: CMSampleBuffer) -> Bool {

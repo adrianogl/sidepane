@@ -1,6 +1,7 @@
 import Foundation
 
 enum HostUIConstants {
+    static let encoderBenchmarkArgument = "encoderBenchmark"
     static let listenerFailedMessage = "O iPad e o iPhone não conseguem achar este Mac. Feche outros SidePane abertos e tente de novo."
     static let pairingWindowID = "pairing"
     static let pairingWindowTitle = "Parear iPad ou iPhone"
@@ -15,6 +16,7 @@ enum HostUIConstants {
     static let restoringSignals: [Int32] = [SIGTERM, SIGINT, SIGHUP]
     static let takeOverRetryDelays: [TimeInterval] = [1, 3]
     static let disablesOtherDisplaysDefaultsKey = "disablesOtherDisplays"
+    static let qualityModeDefaultsKey = "videoQualityMode"
     static let pairingCodeFontSize: CGFloat = 56
     static let pairingCodeTracking: CGFloat = 6
     static let pairingWindowWidth: CGFloat = 360

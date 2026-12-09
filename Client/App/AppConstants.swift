@@ -1,9 +1,13 @@
+import SidePaneKit
+
 enum AppConstants {
     static let autoConnectArgument = "autoConnect"
     static let autoAcceptPairingArgument = "autoAcceptPairing"
     static let showTelemetryHUDArgument = "showTelemetryHUD"
     static let mockHostListArgument = "mockHostList"
     static let mockHostCountArgument = "mockHostCount"
+    static let keyboardPreviewArgument = "keyboardPreview"
+    static let performancePreviewArgument = "performancePreview"
     static let swapsCommandAndOptionKey = "swapsCommandAndOption"
     static let audioEnabledKey = "audioEnabled"
     static let locksLandscapeKey = "locksLandscape"
@@ -18,6 +22,9 @@ enum AppConstants {
     static let rotatingNotice = "Girando a tela do Mac…"
     static let rotationRefusedNotice = "Não deu para girar a tela do Mac."
     static let eventLogFileName = "events.log"
+    static let cursorMovingInputKinds: Set<InputEvent.Kind> = [
+        .touchDown, .secondaryClick, .pencilDown, .pointerDown, .pointerSecondaryClick,
+    ]
     static let debugHostName = "SidePane"
     static let autoConnectSeconds = 3.0
 }

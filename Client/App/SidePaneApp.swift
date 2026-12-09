@@ -6,7 +6,13 @@ struct SidePaneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MainView()
+            if LaunchOptions.keyboardPreview {
+                KeyboardPreview()
+            } else if LaunchOptions.performancePreview {
+                PerformancePreview()
+            } else {
+                MainView()
+            }
         }
     }
 }

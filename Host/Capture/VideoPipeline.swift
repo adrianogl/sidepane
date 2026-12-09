@@ -9,6 +9,10 @@ final class VideoPipeline: @unchecked Sendable {
     private var lifecycle: Task<Void, Never>?
     private var isRunning = false
 
+    var videoSize: VideoSize {
+        VideoSize(width: UInt16(clamping: source.pixelWidth), height: UInt16(clamping: source.pixelHeight))
+    }
+
     init(source: VideoSource, onFrame: @escaping @Sendable (HostEncodedFrame) -> Void) throws {
         self.source = source
         encoder = try VideoEncoder(
@@ -43,9 +47,10 @@ final class VideoPipeline: @unchecked Sendable {
         }
     }
 
-    func apply(profile: BitrateProfile, quality: QualityLadder = QualityLadder()) {
-        let frameRate = profile.frameRate(at: quality)
-        encoder.setBitRate(profile.bitRate(at: quality))
+    func apply(profile: BitrateProfile, quality: QualityLadder = QualityLadder(), mode: VideoQualityMode) {
+        let target = profile.target(at: quality, mode: mode)
+        let frameRate = target.frameRate
+        encoder.setBitRate(target.bitRate)
         encoder.setFrameRate(frameRate)
         let source = source
         lock.withLock {
@@ -55,6 +60,10 @@ final class VideoPipeline: @unchecked Sendable {
                 await source.setFrameRate(frameRate)
             }
         }
+    }
+
+    var encoderSkippedFrames: Int {
+        encoder.skippedFrameCount
     }
 
     func requestKeyframe() {

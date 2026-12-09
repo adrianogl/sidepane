@@ -79,6 +79,26 @@ private let sampleMessages: [ControlMessage] = [
     .text("a"),
     .text("Olá, ção 🇧🇷"),
     .text(String(repeating: "x", count: ControlConstants.maxTextByteCount)),
+    .hostSettings(HostSettings(silencesDisplays: true, sharesClipboard: false, quality: .auto, isAirDropOn: false, isUniversalControlOn: true, otherDeviceNames: ["iPhone", "iPad mini"])),
+    .hostSettings(HostSettings(silencesDisplays: false, sharesClipboard: true, quality: .sharp, isAirDropOn: true, isUniversalControlOn: false, otherDeviceNames: [])),
+    .changeHostSetting(.silencesDisplays(true)),
+    .changeHostSetting(.sharesClipboard(false)),
+    .changeHostSetting(.quality(.smooth)),
+    .changeHostSetting(.quality(.sharp)),
+    .openMacSettings(.airDrop),
+    .openMacSettings(.displays),
+    .appUsageRequest,
+    .appUsage([]),
+    .appUsage([
+        AppUsage(pid: 812, name: "Google Chrome", cpuPercent: 148.5, memoryBytes: 3_200_000_000),
+        AppUsage(pid: .max, name: "Xcode", cpuPercent: 0, memoryBytes: .max),
+    ]),
+    .appIcon(pid: 812, icon: Data(repeating: 1, count: ControlConstants.maxAppIconByteCount)),
+    .appIcon(pid: -1, icon: Data()),
+    .quitApp(pid: 812),
+    .quitApp(pid: -1),
+    .forgetOtherDevices,
+    .hostStats(HostStreamStats(framesPerSecond: 59.5, targetFrameRate: 60, targetBitRate: 40_000_000, encodeP50Micros: 9_000, encodeP95Micros: 14_000, encoderSkipsPerSecond: 0, retransmitPercent: 1.5, sendDropsPerSecond: 0, macCPUPercent: 97.5, memoryUsedBytes: 22 << 30, memoryTotalBytes: 24 << 30, memoryPressure: .critical)),
 ]
 
 @Suite struct ControlMessageTests {
@@ -235,19 +255,20 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func displayMessagesUseTypesTwentySixAndTwentySeven() {
         let portrait = ClientDisplay(pixelWidth: 2048, pixelHeight: 2732, scale: 2)
-        #expect(ControlMessage.displayChange(sequence: 0x0102, display: portrait).encoded() == Data([0x1A, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC, 0x02]))
-        #expect(ControlMessage.displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732).encoded() == Data([0x1B, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC]))
+        #expect(ControlMessage.displayChange(sequence: 0x0102, display: portrait).encoded() == Data([0x1A, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC, 0x02, 0x00, 0x00, 0x00, 0x00]))
+        #expect(ControlMessage.displayChanged(sequence: 0x0102, displayWidth: 2048, displayHeight: 2732, video: portrait.streamSize).encoded()
+            == Data([0x1B, 0x01, 0x02, 0x08, 0x00, 0x0A, 0xAC, 0x08, 0x00, 0x0A, 0xAC]))
     }
 
     @Test func phoneScaleChangeBytesMatchProtocolExamples() {
         let phoneMoreSpace = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 2)
         let phoneDefault = ClientDisplay(pixelWidth: 2868, pixelHeight: 1320, scale: 3)
-        #expect(ControlMessage.displayChange(sequence: 1, display: phoneMoreSpace).encoded() == Data([0x1A, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28, 0x02]))
-        #expect(ControlMessage.displayChanged(sequence: 1, displayWidth: phoneMoreSpace.streamWidth, displayHeight: phoneMoreSpace.streamHeight).encoded()
-            == Data([0x1B, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28]))
-        #expect(ControlMessage.displayChange(sequence: 2, display: phoneDefault).encoded() == Data([0x1A, 0x00, 0x02, 0x0B, 0x34, 0x05, 0x28, 0x03]))
-        #expect(ControlMessage.displayChanged(sequence: 2, displayWidth: phoneDefault.streamWidth, displayHeight: phoneDefault.streamHeight).encoded()
-            == Data([0x1B, 0x00, 0x02, 0x07, 0x78, 0x03, 0x70]))
+        #expect(ControlMessage.displayChange(sequence: 1, display: phoneMoreSpace).encoded() == Data([0x1A, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28, 0x02, 0x00, 0x00, 0x00, 0x00]))
+        #expect(ControlMessage.displayChanged(sequence: 1, displayWidth: phoneMoreSpace.streamWidth, displayHeight: phoneMoreSpace.streamHeight, video: phoneMoreSpace.streamSize).encoded()
+            == Data([0x1B, 0x00, 0x01, 0x0B, 0x34, 0x05, 0x28, 0x0B, 0x34, 0x05, 0x28]))
+        #expect(ControlMessage.displayChange(sequence: 2, display: phoneDefault).encoded() == Data([0x1A, 0x00, 0x02, 0x0B, 0x34, 0x05, 0x28, 0x03, 0x00, 0x00, 0x00, 0x00]))
+        #expect(ControlMessage.displayChanged(sequence: 2, displayWidth: phoneDefault.streamWidth, displayHeight: phoneDefault.streamHeight, video: phoneDefault.streamSize).encoded()
+            == Data([0x1B, 0x00, 0x02, 0x07, 0x78, 0x03, 0x70, 0x07, 0x78, 0x03, 0x70]))
     }
 
     @Test func truncatedDisplayChangeThrowsTruncated() {
@@ -343,8 +364,55 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.text("a").encoded() + Data([0])) }
     }
 
-    @Test func typeAfterTrackpadStatusIsUnknown() {
-        #expect(throws: ControlMessageError.unknownType(34)) { try ControlMessage(decoding: Data([34])) }
+    @Test func typeAfterForgetOtherDevicesIsUnknown() {
+        #expect(throws: ControlMessageError.unknownType(44)) { try ControlMessage(decoding: Data([44])) }
+    }
+
+    @Test func newMessagesUseTheirTypeNumbers() {
+        #expect(ControlMessage.changeHostSetting(.quality(.smooth)).encoded() == Data([37, 2, 1]))
+        #expect(ControlMessage.openMacSettings(.displays).encoded() == Data([38, 1]))
+        #expect(ControlMessage.appUsageRequest.encoded() == Data([39]))
+        #expect(ControlMessage.quitApp(pid: 0x0102_0304).encoded() == Data([41, 1, 2, 3, 4]))
+        #expect(ControlMessage.forgetOtherDevices.encoded() == Data([42]))
+    }
+
+    @Test func unknownQualityModeThrows() {
+        #expect(throws: ControlMessageError.unknownQualityMode(3)) { try ControlMessage(decoding: Data([37, 2, 3])) }
+    }
+
+    @Test func unknownHostSettingKindThrows() {
+        #expect(throws: ControlMessageError.unknownHostSettingKind(9)) { try ControlMessage(decoding: Data([37, 9, 0])) }
+    }
+
+    @Test func unknownMacSettingsPaneThrows() {
+        #expect(throws: ControlMessageError.unknownMacSettingsPane(2)) { try ControlMessage(decoding: Data([38, 2])) }
+    }
+
+    @Test func tooManyAppsThrows() {
+        let count = UInt8(ControlConstants.maxAppUsageCount + 1)
+        #expect(throws: ControlMessageError.tooManyApps(Int(count))) { try ControlMessage(decoding: Data([40, count])) }
+    }
+
+    @Test func appIconOverLimitThrows() {
+        let size = ControlConstants.maxAppIconByteCount + 1
+        let encoded = ControlMessage.appIcon(pid: 1, icon: Data(repeating: 0, count: size)).encoded()
+        #expect(throws: ControlMessageError.appIconTooLarge(size)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func tooManyDeviceNamesThrows() {
+        let count = UInt8(ControlConstants.maxOtherDeviceNames + 1)
+        #expect(throws: ControlMessageError.tooManyDeviceNames(Int(count))) { try ControlMessage(decoding: Data([36, 0, 0, 0, 0, 0, count])) }
+    }
+
+    @Test func hostSettingsWithInvalidBoolThrows() {
+        #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: Data([36, 2, 0, 0, 0, 0, 0])) }
+    }
+
+    @Test func fullAppUsageFitsInOneFrame() {
+        let apps = (0..<ControlConstants.maxAppUsageCount).map {
+            AppUsage(pid: Int32($0), name: String(repeating: "🙂", count: ControlConstants.maxAppNameByteCount / 4), cpuPercent: 100, memoryBytes: .max)
+        }
+        #expect(ControlMessage.appUsage(apps).encoded().count + SessionCipher.overhead <= ControlConstants.maxFrameLength)
     }
 
     @Test func invalidBoolThrows() {
@@ -373,39 +441,39 @@ private let sampleMessages: [ControlMessage] = [
 
     @Test func helloCarriesDisplayAfterVideoPort() {
         let encoded = ControlMessage.hello(protocolVersion: 3, deviceID: UUID(), deviceName: "", clientNonce: Data(), videoPort: 0x0102, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
-        #expect(encoded.suffix(9) == Data([0x01, 0x02, 0x0A, 0xAC, 0x08, 0x00, 0x02, 0x00, 0x00]))
+        #expect(encoded.suffix(13) == Data([0x01, 0x02, 0x0A, 0xAC, 0x08, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]))
     }
 
     @Test(arguments: [false, true])
     func helloCarriesAutomaticFlagAfterDisplay(_ isAutomatic: Bool) throws {
         let message = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPhone", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: isAutomatic, role: .screen)
         let encoded = message.encoded()
-        #expect(encoded[encoded.count - 2] == (isAutomatic ? 1 : 0))
+        #expect(encoded[encoded.count - 6] == (isAutomatic ? 1 : 0))
         #expect(try ControlMessage(decoding: encoded) == message)
     }
 
     @Test func helloWithInvalidAutomaticFlagThrows() {
         var encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: true, role: .screen).encoded()
-        encoded[encoded.count - 2] = 2
+        encoded[encoded.count - 6] = 2
         #expect(throws: ControlMessageError.invalidBool(2)) { try ControlMessage(decoding: encoded) }
     }
 
     @Test func helloWithoutAutomaticFlagIsTruncated() {
         let encoded = ControlMessage.hello(protocolVersion: 17, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
-        #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: encoded.dropLast()) }
+        #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: encoded.dropLast(6)) }
     }
 
     @Test(arguments: SessionRole.allCases)
-    func helloCarriesRoleLast(_ role: SessionRole) throws {
+    func helloCarriesRoleBeforeVideoSize(_ role: SessionRole) throws {
         let message = ControlMessage.hello(protocolVersion: 18, deviceID: UUID(), deviceName: "iPhone", clientNonce: Data(), videoPort: 0, display: ipadAir13, isAutomatic: true, role: role)
         let encoded = message.encoded()
-        #expect(encoded.last == role.rawValue)
+        #expect(encoded[encoded.count - 5] == role.rawValue)
         #expect(try ControlMessage(decoding: encoded) == message)
     }
 
     @Test func helloWithUnknownRoleThrows() {
         var encoded = ControlMessage.hello(protocolVersion: 18, deviceID: UUID(), deviceName: "iPad", clientNonce: Data(), videoPort: 9, display: ipadAir13, isAutomatic: false, role: .screen).encoded()
-        encoded[encoded.count - 1] = 9
+        encoded[encoded.count - 5] = 9
         #expect(throws: ControlMessageError.unknownSessionRole(9)) { try ControlMessage(decoding: encoded) }
     }
 
@@ -420,6 +488,8 @@ private let sampleMessages: [ControlMessage] = [
         #expect(ControlMessage.trackpadStatus(connected: false).encoded() == Data([33, 0]))
         #expect(try ControlMessage(decoding: Data([32, 0])) == .trackpadRequest(enabled: false))
         #expect(try ControlMessage(decoding: Data([33, 1])) == .trackpadStatus(connected: true))
+        #expect(ControlMessage.hostAppearance(isDark: true).encoded() == Data([34, 1]))
+        #expect(try ControlMessage(decoding: Data([34, 0])) == .hostAppearance(isDark: false))
     }
 
     @Test func busyByeCarriesDeviceName() throws {

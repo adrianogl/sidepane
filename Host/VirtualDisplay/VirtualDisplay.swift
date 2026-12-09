@@ -47,7 +47,14 @@ final class VirtualDisplay {
     }
 
     func supports(_ target: ClientDisplay) -> Bool {
-        modes.contains(target)
+        modes.contains(target) || isTopOfPanel(target)
+    }
+
+    func isTopOfPanel(_ target: ClientDisplay) -> Bool {
+        guard target.isValid else { return false }
+        return modes.contains { full in
+            full.scale == target.scale && full.pixelWidth == target.pixelWidth && target.pixelHeight < full.pixelHeight
+        }
     }
 
     func apply(_ target: ClientDisplay) throws {
@@ -76,7 +83,7 @@ final class VirtualDisplay {
         let deadline = Date().addingTimeInterval(VirtualDisplayConstants.modeSettleTimeout)
         while !isShowing(target) {
             guard Date() < deadline else { throw VirtualDisplayError.modeNotApplied }
-            Thread.sleep(forTimeInterval: VirtualDisplayConstants.modeSettlePollInterval)
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(VirtualDisplayConstants.modeSettlePollInterval))
         }
     }
 

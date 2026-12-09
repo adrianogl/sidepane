@@ -5,11 +5,12 @@ enum EncoderConstants {
     static let frameRate: Int32 = 60
     static let lanBitRate = 40_000_000
     static let tailscaleBitRate = 12_000_000
-    static let degradedFrameRate: Int32 = 30
     static let keyFrameIntervalFrames = 60 * 60 * 60
     static let captureQueueDepth = 5
     static let captureIntervalPercentOfFrame: Int32 = 90
     static let maxFramesInFlight = 2
+    static let dataRateLimitWindow = 1.0
+    static let dataRateLimitHeadroom = 1.5
     static let pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     static let annexBStartCode: [UInt8] = [0, 0, 0, 1]
     static let avccLengthSize = 4

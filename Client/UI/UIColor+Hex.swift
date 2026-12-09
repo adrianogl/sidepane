@@ -10,3 +10,11 @@ extension UIColor {
         )
     }
 }
+
+extension UIColor {
+    convenience init(_ themed: ThemedHex) {
+        self.init { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? themed.dark : themed.light)
+        }
+    }
+}

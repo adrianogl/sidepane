@@ -8,7 +8,7 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     var onInputs: (([InputEvent]) -> Void)?
     var onKey: ((UInt16, Bool) -> Void)?
     var onOrientationChange: ((DisplayOrientation) -> Void)?
-    var videoSize = CGSize.zero
+    var displaySize = CGSize.zero
     var isInputSuspended = false {
         didSet {
             guard isInputSuspended, !oldValue else { return }
@@ -45,8 +45,8 @@ final class TouchInputView: UIView, UIPointerInteractionDelegate, UIGestureRecog
     private var directTransformKind: InputEvent.Kind?
 
     private var videoRect: CGRect {
-        guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
-        return AVMakeRect(aspectRatio: videoSize, insideRect: bounds)
+        guard displaySize.width > 0, displaySize.height > 0 else { return bounds }
+        return AVMakeRect(aspectRatio: displaySize, insideRect: bounds)
     }
 
     override init(frame: CGRect) {

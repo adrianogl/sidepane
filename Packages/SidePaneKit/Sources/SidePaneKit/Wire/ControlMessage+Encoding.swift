@@ -21,7 +21,7 @@ extension ControlMessage {
         case let .pairConfirm(accepted):
             writer.write(ControlMessageType.pairConfirm.rawValue)
             writer.write(accepted)
-        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role):
+        case let .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role, video):
             writer.write(ControlMessageType.hello.rawValue)
             writer.write(protocolVersion)
             writer.write(deviceID)
@@ -33,12 +33,14 @@ extension ControlMessage {
             writer.write(display.scale)
             writer.write(isAutomatic)
             writer.write(role.rawValue)
-        case let .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight):
+            writer.write(video)
+        case let .helloAck(hostNonce, hostFingerprint, displayWidth, displayHeight, video):
             writer.write(ControlMessageType.helloAck.rawValue)
             writer.write(hostNonce)
             writer.write(hostFingerprint)
             writer.write(displayWidth)
             writer.write(displayHeight)
+            writer.write(video)
         case let .ping(clientTime):
             writer.write(ControlMessageType.ping.rawValue)
             writer.write(clientTime)
@@ -121,17 +123,19 @@ extension ControlMessage {
         case let .clipboardSync(enabled):
             writer.write(ControlMessageType.clipboardSync.rawValue)
             writer.write(enabled)
-        case let .displayChange(sequence, display):
+        case let .displayChange(sequence, display, video):
             writer.write(ControlMessageType.displayChange.rawValue)
             writer.write(sequence)
             writer.write(display.pixelWidth)
             writer.write(display.pixelHeight)
             writer.write(display.scale)
-        case let .displayChanged(sequence, displayWidth, displayHeight):
+            writer.write(video)
+        case let .displayChanged(sequence, displayWidth, displayHeight, video):
             writer.write(ControlMessageType.displayChanged.rawValue)
             writer.write(sequence)
             writer.write(displayWidth)
             writer.write(displayHeight)
+            writer.write(video)
         case let .micOn(port):
             writer.write(ControlMessageType.micOn.rawValue)
             writer.write(port)
@@ -150,6 +154,70 @@ extension ControlMessage {
         case let .trackpadStatus(connected):
             writer.write(ControlMessageType.trackpadStatus.rawValue)
             writer.write(connected)
+        case let .hostAppearance(isDark):
+            writer.write(ControlMessageType.hostAppearance.rawValue)
+            writer.write(isDark)
+        case let .hostStats(stats):
+            writer.write(ControlMessageType.hostStats.rawValue)
+            writer.write(stats.framesPerSecond)
+            writer.write(stats.targetFrameRate)
+            writer.write(stats.targetBitRate)
+            writer.write(stats.encodeP50Micros)
+            writer.write(stats.encodeP95Micros)
+            writer.write(stats.encoderSkipsPerSecond)
+            writer.write(stats.retransmitPercent)
+            writer.write(stats.sendDropsPerSecond)
+            writer.write(stats.macCPUPercent)
+            writer.write(stats.memoryUsedBytes)
+            writer.write(stats.memoryTotalBytes)
+            writer.write(stats.memoryPressure.rawValue)
+        case let .hostSettings(settings):
+            writer.write(ControlMessageType.hostSettings.rawValue)
+            writer.write(settings.silencesDisplays)
+            writer.write(settings.sharesClipboard)
+            writer.write(settings.quality.rawValue)
+            writer.write(settings.isAirDropOn)
+            writer.write(settings.isUniversalControlOn)
+            writer.write(UInt8(settings.otherDeviceNames.count))
+            for name in settings.otherDeviceNames {
+                writer.write(name)
+            }
+        case let .changeHostSetting(change):
+            writer.write(ControlMessageType.changeHostSetting.rawValue)
+            switch change {
+            case let .silencesDisplays(enabled):
+                writer.write(HostSettingKind.silencesDisplays.rawValue)
+                writer.write(enabled)
+            case let .sharesClipboard(enabled):
+                writer.write(HostSettingKind.sharesClipboard.rawValue)
+                writer.write(enabled)
+            case let .quality(mode):
+                writer.write(HostSettingKind.quality.rawValue)
+                writer.write(mode.rawValue)
+            }
+        case let .openMacSettings(pane):
+            writer.write(ControlMessageType.openMacSettings.rawValue)
+            writer.write(pane.rawValue)
+        case .appUsageRequest:
+            writer.write(ControlMessageType.appUsageRequest.rawValue)
+        case let .appUsage(apps):
+            writer.write(ControlMessageType.appUsage.rawValue)
+            writer.write(UInt8(apps.count))
+            for app in apps {
+                writer.write(app.pid)
+                writer.write(app.name)
+                writer.write(app.cpuPercent)
+                writer.write(app.memoryBytes)
+            }
+        case let .appIcon(pid, icon):
+            writer.write(ControlMessageType.appIcon.rawValue)
+            writer.write(pid)
+            writer.write(icon)
+        case let .quitApp(pid):
+            writer.write(ControlMessageType.quitApp.rawValue)
+            writer.write(pid)
+        case .forgetOtherDevices:
+            writer.write(ControlMessageType.forgetOtherDevices.rawValue)
         }
         return writer.data
     }
@@ -186,10 +254,17 @@ extension ControlMessage {
                 videoPort: reader.read(),
                 display: decodeClientDisplay(from: &reader),
                 isAutomatic: reader.readBool(),
-                role: decodeSessionRole(from: &reader)
+                role: decodeSessionRole(from: &reader),
+                video: decodeVideoSize(from: &reader)
             )
         case .helloAck:
-            return try .helloAck(hostNonce: reader.readData(), hostFingerprint: reader.readString(), displayWidth: reader.read(), displayHeight: reader.read())
+            return try .helloAck(
+                hostNonce: reader.readData(),
+                hostFingerprint: reader.readString(),
+                displayWidth: reader.read(),
+                displayHeight: reader.read(),
+                video: decodeVideoSize(from: &reader)
+            )
         case .ping:
             return try .ping(clientTime: reader.read())
         case .pong:
@@ -242,9 +317,9 @@ extension ControlMessage {
         case .clipboardSync:
             return try .clipboardSync(enabled: reader.readBool())
         case .displayChange:
-            return try .displayChange(sequence: reader.read(), display: decodeClientDisplay(from: &reader))
+            return try .displayChange(sequence: reader.read(), display: decodeClientDisplay(from: &reader), video: decodeVideoSize(from: &reader))
         case .displayChanged:
-            return try .displayChanged(sequence: reader.read(), displayWidth: reader.read(), displayHeight: reader.read())
+            return try .displayChanged(sequence: reader.read(), displayWidth: reader.read(), displayHeight: reader.read(), video: decodeVideoSize(from: &reader))
         case .micOn:
             return try .micOn(port: reader.read())
         case .micOff:
@@ -264,6 +339,107 @@ extension ControlMessage {
             return try .trackpadRequest(enabled: reader.readBool())
         case .trackpadStatus:
             return try .trackpadStatus(connected: reader.readBool())
+        case .hostAppearance:
+            return try .hostAppearance(isDark: reader.readBool())
+        case .hostStats:
+            let framesPerSecond = try reader.readFloat()
+            let targetFrameRate: UInt8 = try reader.read()
+            let targetBitRate: UInt32 = try reader.read()
+            let encodeP50Micros: UInt32 = try reader.read()
+            let encodeP95Micros: UInt32 = try reader.read()
+            let encoderSkipsPerSecond = try reader.readFloat()
+            let retransmitPercent = try reader.readFloat()
+            let sendDropsPerSecond = try reader.readFloat()
+            let macCPUPercent = try reader.readFloat()
+            let memoryUsedBytes: UInt64 = try reader.read()
+            let memoryTotalBytes: UInt64 = try reader.read()
+            let rawPressure: UInt8 = try reader.read()
+            guard let memoryPressure = MacMemoryPressure(rawValue: rawPressure) else { throw ControlMessageError.unknownMemoryPressure(rawPressure) }
+            return .hostStats(HostStreamStats(
+                framesPerSecond: framesPerSecond,
+                targetFrameRate: targetFrameRate,
+                targetBitRate: targetBitRate,
+                encodeP50Micros: encodeP50Micros,
+                encodeP95Micros: encodeP95Micros,
+                encoderSkipsPerSecond: encoderSkipsPerSecond,
+                retransmitPercent: retransmitPercent,
+                sendDropsPerSecond: sendDropsPerSecond,
+                macCPUPercent: macCPUPercent,
+                memoryUsedBytes: memoryUsedBytes,
+                memoryTotalBytes: memoryTotalBytes,
+                memoryPressure: memoryPressure
+            ))
+        case .hostSettings:
+            return try .hostSettings(decodeHostSettings(from: &reader))
+        case .changeHostSetting:
+            return try .changeHostSetting(decodeHostSettingChange(from: &reader))
+        case .openMacSettings:
+            let rawPane: UInt8 = try reader.read()
+            guard let pane = MacSettingsPane(rawValue: rawPane) else { throw ControlMessageError.unknownMacSettingsPane(rawPane) }
+            return .openMacSettings(pane)
+        case .appUsageRequest:
+            return .appUsageRequest
+        case .appUsage:
+            return try .appUsage(decodeAppUsage(from: &reader))
+        case .appIcon:
+            let pid: Int32 = try reader.read()
+            let icon = try reader.readData()
+            guard icon.count <= ControlConstants.maxAppIconByteCount else { throw ControlMessageError.appIconTooLarge(icon.count) }
+            return .appIcon(pid: pid, icon: icon)
+        case .quitApp:
+            return try .quitApp(pid: reader.read())
+        case .forgetOtherDevices:
+            return .forgetOtherDevices
+        }
+    }
+
+    private static func decodeQualityMode(from reader: inout ControlMessageReader) throws -> VideoQualityMode {
+        let rawMode: UInt8 = try reader.read()
+        guard let mode = VideoQualityMode(rawValue: rawMode) else { throw ControlMessageError.unknownQualityMode(rawMode) }
+        return mode
+    }
+
+    private static func decodeHostSettings(from reader: inout ControlMessageReader) throws -> HostSettings {
+        let silencesDisplays = try reader.readBool()
+        let sharesClipboard = try reader.readBool()
+        let quality = try decodeQualityMode(from: &reader)
+        let isAirDropOn = try reader.readBool()
+        let isUniversalControlOn = try reader.readBool()
+        let count: UInt8 = try reader.read()
+        guard Int(count) <= ControlConstants.maxOtherDeviceNames else { throw ControlMessageError.tooManyDeviceNames(Int(count)) }
+        let names = try (0..<count).map { _ in try reader.readString() }
+        return HostSettings(
+            silencesDisplays: silencesDisplays,
+            sharesClipboard: sharesClipboard,
+            quality: quality,
+            isAirDropOn: isAirDropOn,
+            isUniversalControlOn: isUniversalControlOn,
+            otherDeviceNames: names
+        )
+    }
+
+    private static func decodeHostSettingChange(from reader: inout ControlMessageReader) throws -> HostSettingChange {
+        let rawKind: UInt8 = try reader.read()
+        guard let kind = HostSettingKind(rawValue: rawKind) else { throw ControlMessageError.unknownHostSettingKind(rawKind) }
+        switch kind {
+        case .silencesDisplays:
+            return try .silencesDisplays(reader.readBool())
+        case .sharesClipboard:
+            return try .sharesClipboard(reader.readBool())
+        case .quality:
+            return try .quality(decodeQualityMode(from: &reader))
+        }
+    }
+
+    private static func decodeAppUsage(from reader: inout ControlMessageReader) throws -> [AppUsage] {
+        let count: UInt8 = try reader.read()
+        guard Int(count) <= ControlConstants.maxAppUsageCount else { throw ControlMessageError.tooManyApps(Int(count)) }
+        return try (0..<count).map { _ in
+            let pid: Int32 = try reader.read()
+            let name = try reader.readString()
+            let cpuPercent = try reader.readFloat()
+            let memoryBytes: UInt64 = try reader.read()
+            return AppUsage(pid: pid, name: name, cpuPercent: cpuPercent, memoryBytes: memoryBytes)
         }
     }
 
@@ -284,6 +460,10 @@ extension ControlMessage {
             throw ControlMessageError.invalidDisplay(width: display.pixelWidth, height: display.pixelHeight, scale: display.scale)
         }
         return display
+    }
+
+    private static func decodeVideoSize(from reader: inout ControlMessageReader) throws -> VideoSize {
+        try VideoSize(width: reader.read(), height: reader.read())
     }
 
     private static func decodeSessionRole(from reader: inout ControlMessageReader) throws -> SessionRole {

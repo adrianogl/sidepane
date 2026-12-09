@@ -31,9 +31,15 @@ final class ClientSession {
     private var lossHysteresis = LossHysteresis()
     private var congestion = CongestionMonitor()
     private var quality = QualityLadder()
+    private var lastEncoderSkips = 0
     private var linkKind = LinkKind.lan
     private var isLinkWeak = false
     private var lastStallAt: UInt64 = 0
+    private var streamingStartedAt: UInt64 = 0
+    private var sentWirelessState: MacWirelessState?
+    private var listedAppPIDs: Set<Int32> = []
+    private var sentIconPIDs: Set<Int32> = []
+    private let resources = MacResourceSampler()
 
     private var activeProfile: BitrateProfile? {
         isLinkWeak ? profile?.weakLink : profile
@@ -200,10 +206,18 @@ final class ClientSession {
         switch (phase, message) {
         case let (.awaitingFirstMessage, .pairRequest(deviceID, deviceName, publicKey, commitment)):
             beginPairing(deviceID: deviceID, deviceName: deviceName, publicKey: publicKey, commitment: commitment)
-        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role)):
+        case let (.awaitingFirstMessage, .hello(protocolVersion, deviceID, deviceName, clientNonce, videoPort, display, isAutomatic, role, video)):
             self.isAutomatic = isAutomatic
             self.role = role
-            beginSession(protocolVersion: protocolVersion, deviceID: deviceID, deviceName: deviceName, clientNonce: clientNonce, videoPort: videoPort, display: display)
+            beginSession(
+                protocolVersion: protocolVersion,
+                deviceID: deviceID,
+                deviceName: deviceName,
+                clientNonce: clientNonce,
+                videoPort: videoPort,
+                display: display,
+                video: video
+            )
         case let (.awaitingReveal(handshake), .pairReveal(clientPairNonce)):
             reveal(handshake, clientPairNonce: clientPairNonce)
         case let (.awaitingPairConfirm(decision), .pairConfirm(accepted)):
@@ -251,9 +265,20 @@ final class ClientSession {
             handleClipboardChunk(transferID: transferID, offset: offset, data: data)
         case let .trackpadRequest(enabled):
             server.setPhoneTrackpadWanted(enabled, from: self)
-        case let .displayChange(sequence, display):
+        case let .displayChange(sequence, display, video):
             guard case .streaming = phase else { return }
-            server.requestDisplayChange(DisplayChangeRequest(sequence: sequence, display: display), from: self)
+            server.requestDisplayChange(DisplayChangeRequest(sequence: sequence, display: display, video: video), from: self)
+        case let .changeHostSetting(change):
+            server.changeSetting(change, from: self)
+        case let .openMacSettings(pane):
+            server.openMacSettings(pane, from: self)
+        case .appUsageRequest:
+            requestAppUsage()
+        case let .quitApp(pid):
+            guard role == .screen, listedAppPIDs.contains(pid) else { return }
+            server.appUsage.quit(pid: pid)
+        case .forgetOtherDevices:
+            server.forgetOtherDevices(from: self)
         case .bye:
             close(bye: nil)
         default:
@@ -339,7 +364,15 @@ final class ClientSession {
         finishHello(request)
     }
 
-    private func beginSession(protocolVersion: UInt16, deviceID: UUID, deviceName: String, clientNonce: Data, videoPort: UInt16, display: ClientDisplay) {
+    private func beginSession(
+        protocolVersion: UInt16,
+        deviceID: UUID,
+        deviceName: String,
+        clientNonce: Data,
+        videoPort: UInt16,
+        display: ClientDisplay,
+        video: VideoSize
+    ) {
         guard protocolVersion == SidePaneConstants.protocolVersion else {
             NSLog("SidePane: hello refused, protocol version %d", protocolVersion)
             close(bye: .unsupportedVersion)
@@ -354,7 +387,7 @@ final class ClientSession {
         guard role == .screen else {
             self.deviceName = deviceName
             self.deviceID = deviceID
-            finishHello(SessionRequest(deviceName: deviceName, pairingKey: device.symmetricKey, clientNonce: clientNonce, videoPort: 0, display: display))
+            finishHello(SessionRequest(deviceName: deviceName, pairingKey: device.symmetricKey, clientNonce: clientNonce, videoPort: 0, display: display, video: video))
             return
         }
         guard server.display != nil, videoPort != 0 else {
@@ -369,11 +402,12 @@ final class ClientSession {
             pairingKey: device.symmetricKey,
             clientNonce: clientNonce,
             videoPort: videoPort,
-            display: display
+            display: display,
+            video: video
         )
-        guard server.display == display else {
+        guard server.display == display, server.pipeline?.videoSize == display.videoSize(requested: video) else {
             phase = .awaitingDisplay(request)
-            server.requestDisplay(display, deviceID: deviceID)
+            server.requestDisplay(display, video: video, deviceID: deviceID)
             return
         }
         finishHello(request)
@@ -390,8 +424,15 @@ final class ClientSession {
             close(bye: .closing)
             return
         }
-        NSLog("SidePane: helloAck display=%dx%d", display.streamWidth, display.streamHeight)
-        send(.helloAck(hostNonce: hostNonce, hostFingerprint: server.identity.fingerprint, displayWidth: display.streamWidth, displayHeight: display.streamHeight))
+        let video = role == .trackpad ? display.streamSize : server.pipeline?.videoSize ?? display.streamSize
+        NSLog("SidePane: helloAck display=%dx%d video=%dx%d", display.streamWidth, display.streamHeight, video.width, video.height)
+        send(.helloAck(
+            hostNonce: hostNonce,
+            hostFingerprint: server.identity.fingerprint,
+            displayWidth: display.streamWidth,
+            displayHeight: display.streamHeight,
+            video: video
+        ))
         outgoingCipher = SessionCipher(key: keys.hostToClient)
         incomingOpener = SessionOpener(key: keys.clientToHost, requiresIncreasingCounter: true)
         phase = .awaitingFirstSealed(SessionHandshake(deviceName: request.deviceName, display: request.display, videoPort: request.videoPort, videoKey: keys.videoHostToClient, cameraKey: keys.videoClientToHost, audioKey: keys.audioHostToClient, micKey: keys.audioClientToHost))
@@ -441,15 +482,20 @@ final class ClientSession {
             },
             onRetransmitStats: { [weak self] sent, retransmitted in
                 queue.async { self?.handleRetransmitStats(sent: sent, retransmitted: retransmitted) }
+            },
+            onPeriodStats: { [weak self] stats in
+                queue.async { self?.sendHostStats(stats) }
             }
         )
         let linkKind = LinkClassifier.kind(forHost: "\(host)")
         self.linkKind = linkKind
+        streamingStartedAt = DispatchTime.now().uptimeNanoseconds
         idleTimeoutNanoseconds = linkKind == .tailscale ? NetworkConstants.tailscaleIdleTimeoutNanoseconds : NetworkConstants.idleTimeoutNanoseconds
         clipboardChunkInterval = linkKind == .tailscale ? ClipboardConstants.tailscaleChunkInterval : ClipboardConstants.localChunkInterval
         let profile = BitrateProfile(kind: linkKind)
-        pipeline.apply(profile: profile)
+        pipeline.apply(profile: profile, mode: server.qualityMode)
         self.profile = profile
+        lastEncoderSkips = pipeline.encoderSkippedFrames
         sender.start()
         if UserDefaults.standard.bool(forKey: NetworkConstants.networkProbeArgument) {
             sender.startProbe()
@@ -471,15 +517,55 @@ final class ClientSession {
         NSLog("SidePane: host details sent model=%@ tailscale=%@ artwork=%d bytes", details.modelName ?? "none", details.tailscaleName ?? "none", details.artwork.count)
         isClipboardEnabled = server.isClipboardEnabled
         send(.clipboardSync(enabled: isClipboardEnabled))
+        sendHostSettings()
+    }
+
+    func sendHostSettings() {
+        guard !isClosed, case .streaming = phase, role == .screen else { return }
+        let wireless = MacSystemSettings.wirelessState()
+        sentWirelessState = wireless
+        send(.hostSettings(HostSettings(
+            silencesDisplays: server.silencesDisplays,
+            sharesClipboard: server.isClipboardEnabled,
+            quality: server.qualityMode,
+            isAirDropOn: wireless.isAirDropOn,
+            isUniversalControlOn: wireless.isUniversalControlOn,
+            otherDeviceNames: server.otherDeviceNames(excluding: deviceID)
+        )))
+    }
+
+    func qualityModeChanged() {
+        guard !isClosed, case .streaming = phase, let activeProfile else { return }
+        server.pipeline?.apply(profile: activeProfile, quality: quality, mode: server.qualityMode)
+        let target = activeProfile.target(at: quality, mode: server.qualityMode)
+        NSLog("SidePane: quality mode %d, now %d fps at %d Mbps", server.qualityMode.rawValue, target.frameRate, target.bitRate / 1_000_000)
+        sendHostSettings()
+    }
+
+    private func requestAppUsage() {
+        guard case .streaming = phase, role == .screen else { return }
+        let queue = server.queue
+        server.appUsage.sample { [weak self] apps, icons in
+            queue.async {
+                guard let self, !self.isClosed, case .streaming = self.phase else { return }
+                self.listedAppPIDs = Set(apps.map(\.pid))
+                self.send(.appUsage(apps))
+                for (pid, icon) in icons where !self.sentIconPIDs.contains(pid) {
+                    self.sentIconPIDs.insert(pid)
+                    self.send(.appIcon(pid: pid, icon: icon))
+                }
+            }
+        }
     }
 
     func pipelineReplaced(sequence: UInt16?) {
         guard !isClosed, case .streaming = phase, let pipeline = server.pipeline, let display = server.display else { return }
         if let activeProfile {
-            pipeline.apply(profile: activeProfile, quality: quality)
+            pipeline.apply(profile: activeProfile, quality: quality, mode: server.qualityMode)
         }
+        lastEncoderSkips = pipeline.encoderSkippedFrames
         if let sequence {
-            sendDisplayChanged(sequence: sequence, display: display)
+            sendDisplayChanged(sequence: sequence, display: display, video: pipeline.videoSize)
         }
         pipeline.start()
         pipeline.requestKeyframe()
@@ -488,15 +574,20 @@ final class ClientSession {
         }
     }
 
+    func sendAppearance(isDark: Bool) {
+        guard !isClosed, case .streaming = phase, role == .screen else { return }
+        send(.hostAppearance(isDark: isDark))
+    }
+
     func sendTrackpadStatus(_ connected: Bool) {
         guard !isClosed, case .streaming = phase, role == .screen else { return }
         send(.trackpadStatus(connected: connected))
     }
 
-    func sendDisplayChanged(sequence: UInt16, display: ClientDisplay) {
+    func sendDisplayChanged(sequence: UInt16, display: ClientDisplay, video: VideoSize) {
         guard !isClosed, case .streaming = phase else { return }
-        NSLog("SidePane: displayChanged seq=%d display=%dx%d", sequence, display.streamWidth, display.streamHeight)
-        send(.displayChanged(sequence: sequence, displayWidth: display.streamWidth, displayHeight: display.streamHeight))
+        NSLog("SidePane: displayChanged seq=%d display=%dx%d video=%dx%d", sequence, display.streamWidth, display.streamHeight, video.width, video.height)
+        send(.displayChanged(sequence: sequence, displayWidth: display.streamWidth, displayHeight: display.streamHeight, video: video))
     }
 
     private func deadlineReached() {
@@ -549,8 +640,40 @@ final class ClientSession {
 
     private func handleLossReport(received: UInt32, lost: UInt32) {
         guard let lossRatio = LossCounter.lossRatio(received: received, lost: lost) else { return }
+        guard DispatchTime.now().uptimeNanoseconds &- streamingStartedAt >= NetworkConstants.lossStartupGraceNanoseconds else {
+            NSLog("SidePane: startup loss %.1f%% received=%u lost=%u ignored", lossRatio * 100, received, lost)
+            return
+        }
         lossHysteresis.record(received: received, lost: lost)
         updateDegradation(isWorsening: lossRatio > ProfileConstants.degradeLossRatio, reason: String(format: "loss %.1f%% received=%u lost=%u", lossRatio * 100, received, lost))
+    }
+
+    private func sendHostStats(_ stats: VideoSenderStats) {
+        guard !isClosed, case .streaming = phase, role == .screen, let activeProfile else { return }
+        let skipped = server.pipeline?.encoderSkippedFrames ?? 0
+        let newSkips = skipped >= lastEncoderSkips ? skipped - lastEncoderSkips : skipped
+        lastEncoderSkips = skipped
+        let seconds = NetworkConstants.statsIntervalSeconds
+        let datagrams = stats.datagramsSent + stats.datagramsRetransmitted
+        let retransmitPercent = datagrams > 0 ? Double(stats.datagramsRetransmitted) / Double(datagrams) * 100 : 0
+        let target = activeProfile.target(at: quality, mode: server.qualityMode)
+        send(.hostStats(HostStreamStats(
+            framesPerSecond: Float(Double(stats.framesSent) / seconds),
+            targetFrameRate: UInt8(clamping: target.frameRate),
+            targetBitRate: UInt32(clamping: target.bitRate),
+            encodeP50Micros: UInt32(clamping: (stats.encodeDurations.p50 ?? 0) / 1000),
+            encodeP95Micros: UInt32(clamping: (stats.encodeDurations.p95 ?? 0) / 1000),
+            encoderSkipsPerSecond: Float(Double(newSkips) / seconds),
+            retransmitPercent: Float(retransmitPercent),
+            sendDropsPerSecond: Float(Double(stats.framesDropped) / seconds),
+            macCPUPercent: resources.cpuPercent(),
+            memoryUsedBytes: resources.memoryUsedBytes(),
+            memoryTotalBytes: resources.memoryTotalBytes,
+            memoryPressure: resources.memoryPressure()
+        )))
+        if MacSystemSettings.wirelessState() != sentWirelessState {
+            sendHostSettings()
+        }
     }
 
     private func handleRetransmitStats(sent: Int, retransmitted: Int) {
@@ -564,21 +687,17 @@ final class ClientSession {
     private func setLinkWeak(_ weak: Bool, reason: String) {
         isLinkWeak = weak
         guard let activeProfile else { return }
-        server.pipeline?.apply(profile: activeProfile, quality: quality)
-        NSLog("SidePane: weak link %@ (%@), now %d Mbps", weak ? "on" : "off", reason, activeProfile.bitRate(at: quality) / 1_000_000)
+        server.pipeline?.apply(profile: activeProfile, quality: quality, mode: server.qualityMode)
+        NSLog("SidePane: weak link %@ (%@), now %d Mbps", weak ? "on" : "off", reason, activeProfile.target(at: quality, mode: server.qualityMode).bitRate / 1_000_000)
     }
 
     private func updateDegradation(isWorsening: Bool, reason: String) {
         guard let profile = activeProfile else { return }
         let isStressed = lossHysteresis.isDegraded || congestion.isCongested
         guard quality.update(isStressed: isStressed, isWorsening: isWorsening, now: DispatchTime.now().uptimeNanoseconds) else { return }
-        server.pipeline?.apply(profile: profile, quality: quality)
-        NSLog(
-            "SidePane: %@, now %d fps at %d Mbps",
-            reason,
-            profile.frameRate(at: quality),
-            profile.bitRate(at: quality) / 1_000_000
-        )
+        server.pipeline?.apply(profile: profile, quality: quality, mode: server.qualityMode)
+        let target = profile.target(at: quality, mode: server.qualityMode)
+        NSLog("SidePane: %@, now %d fps at %d Mbps", reason, target.frameRate, target.bitRate / 1_000_000)
     }
 
     func startCamera() {

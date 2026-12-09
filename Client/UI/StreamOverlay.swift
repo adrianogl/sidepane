@@ -6,6 +6,7 @@ struct StreamOverlay: View {
     let notice: String?
     @ObservedObject var model: AppModel
     @ObservedObject var telemetry: TelemetryModel
+    @ObservedObject var performance: PerformanceModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -26,7 +27,7 @@ struct StreamOverlay: View {
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { telemetry.setVisible(false) }
-                StreamPanel(hostName: hostName, model: model, telemetry: telemetry)
+                StreamPanel(hostName: hostName, model: model, telemetry: telemetry, performance: performance, hostSettings: model.hostSettings)
                     .padding(UIConstants.panelMargin)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))

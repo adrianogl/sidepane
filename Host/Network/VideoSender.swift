@@ -10,6 +10,7 @@ final class VideoSender: @unchecked Sendable {
     private let onFailure: () -> Void
     private let onFrameRate: (Double) -> Void
     private let onRetransmitStats: (Int, Int) -> Void
+    private let onPeriodStats: (VideoSenderStats) -> Void
     private var sealer: VideoDatagramSealer
     private var pacingTimer: DispatchSourceTimer?
     private var statsTimer: DispatchSourceTimer?
@@ -40,7 +41,8 @@ final class VideoSender: @unchecked Sendable {
         requestKeyframe: @escaping @Sendable () -> Void,
         onFailure: @escaping () -> Void,
         onFrameRate: @escaping (Double) -> Void,
-        onRetransmitStats: @escaping (Int, Int) -> Void
+        onRetransmitStats: @escaping (Int, Int) -> Void,
+        onPeriodStats: @escaping (VideoSenderStats) -> Void
     ) {
         let parameters = NWParameters.udp
         parameters.serviceClass = .interactiveVideo
@@ -50,6 +52,7 @@ final class VideoSender: @unchecked Sendable {
         self.onFailure = onFailure
         self.onFrameRate = onFrameRate
         self.onRetransmitStats = onRetransmitStats
+        self.onPeriodStats = onPeriodStats
     }
 
     func start() {
@@ -183,6 +186,9 @@ final class VideoSender: @unchecked Sendable {
         let window = max(NetworkConstants.pacingWindowNanoseconds, sendDuration)
         burstSize = (outgoingCount + burstCount - 1) / burstCount
         burstInterval = burstCount > 1 ? window / (burstCount - 1) : 0
+        if frame.isKeyframe {
+            NSLog("SidePane: keyframe bytes=%d datagrams=%d window_us=%d", frame.data.count, fragmentCount, window / 1_000)
+        }
         sendNextBurst()
     }
 
@@ -252,6 +258,7 @@ final class VideoSender: @unchecked Sendable {
         let seconds = NetworkConstants.statsIntervalSeconds
         onFrameRate(Double(stats.framesSent) / seconds)
         onRetransmitStats(stats.datagramsSent + stats.datagramsRetransmitted, stats.datagramsRetransmitted)
+        onPeriodStats(stats)
         NSLog(
             "SidePane: stream fps=%.1f mbps=%.2f keyframes=%d keyframe_requests=%d retransmitted=%d nacks=%d again=%d encode_p50_us=%llu encode_p95_us=%llu datagrams=%d dropped=%d",
             Double(stats.framesSent) / seconds,

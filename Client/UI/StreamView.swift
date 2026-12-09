@@ -1,9 +1,11 @@
+import SidePaneKit
 import SwiftUI
 
 struct StreamView: View {
     let status: StreamStatus
     @ObservedObject var model: AppModel
     @ObservedObject var telemetry: TelemetryModel
+    @ObservedObject var performance: PerformanceModel
 
     var body: some View {
         ZStack {
@@ -13,6 +15,7 @@ struct StreamView: View {
                 DisplayView(view: model.displayView)
                 TouchInputOverlay(view: model.touchInputView)
             }
+            .padding(.bottom, model.videoBottomInset)
             .ignoresSafeArea()
             ThreeFingerTap(
                 isSuppressed: { model.touchInputView.didSwipeWithThreeFingers || model.touchInputView.isTwoFingerGestureActive },
@@ -21,6 +24,16 @@ struct StreamView: View {
                     model.touchInputView.ignoreUntilLift()
                 }
             ) { telemetry.toggle() }
+            if model.isMicOn, !telemetry.isVisible, !status.isReconnecting {
+                MicLivePill()
+                    .padding(UIConstants.micPillInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            if let alert = performance.alert, !telemetry.isVisible, !status.isReconnecting {
+                PerformancePill(alert: alert, macCause: performance.hostStats.map(PerformanceDiagnosis.macCause))
+                    .padding(PerformanceUIConstants.pillInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
             if model.trackpadMode == .floating, !telemetry.isVisible, !status.isReconnecting {
                 FloatingTrackpad(model: model)
             }
@@ -29,7 +42,8 @@ struct StreamView: View {
                 showsPanel: telemetry.isVisible && !status.isReconnecting,
                 notice: model.streamNotice,
                 model: model,
-                telemetry: telemetry
+                telemetry: telemetry,
+                performance: performance
             )
             .ignoresSafeArea(.keyboard)
             if status.isReconnecting {

@@ -13,7 +13,11 @@ final class HostServer: @unchecked Sendable {
     private(set) var machineDetails = MachineDetails.empty
     var audioDisplayID: CGDirectDisplayID? { audioDisplayLock.withLock { inputDisplayID } }
     private let onEvent: (HostServerEvent) -> Void
-    private lazy var pointer = PointerInjector(queue: queue)
+    private lazy var pointer: PointerInjector = {
+        let pointer = PointerInjector(queue: queue)
+        pointer.modifierFlags = { [weak self] in self?.keyboard.heldModifierFlags ?? [] }
+        return pointer
+    }()
     private lazy var keyboard = KeyboardInjector(queue: queue)
     private let senderLock = NSLock()
     private let audioDisplayLock = NSLock()
@@ -23,6 +27,7 @@ final class HostServer: @unchecked Sendable {
     private var isListenerFailing = false
     private let wiredMonitor = NWPathMonitor(requiredInterfaceType: .wiredEthernet)
     private var advertisementTimer: DispatchSourceTimer?
+    private var appearanceObserver: NSObjectProtocol?
     private var sessions: [ClientSession] = []
     private var activeSession: ClientSession?
     private var trackpadSession: ClientSession?
@@ -30,6 +35,9 @@ final class HostServer: @unchecked Sendable {
     private var pairingSession: ClientSession?
     private var isPairingWindowOpen = false
     private(set) var isClipboardEnabled = false
+    private(set) var silencesDisplays = true
+    private(set) var qualityMode = VideoQualityMode.auto
+    let appUsage = AppUsageSampler()
     private var didCheckSpaceShortcuts = false
     private var isChangingDisplay = false
     private var pendingDisplayChange: DisplayChangeRequest?
@@ -53,6 +61,11 @@ final class HostServer: @unchecked Sendable {
                 self?.machineDetails = details
                 self?.refreshAdvertisement()
             }
+        }
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: HostAppearance.changedNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.queue.async { self?.activeSession?.sendAppearance(isDark: HostAppearance.isDark) }
         }
         queue.async { [self] in
             startListener()
@@ -116,7 +129,10 @@ final class HostServer: @unchecked Sendable {
             if previous !== newPipeline {
                 previous?.stop()
             }
-            NSLog("SidePane: pipeline replaced display=%dx%d", newDisplay.streamWidth, newDisplay.streamHeight)
+            NSLog(
+                "SidePane: pipeline replaced display=%dx%d video=%dx%d",
+                newDisplay.streamWidth, newDisplay.streamHeight, newPipeline.videoSize.width, newPipeline.videoSize.height
+            )
             finishDisplayChange(sequence: sequence)
         }
     }
@@ -129,18 +145,18 @@ final class HostServer: @unchecked Sendable {
     }
 
     func requestDisplayChange(_ request: DisplayChangeRequest, from session: ClientSession) {
-        guard activeSession === session, let display else { return }
+        guard activeSession === session, let display, let pipeline else { return }
         guard !isChangingDisplay else {
             pendingDisplayChange = request
             return
         }
-        guard request.display != display else {
-            session.sendDisplayChanged(sequence: request.sequence, display: display)
+        guard request.display != display || request.display.videoSize(requested: request.video) != pipeline.videoSize else {
+            session.sendDisplayChanged(sequence: request.sequence, display: display, video: pipeline.videoSize)
             return
         }
         NSLog(
-            "SidePane: client asked to change display to %dx%d@%dx seq=%d",
-            request.display.pixelWidth, request.display.pixelHeight, request.display.scale, request.sequence
+            "SidePane: client asked to change display to %dx%d@%dx video=%dx%d seq=%d",
+            request.display.pixelWidth, request.display.pixelHeight, request.display.scale, request.video.width, request.video.height, request.sequence
         )
         isChangingDisplay = true
         onEvent(.displayChangeRequested(request))
@@ -218,7 +234,47 @@ final class HostServer: @unchecked Sendable {
         queue.async { [self] in
             isClipboardEnabled = enabled
             activeSession?.setClipboardEnabled(enabled)
+            activeSession?.sendHostSettings()
         }
+    }
+
+    func setDisplaysSilenced(_ silenced: Bool) {
+        queue.async { [self] in
+            silencesDisplays = silenced
+            activeSession?.sendHostSettings()
+        }
+    }
+
+    func setQualityMode(_ mode: VideoQualityMode) {
+        queue.async { [self] in
+            qualityMode = mode
+            activeSession?.qualityModeChanged()
+        }
+    }
+
+    func changeSetting(_ change: HostSettingChange, from session: ClientSession) {
+        guard activeSession === session else { return }
+        onEvent(.settingChanged(change))
+    }
+
+    func openMacSettings(_ pane: MacSettingsPane, from session: ClientSession) {
+        guard activeSession === session else { return }
+        DispatchQueue.main.async { MacSystemSettings.open(pane) }
+    }
+
+    func otherDeviceNames(excluding deviceID: UUID?) -> [String] {
+        let names = devices.all().filter { $0.key != deviceID }.map { String($0.value.name.prefix(ControlConstants.maxDeviceNameCharacters)) }.sorted()
+        return Array(names.prefix(ControlConstants.maxOtherDeviceNames))
+    }
+
+    func forgetOtherDevices(from session: ClientSession) {
+        guard activeSession === session, let keptID = session.deviceID else { return }
+        devices.removeAll(except: keptID)
+        for other in sessions where other.deviceID.map({ $0 != keptID }) ?? false {
+            other.close(bye: .closing)
+        }
+        NSLog("SidePane: other paired devices forgotten")
+        session.sendHostSettings()
     }
 
     func sendClipboard(_ item: ClipboardItem) {
@@ -273,10 +329,13 @@ final class HostServer: @unchecked Sendable {
         return activeSession.deviceName
     }
 
-    func requestDisplay(_ requested: ClientDisplay, deviceID: UUID) {
-        NSLog("SidePane: client asked for display %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
+    func requestDisplay(_ requested: ClientDisplay, video: VideoSize, deviceID: UUID) {
+        NSLog(
+            "SidePane: client asked for display %dx%d@%dx video=%dx%d",
+            requested.pixelWidth, requested.pixelHeight, requested.scale, video.width, video.height
+        )
         let replacesActive = activeSession.map { $0.deviceID != deviceID } ?? false
-        onEvent(.displayRequested(requested, replacesActive: replacesActive))
+        onEvent(.displayRequested(requested, video: video, replacesActive: replacesActive))
     }
 
     func setPairingWindowOpen(_ open: Bool) {
@@ -344,6 +403,7 @@ final class HostServer: @unchecked Sendable {
         pipeline?.start()
         pipeline?.requestKeyframe()
         session.sendTrackpadStatus(trackpadSession != nil)
+        session.sendAppearance(isDark: HostAppearance.isDark)
         onEvent(.connected(deviceName: session.deviceName))
     }
 

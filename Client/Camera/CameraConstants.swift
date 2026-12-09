@@ -3,6 +3,7 @@ import CoreVideo
 import Foundation
 
 enum CameraConstants {
+    static let previewAttachQueueLabel = "dev.aglv.sidepane.camera.preview"
     static let width: Int32 = 1920
     static let height: Int32 = 1080
     static let landscapeAspectWidth = 16

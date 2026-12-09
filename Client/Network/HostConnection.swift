@@ -11,6 +11,8 @@ final class HostConnection: @unchecked Sendable {
     var connectTimeout = NetworkConstants.connectTimeout
     var wantsAudio = true
     var cameraLens = CameraLens.front
+    private var cameraIntent = MediaIntent()
+    private var micIntent = MediaIntent()
     var isAutomatic = false
     var role = SessionRole.screen
     private var pendingStream: PendingStream?
@@ -144,13 +146,15 @@ final class HostConnection: @unchecked Sendable {
         queue.async {
             guard self.phase == .established else { return }
             guard enabled else {
+                self.cameraIntent.disable(isRunning: self.camera != nil)
                 self.stopCamera()
                 self.reportCamera(.off)
                 return
             }
+            let generation = self.cameraIntent.enable()
             CameraAccess.request { granted in
                 self.queue.async {
-                    guard self.phase == .established else { return }
+                    guard self.phase == .established, self.cameraIntent.isCurrent(generation) else { return }
                     guard granted else {
                         self.reportCamera(.denied)
                         return
@@ -179,13 +183,15 @@ final class HostConnection: @unchecked Sendable {
         queue.async {
             guard self.phase == .established else { return }
             guard enabled else {
+                self.micIntent.disable(isRunning: self.mic != nil)
                 self.stopMic()
                 self.reportMic(.off)
                 return
             }
+            let generation = self.micIntent.enable()
             MicAccess.request { granted in
                 self.queue.async {
-                    guard self.phase == .established else { return }
+                    guard self.phase == .established, self.micIntent.isCurrent(generation) else { return }
                     guard granted else {
                         self.reportMic(.denied)
                         return
@@ -403,6 +409,7 @@ final class HostConnection: @unchecked Sendable {
         case let (.established, .cameraOn(videoPort)):
             cameraOnReceived(videoPort: videoPort)
         case (.established, .cameraOff):
+            cameraIntent.hostTurnedOff()
             guard camera != nil else { return }
             stopCamera()
             emit(.camera(.off))
@@ -412,6 +419,7 @@ final class HostConnection: @unchecked Sendable {
             micOnReceived(port: port)
         case let (.established, .micOff(reason)):
             EventLog.write("mic off from Mac: \(reason)")
+            micIntent.hostTurnedOff()
             stopMic()
             emit(.micOff(reason))
         case let (.established, .audioRequest(enabled)):
@@ -623,13 +631,27 @@ final class HostConnection: @unchecked Sendable {
     }
 
     private func cameraOnReceived(videoPort: UInt16) {
-        guard camera == nil else {
-            send(.cameraStatus(.on))
+        if let camera {
+            guard camera.port != videoPort else {
+                send(.cameraStatus(.on))
+                return
+            }
+            stopCamera()
+            startCamera(videoPort: videoPort)
             return
         }
+        guard cameraIntent.acceptsOn() else {
+            send(.cameraStatus(.off))
+            return
+        }
+        let generation = cameraIntent.generation
         CameraAccess.request { granted in
             self.queue.async {
                 guard self.phase == .established else { return }
+                guard self.cameraIntent.isCurrent(generation) else {
+                    self.send(.cameraStatus(.off))
+                    return
+                }
                 guard granted else {
                     self.reportCamera(.denied)
                     return
@@ -656,9 +678,9 @@ final class HostConnection: @unchecked Sendable {
             return
         }
         camera = streamer
-        streamer.start()
         emit(.cameraLens(streamer.lens))
         emit(.cameraPreview(streamer.previewSession))
+        streamer.start()
         EventLog.write("camera streaming to port \(videoPort)")
         reportCamera(.on)
     }
@@ -698,9 +720,18 @@ final class HostConnection: @unchecked Sendable {
             reportMic(.on)
             return
         }
+        guard micIntent.acceptsOn() else {
+            send(.micStatus(.off))
+            return
+        }
+        let generation = micIntent.generation
         MicAccess.request { granted in
             self.queue.async {
                 guard self.phase == .established else { return }
+                guard self.micIntent.isCurrent(generation) else {
+                    self.send(.micStatus(.off))
+                    return
+                }
                 guard granted else {
                     self.reportMic(.denied)
                     return

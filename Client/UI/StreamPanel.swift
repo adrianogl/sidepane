@@ -45,12 +45,13 @@ struct StreamPanel: View {
                     .padding(.bottom, UIConstants.panelHorizontalPadding)
             }
         } else {
-            ViewThatFits(in: .vertical) {
-                content(fillsHeight: true)
+            GeometryReader { proxy in
                 ScrollView {
-                    content(fillsHeight: false)
+                    content(fillsHeight: true)
+                        .frame(minHeight: proxy.size.height)
                 }
                 .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
     }

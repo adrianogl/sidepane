@@ -436,11 +436,15 @@ final class AppModel: ObservableObject {
     }
 
     func toggleCamera() {
-        connection?.setCameraEnabled(!isCameraOn)
+        guard let connection else { return }
+        isCameraOn.toggle()
+        connection.setCameraEnabled(isCameraOn)
     }
 
     func toggleMic() {
-        connection?.setMicEnabled(!isMicOn)
+        guard let connection else { return }
+        isMicOn.toggle()
+        connection.setMicEnabled(isMicOn)
     }
 
     func selectCameraLens(_ lens: CameraLens) {

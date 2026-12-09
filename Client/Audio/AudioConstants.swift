@@ -1,5 +1,5 @@
+import AVFoundation
 import SidePaneKit
-import Foundation
 
 enum AudioConstants {
     static let volumeUpUsage: UInt16 = 0x80
@@ -16,4 +16,5 @@ enum AudioConstants {
     static let decodedFrameCapacity = 960
     static let statsInterval: DispatchTimeInterval = .seconds(5)
     static let nanosecondsPerMillisecond = 1_000_000.0
+    static let builtInOutputTypes: Set<AVAudioSession.Port> = [.builtInSpeaker, .builtInReceiver]
 }

@@ -102,9 +102,11 @@ private let sampleMessages: [ControlMessage] = [
     .mediaUsage(.idle),
     .mediaUsage(MacMediaUsage(
         micApps: ["Zoom", "Google Chrome"],
-        otherMicApps: [OtherMicApp(app: "FaceTime", device: "Microfone do MacBook Pro")],
+        otherMicApps: [DeviceApp(app: "FaceTime", device: "Microfone do MacBook Pro")],
         isBlackHoleDefaultInput: true,
-        defaultInputName: "BlackHole 2ch"
+        defaultInputName: "BlackHole 2ch",
+        outputApps: ["Spotify", "Safari"],
+        otherOutputApps: [DeviceApp(app: "Zoom", device: "Alto-falantes do MacBook Pro")]
     )),
     .useMicAsMacDefault,
     .hostStats(HostStreamStats(framesPerSecond: 59.5, targetFrameRate: 60, targetBitRate: 40_000_000, encodeP50Micros: 9_000, encodeP95Micros: 14_000, encoderSkipsPerSecond: 0, retransmitPercent: 1.5, sendDropsPerSecond: 0, macCPUPercent: 97.5, memoryUsedBytes: 22 << 30, memoryTotalBytes: 24 << 30, memoryPressure: .critical)),
@@ -379,7 +381,7 @@ private let sampleMessages: [ControlMessage] = [
     }
 
     @Test func mediaMessagesUseTheirTypeNumbers() {
-        #expect(ControlMessage.mediaUsage(.idle).encoded() == Data([44, 0, 0, 0, 0, 0]))
+        #expect(ControlMessage.mediaUsage(.idle).encoded() == Data([44, 0, 0, 0, 0, 0, 0, 0]))
         #expect(ControlMessage.useMicAsMacDefault.encoded() == Data([45]))
     }
 
@@ -393,15 +395,58 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.tooManyMediaApps(Int(count))) { try ControlMessage(decoding: Data([44, 0, count])) }
     }
 
+    @Test func mediaUsageBytesFollowTheDocumentedLayout() {
+        let usage = MacMediaUsage(
+            micApps: ["Zo"],
+            otherMicApps: [],
+            isBlackHoleDefaultInput: true,
+            defaultInputName: "",
+            outputApps: ["Sp"],
+            otherOutputApps: [DeviceApp(app: "Zo", device: "Mac")]
+        )
+        #expect(ControlMessage.mediaUsage(usage).encoded() == Data([
+            44,
+            1, 0, 2, 0x5A, 0x6F,
+            0,
+            1,
+            0, 0,
+            1, 0, 2, 0x53, 0x70,
+            1, 0, 2, 0x5A, 0x6F, 0, 3, 0x4D, 0x61, 0x63,
+        ]))
+    }
+
+    @Test func tooManyOutputAppsThrows() {
+        let count = UInt8(ControlConstants.maxMediaAppCount + 1)
+        #expect(throws: ControlMessageError.tooManyMediaApps(Int(count))) { try ControlMessage(decoding: Data([44, 0, 0, 0, 0, 0, count])) }
+    }
+
+    @Test func tooManyOtherOutputAppsThrows() {
+        let count = UInt8(ControlConstants.maxMediaAppCount + 1)
+        #expect(throws: ControlMessageError.tooManyMediaApps(Int(count))) { try ControlMessage(decoding: Data([44, 0, 0, 0, 0, 0, 0, count])) }
+    }
+
+    @Test func outputDeviceNameOverLimitThrows() {
+        let size = ControlConstants.maxMediaNameByteCount + 1
+        var usage = MacMediaUsage.idle
+        usage.otherOutputApps = [DeviceApp(app: "Zoom", device: String(repeating: "a", count: size))]
+        #expect(throws: ControlMessageError.mediaNameTooLong(size)) { try ControlMessage(decoding: ControlMessage.mediaUsage(usage).encoded()) }
+    }
+
+    @Test func mediaUsageWithoutOutputListsIsTruncated() {
+        #expect(throws: ControlMessageError.truncated) { try ControlMessage(decoding: Data([44, 0, 0, 0, 0, 0])) }
+    }
+
     @Test func mediaNameOverLimitThrows() {
         let size = ControlConstants.maxMediaNameByteCount + 1
-        let usage = MacMediaUsage(micApps: [String(repeating: "a", count: size)], otherMicApps: [], isBlackHoleDefaultInput: false, defaultInputName: "")
+        var usage = MacMediaUsage.idle
+        usage.micApps = [String(repeating: "a", count: size)]
         #expect(throws: ControlMessageError.mediaNameTooLong(size)) { try ControlMessage(decoding: ControlMessage.mediaUsage(usage).encoded()) }
     }
 
     @Test func defaultInputNameOverLimitThrows() {
         let size = ControlConstants.maxMediaNameByteCount + 1
-        let usage = MacMediaUsage(micApps: [], otherMicApps: [], isBlackHoleDefaultInput: false, defaultInputName: String(repeating: "a", count: size))
+        var usage = MacMediaUsage.idle
+        usage.defaultInputName = String(repeating: "a", count: size)
         #expect(throws: ControlMessageError.mediaNameTooLong(size)) { try ControlMessage(decoding: ControlMessage.mediaUsage(usage).encoded()) }
     }
 
@@ -413,9 +458,11 @@ private let sampleMessages: [ControlMessage] = [
         let name = String(repeating: "🙂", count: ControlConstants.maxMediaNameByteCount / 4)
         let usage = MacMediaUsage(
             micApps: Array(repeating: name, count: ControlConstants.maxMediaAppCount),
-            otherMicApps: Array(repeating: OtherMicApp(app: name, device: name), count: ControlConstants.maxMediaAppCount),
+            otherMicApps: Array(repeating: DeviceApp(app: name, device: name), count: ControlConstants.maxMediaAppCount),
             isBlackHoleDefaultInput: true,
-            defaultInputName: name
+            defaultInputName: name,
+            outputApps: Array(repeating: name, count: ControlConstants.maxMediaAppCount),
+            otherOutputApps: Array(repeating: DeviceApp(app: name, device: name), count: ControlConstants.maxMediaAppCount)
         )
         let encoded = ControlMessage.mediaUsage(usage).encoded()
         #expect(try ControlMessage(decoding: encoded) == .mediaUsage(usage))

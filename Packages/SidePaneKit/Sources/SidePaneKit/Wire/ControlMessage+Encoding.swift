@@ -231,6 +231,15 @@ extension ControlMessage {
             }
             writer.write(usage.isBlackHoleDefaultInput)
             writer.write(usage.defaultInputName)
+            writer.write(UInt8(usage.outputApps.count))
+            for app in usage.outputApps {
+                writer.write(app)
+            }
+            writer.write(UInt8(usage.otherOutputApps.count))
+            for entry in usage.otherOutputApps {
+                writer.write(entry.app)
+                writer.write(entry.device)
+            }
         case .useMicAsMacDefault:
             writer.write(ControlMessageType.useMicAsMacDefault.rawValue)
         }
@@ -463,20 +472,32 @@ extension ControlMessage {
     }
 
     private static func decodeMediaUsage(from reader: inout ControlMessageReader) throws -> MacMediaUsage {
-        let micCount: UInt8 = try reader.read()
-        guard Int(micCount) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(micCount)) }
-        let micApps = try (0..<micCount).map { _ in try readMediaName(from: &reader) }
-        let otherCount: UInt8 = try reader.read()
-        guard Int(otherCount) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(otherCount)) }
-        let otherMicApps = try (0..<otherCount).map { _ in
-            try OtherMicApp(app: readMediaName(from: &reader), device: readMediaName(from: &reader))
-        }
+        let micApps = try readMediaNames(from: &reader)
+        let otherMicApps = try readDeviceApps(from: &reader)
+        let isBlackHoleDefaultInput = try reader.readBool()
+        let defaultInputName = try readMediaName(from: &reader)
         return try MacMediaUsage(
             micApps: micApps,
             otherMicApps: otherMicApps,
-            isBlackHoleDefaultInput: reader.readBool(),
-            defaultInputName: readMediaName(from: &reader)
+            isBlackHoleDefaultInput: isBlackHoleDefaultInput,
+            defaultInputName: defaultInputName,
+            outputApps: readMediaNames(from: &reader),
+            otherOutputApps: readDeviceApps(from: &reader)
         )
+    }
+
+    private static func readMediaNames(from reader: inout ControlMessageReader) throws -> [String] {
+        let count: UInt8 = try reader.read()
+        guard Int(count) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(count)) }
+        return try (0..<count).map { _ in try readMediaName(from: &reader) }
+    }
+
+    private static func readDeviceApps(from reader: inout ControlMessageReader) throws -> [DeviceApp] {
+        let count: UInt8 = try reader.read()
+        guard Int(count) <= ControlConstants.maxMediaAppCount else { throw ControlMessageError.tooManyMediaApps(Int(count)) }
+        return try (0..<count).map { _ in
+            try DeviceApp(app: readMediaName(from: &reader), device: readMediaName(from: &reader))
+        }
     }
 
     private static func readMediaName(from reader: inout ControlMessageReader) throws -> String {

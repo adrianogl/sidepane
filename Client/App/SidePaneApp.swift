@@ -8,6 +8,8 @@ struct SidePaneApp: App {
         WindowGroup {
             if LaunchOptions.keyboardPreview {
                 KeyboardPreview()
+            } else if LaunchOptions.mediaPreview {
+                MediaPreview()
             } else if LaunchOptions.performancePreview {
                 PerformancePreview()
             } else {

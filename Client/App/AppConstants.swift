@@ -8,6 +8,7 @@ enum AppConstants {
     static let mockHostCountArgument = "mockHostCount"
     static let keyboardPreviewArgument = "keyboardPreview"
     static let performancePreviewArgument = "performancePreview"
+    static let mediaPreviewArgument = "mediaPreview"
     static let swapsCommandAndOptionKey = "swapsCommandAndOption"
     static let audioEnabledKey = "audioEnabled"
     static let locksLandscapeKey = "locksLandscape"

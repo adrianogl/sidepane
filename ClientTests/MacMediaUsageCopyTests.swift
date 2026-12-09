@@ -2,42 +2,84 @@ import SidePaneKit
 import Testing
 @testable import SidePane
 
-private func usage(micApps: [String] = [], otherMicApps: [OtherMicApp] = [], isBlackHoleDefaultInput: Bool = false) -> MacMediaUsage {
-    MacMediaUsage(micApps: micApps, otherMicApps: otherMicApps, isBlackHoleDefaultInput: isBlackHoleDefaultInput, defaultInputName: "")
+private func usage(
+    micApps: [String] = [],
+    otherMicApps: [DeviceApp] = [],
+    isBlackHoleDefaultInput: Bool = false,
+    outputApps: [String] = [],
+    otherOutputApps: [DeviceApp] = []
+) -> MacMediaUsage {
+    MacMediaUsage(
+        micApps: micApps,
+        otherMicApps: otherMicApps,
+        isBlackHoleDefaultInput: isBlackHoleDefaultInput,
+        defaultInputName: "",
+        outputApps: outputApps,
+        otherOutputApps: otherOutputApps
+    )
 }
 
-@Test func micInUseNamesEveryApp() {
-    #expect(usage(micApps: ["Zoom"]).micLines(deviceName: "iPad") == [MediaUsageLine(tone: .active, text: "Em uso pelo Zoom")])
-    #expect(usage(micApps: ["Zoom", "Chrome"]).micLines(deviceName: "iPad") == [MediaUsageLine(tone: .active, text: "Em uso pelo Zoom e pelo Chrome")])
-    #expect(usage(micApps: ["Zoom", "Chrome", "Teams"]).micLines(deviceName: "iPad") == [MediaUsageLine(tone: .active, text: "Em uso pelo Zoom, pelo Chrome e pelo Teams")])
+@Test func micUsersNameEveryApp() {
+    #expect(usage(micApps: ["Zoom"]).micUsersSummary == "Zoom")
+    #expect(usage(micApps: ["Zoom", "Chrome"]).micUsersSummary == "Zoom e Chrome")
+    #expect(usage(micApps: ["Zoom", "Chrome", "Teams"]).micUsersSummary == "Zoom, Chrome e Teams")
 }
 
 @Test func micIdleWhenNoAppRecords() {
-    #expect(usage().micLines(deviceName: "iPad") == [MediaUsageLine(tone: .idle, text: "Nenhum app do Mac está usando")])
-    #expect(usage().micSwitchNote == nil)
+    #expect(usage().micUsersSummary == "Nenhum app")
+    #expect(usage().micWarnings.isEmpty)
     #expect(!usage().offersMicAsDefault)
 }
 
 @Test func otherMicWarnsAndOffersDefaultSwitch() {
-    let other = usage(otherMicApps: [OtherMicApp(app: "Zoom", device: "Microfone do MacBook Pro")])
-    #expect(other.micLines(deviceName: "iPad") == [MediaUsageLine(tone: .warning, text: "O Zoom está usando o Microfone do MacBook Pro, não o do iPad.")])
+    let other = usage(otherMicApps: [DeviceApp(app: "Zoom", device: "Microfone do MacBook Pro")])
+    #expect(other.micWarnings == [MediaWarning(title: "O Zoom usa outro microfone", text: "Microfone em uso: Microfone do MacBook Pro.")])
     #expect(other.offersMicAsDefault)
-    #expect(other.micSwitchNote == "Isso muda o microfone padrão do Mac. Se o Zoom tiver outro escolhido, troque nele para BlackHole 2ch.")
 }
 
 @Test func otherMicWithBlackHoleDefaultOnlyAsksToPickIt() {
-    let other = usage(otherMicApps: [OtherMicApp(app: "Zoom", device: "Microfone do MacBook Pro")], isBlackHoleDefaultInput: true)
+    let other = usage(otherMicApps: [DeviceApp(app: "Zoom", device: "Microfone do MacBook Pro")], isBlackHoleDefaultInput: true)
     #expect(!other.offersMicAsDefault)
-    #expect(other.micSwitchNote == "No Zoom, escolha BlackHole 2ch.")
+    #expect(other.micWarnings == [MediaWarning(title: "O Zoom usa outro microfone", text: "Microfone em uso: Microfone do MacBook Pro. No Zoom, escolha BlackHole 2ch.")])
 }
 
-@Test func otherMicCopyHandlesSeveralApps() {
-    let other = usage(otherMicApps: [
-        OtherMicApp(app: "Zoom", device: "Microfone do MacBook Pro"),
-        OtherMicApp(app: "Chrome", device: "Microfone do MacBook Pro"),
+@Test func otherMicCopyHandlesSeveralAppsAndDevices() {
+    let apps = [
+        DeviceApp(app: "Zoom", device: "Microfone do MacBook Pro"),
+        DeviceApp(app: "Chrome", device: "Microfone do MacBook Pro"),
+        DeviceApp(app: "FaceTime", device: "AirPods"),
+    ]
+    #expect(usage(otherMicApps: apps).micWarnings == [
+        MediaWarning(title: "O Zoom e o Chrome usam outro microfone", text: "Microfone em uso: Microfone do MacBook Pro."),
+        MediaWarning(title: "O FaceTime usa outro microfone", text: "Microfone em uso: AirPods."),
     ])
-    #expect(other.micLines(deviceName: "iPhone") == [MediaUsageLine(tone: .warning, text: "O Zoom e o Chrome estão usando o Microfone do MacBook Pro, não o do iPhone.")])
-    #expect(other.micSwitchNote == "Isso muda o microfone padrão do Mac. Se o Zoom e o Chrome tiverem outro escolhido, troque neles para BlackHole 2ch.")
-    let blackHoleDefault = usage(otherMicApps: other.otherMicApps, isBlackHoleDefaultInput: true)
-    #expect(blackHoleDefault.micSwitchNote == "No Zoom e no Chrome, escolha BlackHole 2ch.")
+    #expect(usage(otherMicApps: Array(apps.prefix(2)), isBlackHoleDefaultInput: true).micWarnings == [
+        MediaWarning(title: "O Zoom e o Chrome usam outro microfone", text: "Microfone em uso: Microfone do MacBook Pro. No Zoom e no Chrome, escolha BlackHole 2ch."),
+    ])
+}
+
+@Test func playingListsEveryAppOnTheMac() {
+    #expect(usage().playingSummary == "Nada")
+    #expect(usage(outputApps: ["Spotify", "Safari"]).playingSummary == "Spotify e Safari")
+    #expect(usage(outputApps: ["Spotify"], otherOutputApps: [DeviceApp(app: "Zoom", device: "Fone USB")]).playingSummary == "Spotify e Zoom")
+    #expect(usage(outputApps: ["Spotify"]).outputWarnings.isEmpty)
+}
+
+@Test func otherOutputWarnsWithDeviceName() {
+    let other = usage(otherOutputApps: [DeviceApp(app: "Zoom", device: "Alto-falantes do MacBook Pro")])
+    #expect(other.outputWarnings == [MediaWarning(
+        title: "O Zoom também toca no Mac",
+        text: "Saída: Alto-falantes do MacBook Pro. O SidePane não deixa essa saída muda. No Zoom, escolha a saída \"Mesmo do sistema\"."
+    )])
+}
+
+@Test func otherOutputCopyHandlesSeveralApps() {
+    let other = usage(otherOutputApps: [
+        DeviceApp(app: "Zoom", device: "Fone USB"),
+        DeviceApp(app: "Teams", device: "Fone USB"),
+    ])
+    #expect(other.outputWarnings == [MediaWarning(
+        title: "O Zoom e o Teams também tocam no Mac",
+        text: "Saída: Fone USB. O SidePane não deixa essa saída muda. No Zoom e no Teams, escolha a saída \"Mesmo do sistema\"."
+    )])
 }

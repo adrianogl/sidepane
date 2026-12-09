@@ -52,4 +52,12 @@ enum LaunchOptions {
         false
         #endif
     }
+
+    static var mediaPreview: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: AppConstants.mediaPreviewArgument)
+        #else
+        false
+        #endif
+    }
 }

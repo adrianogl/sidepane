@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var activeCameraLens: CameraLens
     @Published private(set) var micInputs: [MicInput] = []
     @Published private(set) var micInput: MicInput?
+    @Published private(set) var audioOutputName = ""
     let cameraLenses: [CameraLens]
     @Published private(set) var isAudioOn = false {
         didSet { updateVolumeForwarding() }
@@ -863,9 +864,17 @@ final class AppModel: ObservableObject {
     private func observeAudioRoute() {
         guard !isObservingAudioRoute else { return }
         isObservingAudioRoute = true
+        refreshAudioOutput()
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshMicInputs() }
+            MainActor.assumeIsolated {
+                self?.refreshMicInputs()
+                self?.refreshAudioOutput()
+            }
         }
+    }
+
+    private func refreshAudioOutput() {
+        audioOutputName = AudioOutputs.currentName(deviceName: device.name)
     }
 
     private func refreshMicInputs() {

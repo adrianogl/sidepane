@@ -57,7 +57,7 @@ Gravação no Keychain:
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
    - `micOn`, `micOff` e `micStatus` para o microfone do iPad (ver [Microfone do iPad](#microfone-do-ipad)).
-   - `mediaUsage` e `useMicAsMacDefault` para mostrar quais apps do Mac usam o microfone do iPad (ver [Uso do microfone no Mac](#uso-do-microfone-no-mac)).
+   - `mediaUsage` e `useMicAsMacDefault` para mostrar quais apps do Mac tocam som e usam o microfone do iPad (ver [Uso de som e microfone no Mac](#uso-de-som-e-microfone-no-mac)).
    - `clipboardOffer`, `clipboardChunk` e `clipboardSync` para a área de transferência (ver [Área de transferência](#área-de-transferência)).
    - `displayChange` e `displayChanged` para girar a tela (ver [Giro da tela](#giro-da-tela)).
    - `hostStats`, `hostSettings`, `changeHostSetting`, `openMacSettings`, `appUsageRequest`, `appUsage`, `appIcon`, `quitApp` e `forgetOtherDevices` para a telemetria e os ajustes do Mac (ver [Telemetria e ajustes do Mac](#telemetria-e-ajustes-do-mac)).
@@ -457,6 +457,8 @@ Perfis de taxa:
 | Link fraco (rede local sem mensagem do cliente por 1,5 s) | 12 Mbps, 60 fps | sem mudança |
 | Degraus por perda ou reenvio | 60% da taxa a 60 fps, depois 35% a 30 fps | sem mudança |
 
+Saída no iPad: com o som ligado, a linha "Tocar em" do painel mostra a saída atual (`AVAudioSession.currentRoute.outputs`; alto-falante e receptor embutidos aparecem com o nome do aparelho) e atualiza a cada `routeChangeNotification`. Tocar na linha abre o seletor de saída do sistema (`AVRoutePickerView`); o iOS não deixa o app escolher a saída de outro jeito. A troca não passa pelo protocolo. Os apps do Mac que tocam som vêm no `mediaUsage` (ver [Uso de som e microfone no Mac](#uso-de-som-e-microfone-no-mac)).
+
 ## Microfone do iPad
 
 O microfone do iPad (ou do iPhone) vira microfone do Mac em chamadas. O host toca o áudio no BlackHole 2ch, um dispositivo de áudio virtual que a pessoa instala com `brew install blackhole-2ch`, e o app de chamada escolhe "BlackHole 2ch" como microfone. As mensagens só valem na sessão autenticada e ativa, e todas vão cifradas no canal de controle.
@@ -531,18 +533,30 @@ Saída no BlackHole (Mac):
 - Log a cada 5 s: `mic received late concealed skipped underruns target depth capture_to_arrival_ms output_ms mouth_to_blackhole_ms`, com p50 e p95. `output_ms` soma a profundidade do buffer × 10 ms com latência, safety offset e buffer do BlackHole.
 - Modo de teste: `-micToneTest YES` toca um seno de 440 Hz no BlackHole pelo mesmo caminho de reprodução, sem sessão.
 
-## Uso do microfone no Mac
+## Uso de som e microfone no Mac
 
-O painel do iPad mostra, abaixo do switch do microfone, quais apps do Mac estão gravando e de qual microfone. O host amostra o estado e manda para o cliente. As mensagens só valem em sessão `screen` autenticada; o host ignora `useMicAsMacDefault` em sessão de trackpad.
+O painel do iPad mostra, na seção Som, quais apps do Mac tocam som e em qual saída e, na seção Microfone, quais apps estão gravando e de qual microfone. O host amostra o estado e manda para o cliente. As mensagens só valem em sessão `screen` autenticada; o host ignora `useMicAsMacDefault` em sessão de trackpad.
 
 | Mensagem | Tipo | Sentido | Campos |
 |---|---|---|---|
 | `mediaUsage(MacMediaUsage)` | 44 | Mac → iPad | ver layout abaixo |
 | `useMicAsMacDefault` | 45 | iPad → Mac | nenhum |
 
-Layout no fio do `mediaUsage`: `44` · contagem u8 · para cada app que grava do BlackHole: nome (u16 + UTF-8) · contagem u8 · para cada app que grava de outro microfone: nome do app (u16 + UTF-8) · nome do dispositivo (u16 + UTF-8) · `isBlackHoleDefaultInput` bool · `defaultInputName` (u16 + UTF-8). Exemplo sem nenhum app e com padrão de nome vazio: `2C 00 00 00 00 00`. `useMicAsMacDefault` = `2D`.
+Layout no fio do `mediaUsage`, na ordem:
 
-Limites na decodificação: até 16 apps em cada lista (`ControlConstants.maxMediaAppCount`, acima disso `tooManyMediaApps`) e até 128 bytes UTF-8 em cada nome, inclusive o do dispositivo padrão (`maxMediaNameByteCount`, acima disso `mediaNameTooLong`). O host corta os nomes em 128 bytes sem quebrar caractere e manda só os 16 primeiros de cada lista. Com tudo no limite, a mensagem tem perto de 6,3 KB.
+| Campo | Formato |
+|---|---|
+| tipo | u8 `44` |
+| `micApps`: apps que gravam do BlackHole | contagem u8 · para cada um, nome (u16 + UTF-8) |
+| `otherMicApps`: apps que gravam de outro microfone | contagem u8 · para cada um, nome do app (u16 + UTF-8) e nome do dispositivo (u16 + UTF-8) |
+| `isBlackHoleDefaultInput` | bool (u8 `0` ou `1`) |
+| `defaultInputName` | u16 + UTF-8 |
+| `outputApps`: apps que tocam na saída padrão ou num dispositivo virtual | contagem u8 · para cada um, nome (u16 + UTF-8) |
+| `otherOutputApps`: apps que tocam em outro dispositivo de saída | contagem u8 · para cada um, nome do app (u16 + UTF-8) e nome do dispositivo (u16 + UTF-8) |
+
+Exemplo sem nenhum app e com padrão de nome vazio: `2C 00 00 00 00 00 00 00`. Exemplo com o Zoom ("Zo") gravando do BlackHole, BlackHole como padrão de nome vazio, "Sp" tocando na saída padrão e "Zo" tocando no dispositivo "Mac": `2C 01 00 02 5A 6F 00 01 00 00 01 00 02 53 70 01 00 02 5A 6F 00 03 4D 61 63`. `useMicAsMacDefault` = `2D`. Uma mensagem sem as duas listas de saída (protocolo 25) falha com `truncated`.
+
+Limites na decodificação: até 16 apps em cada uma das quatro listas (`ControlConstants.maxMediaAppCount`, acima disso `tooManyMediaApps`) e até 128 bytes UTF-8 em cada nome, inclusive o do dispositivo padrão (`maxMediaNameByteCount`, acima disso `mediaNameTooLong`). O host corta os nomes em 128 bytes sem quebrar caractere e manda só os 16 primeiros de cada lista. Com tudo no limite, a mensagem tem perto de 12,6 KB.
 
 Quando o host manda: logo depois de autenticar a sessão de tela (junto do `hostSettings`), depois a cada 2 s, na mesma batida do `hostStats`, só se o estado mudou desde o último envio, e logo depois de atender um `useMicAsMacDefault`. A amostra roda numa fila `utility` própria (`MediaUsageMonitor`), fora da fila de controle e da main.
 
@@ -551,16 +565,18 @@ Como o host detecta:
 - Apps gravando: a lista de processos do Core Audio (`kAudioHardwarePropertyProcessObjectList`, macOS 14 ou mais novo). Para cada processo com `kAudioProcessPropertyIsRunningInput` = 1, o host lê o PID, o bundle ID e os dispositivos de entrada (`kAudioProcessPropertyDevices` no escopo de entrada). Um dispositivo com UID `BlackHole2ch_UID` põe o app na primeira lista; qualquer outro põe o app na segunda, com o nome do dispositivo (`kAudioObjectPropertyName`). App que aparece nas duas fica só na primeira. Nomes repetidos saem uma vez, na ordem em que aparecem.
 - Nome do app: o processo vale se for um app visível (`NSRunningApplication` com `activationPolicy == .regular`). Senão, o host procura o processo responsável (`responsibility_get_pid_responsible_for_pid`, via `dlsym`) e, se ainda não achar, o app visível cujo bundle ID é prefixo do bundle ID do processo (`com.google.Chrome.helper` vira Google Chrome). O próprio host e processos sem app visível (daemons do sistema) ficam de fora.
 - Microfone padrão: `kAudioHardwarePropertyDefaultInputDevice`, comparado com o UID do BlackHole, e o nome dele.
+- Apps tocando: na mesma lista de processos, os que têm `kAudioProcessPropertyIsRunningOutput` = 1, com os dispositivos de saída (`kAudioProcessPropertyDevices` no escopo de saída) e a mesma regra de nome de app. Um dispositivo igual à saída padrão (`kAudioHardwarePropertyDefaultOutputDevice`), que é a que o host deixa muda, ou com `kAudioDevicePropertyTransportType` virtual (BlackHole, dispositivos de app como o do Zoom), põe o app em `outputApps`: o som não sai do Mac. Qualquer outro dispositivo põe o app em `otherOutputApps`, com o nome do dispositivo. App que toca nos dois aparece nas duas listas.
 
 `useMicAsMacDefault`: o host define o BlackHole como microfone padrão do Mac (`kAudioHardwarePropertyDefaultInputDevice`) e manda um `mediaUsage` novo. Apps que usam o microfone do sistema passam a gravar do iPad; apps com um microfone escolhido continuam nele.
 
-O que o iPad mostra, com o mic ligado:
+O que o iPad mostra, cada seção só com a chave ligada e só depois do primeiro `mediaUsage`:
 
-- Verde, "Em uso pelo Zoom", com todos os apps da primeira lista ("Em uso pelo Zoom e pelo Chrome", "Em uso pelo Zoom, pelo Chrome e pelo Teams").
-- Amarelo, uma linha por dispositivo da segunda lista: "O Zoom está usando o Microfone do MacBook Pro, não o do iPad." Se o padrão do Mac não for o BlackHole, vem o botão "Usar o do iPad no Mac", que manda `useMicAsMacDefault`, e a nota "Isso muda o microfone padrão do Mac. Se o Zoom tiver outro escolhido, troque nele para BlackHole 2ch." Se o padrão já for o BlackHole, só a nota "No Zoom, escolha BlackHole 2ch."
-- Cinza, "Nenhum app do Mac está usando", quando as duas listas estão vazias.
+- Som, linha "Tocando no Mac": todos os apps de `outputApps` e de `otherOutputApps`, sem repetir ("Spotify e Safari"), ou "Nada".
+- Som, aviso amarelo, um por dispositivo de `otherOutputApps`: título "O Zoom também toca no Mac" e texto "Saída: Alto-falantes do MacBook Pro. O SidePane não deixa essa saída muda. No Zoom, escolha a saída "Mesmo do sistema".".
+- Microfone, linha "Usado por": os apps de `micApps` ("Zoom", "Zoom e Chrome") ou "Nenhum app".
+- Microfone, aviso amarelo, um por dispositivo de `otherMicApps`: título "O Zoom usa outro microfone" e texto "Microfone em uso: Microfone do MacBook Pro.". Se o padrão do Mac não for o BlackHole, o último aviso traz o botão "Usar o do iPad no Mac", que manda `useMicAsMacDefault`. Se já for, o texto termina com "No Zoom, escolha BlackHole 2ch." e não tem botão.
 
-O host não informa o uso da câmera. O `kCMIODevicePropertyDeviceIsRunningSomewhere` da "OBS Virtual Camera" fica em 1 enquanto o próprio OBS alimenta a câmera virtual, com ou sem app usando, e o macOS não tem API pública que separe os dois casos. Com a câmera ligada, o iPad mostra sempre a dica cinza "No app de vídeo, escolha OBS Virtual Camera."
+O host não informa o uso da câmera. O `kCMIODevicePropertyDeviceIsRunningSomewhere` da "OBS Virtual Camera" fica em 1 enquanto o próprio OBS alimenta a câmera virtual, com ou sem app usando, e o macOS não tem API pública que separe os dois casos. Com a câmera ligada, o iPad mostra sempre, abaixo do grupo da câmera, a dica cinza "No app de vídeo, escolha OBS Virtual Camera."
 
 ## Área de transferência
 
@@ -737,7 +753,7 @@ Layout no fio do `appUsage`: `40` · contagem u8 · para cada app: `pid` i32 · 
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 25 |
+| Versão do protocolo (`protocolVersion`) | 26 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |

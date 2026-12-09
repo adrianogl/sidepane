@@ -1,4 +1,4 @@
-public struct OtherMicGroup: Sendable, Equatable {
+public struct DeviceAppGroup: Sendable, Equatable {
     public var device: String
     public var apps: [String]
 

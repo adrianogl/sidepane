@@ -7,7 +7,6 @@ struct StreamPanel: View {
     @ObservedObject var telemetry: TelemetryModel
     @ObservedObject var performance: PerformanceModel
     @ObservedObject var hostSettings: HostSettingsModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShowingMacApps = false
     @State private var macAppsSort = AppUsageSort.cpu
 
@@ -94,30 +93,33 @@ struct StreamPanel: View {
                     toggleRow("Mais espaço", isOn: model.prefersMoreSpace) { model.setPrefersMoreSpace(!model.prefersMoreSpace) }
                 }
             }
-            section("Áudio e vídeo") {
-                toggleRow("Som do Mac no \(model.device.name)", isOn: model.isAudioOn) { model.toggleAudio() }
-                separator
-                toggleRow("Microfone do \(model.device.name) no Mac", isOn: model.isMicOn, showsLevel: model.isMicOn) { model.toggleMic() }
-                if model.isMicOn {
-                    separator
-                    micDetails
-                }
-                separator
-                toggleRow("Câmera do \(model.device.name) no Mac", isOn: model.isCameraOn) { model.toggleCamera() }
-                if model.isCameraOn {
-                    separator
-                    cameraDetails
-                }
-                if showsCameraPreview, let session = model.cameraPreviewSession {
-                    CameraPreview(session: session, lens: model.activeCameraLens)
-                        .aspectRatio(UIConstants.cameraPreviewAspectRatio, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius - UIConstants.cameraPreviewInset, style: .continuous))
-                        .padding([.horizontal, .bottom], UIConstants.cameraPreviewInset)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: UIConstants.cameraPreviewEnterScale, anchor: .top)))
-                        .accessibilityHidden(true)
-                }
+            section(MediaUIConstants.soundSectionTitle) {
+                SoundSettings(deviceName: model.device.name, isOn: model.isAudioOn, outputName: model.audioOutputName, usage: hostSettings.mediaUsage, onToggle: model.toggleAudio)
             }
-            .animation(.easeInOut(duration: UIConstants.panelAnimationDuration), value: showsCameraPreview)
+            section(MediaUIConstants.micSectionTitle) {
+                MicSettings(
+                    deviceName: model.device.name,
+                    isOn: model.isMicOn,
+                    inputs: model.micInputs,
+                    input: model.micInput,
+                    usage: hostSettings.mediaUsage,
+                    onToggle: model.toggleMic,
+                    onSelectInput: model.selectMicInput,
+                    onUseAsDefault: model.useMicAsMacDefault
+                )
+            }
+            section(MediaUIConstants.cameraSectionTitle, footer: model.isCameraOn ? MediaUIConstants.cameraHint : nil) {
+                CameraSettings(
+                    deviceName: model.device.name,
+                    isOn: model.isCameraOn,
+                    lenses: model.cameraLenses,
+                    lens: model.cameraLens,
+                    previewSession: model.cameraPreviewSession,
+                    previewLens: model.activeCameraLens,
+                    onToggle: model.toggleCamera,
+                    onSelectLens: model.selectCameraLens
+                )
+            }
             if let settings = hostSettings.settings {
                 section(MacSettingsUIConstants.sectionTitle) {
                     macSettingsRows(settings)
@@ -174,10 +176,6 @@ struct StreamPanel: View {
         case let .openMacSettings(pane):
             model.openMacSettings(pane)
         }
-    }
-
-    private var showsCameraPreview: Bool {
-        model.isCameraOn && model.cameraPreviewSession != nil
     }
 
     private var header: some View {
@@ -268,37 +266,15 @@ struct StreamPanel: View {
         .buttonStyle(.plain)
     }
 
-    func toggleRow(_ title: String, isOn: Bool, showsLevel: Bool = false, action: @escaping () -> Void) -> some View {
-        Toggle(isOn: Binding(get: { isOn }, set: { _ in action() })) {
-            HStack(spacing: UIConstants.micPillSpacing) {
-                Text(title)
-                    .font(.system(size: UIConstants.panelRowFontSize))
-                if showsLevel {
-                    MicLevelBars()
-                }
-            }
-        }
-        .tint(accent)
-        .padding(.horizontal, UIConstants.panelRowInset)
-        .frame(height: UIConstants.settingsRowHeight)
+    func toggleRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        PanelToggleRow(title: title, isOn: isOn, action: action)
     }
 
     var separator: some View {
-        Rectangle()
-            .fill(.white.opacity(UIConstants.panelSeparatorOpacity))
-            .frame(height: 1)
+        PanelSeparator()
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: UIConstants.panelSectionSpacing) {
-            Text(title)
-                .font(.system(size: UIConstants.panelCaptionSize))
-                .foregroundStyle(secondary)
-                .padding(.horizontal, UIConstants.panelSectionLabelInset)
-            VStack(spacing: 0) {
-                content()
-            }
-            .background(.white.opacity(UIConstants.panelGroupOpacity), in: RoundedRectangle(cornerRadius: UIConstants.settingsCornerRadius, style: .continuous))
-        }
+    private func section<Content: View>(_ title: String, footer: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        PanelSection(title: title, footer: footer, content: content)
     }
 }

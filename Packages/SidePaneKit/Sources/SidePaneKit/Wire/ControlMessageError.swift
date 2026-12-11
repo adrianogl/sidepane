@@ -14,6 +14,8 @@ public enum ControlMessageError: Error, Equatable, Sendable {
     case invalidClipboardChunk(Int)
     case invalidUTF8
     case invalidTextLength(Int)
+    case invalidSecretTextLength(Int)
+    case unknownSecretTextResult(UInt8)
     case invalidBool(UInt8)
     case invalidDisplay(width: UInt16, height: UInt16, scale: UInt8)
     case unknownQualityMode(UInt8)

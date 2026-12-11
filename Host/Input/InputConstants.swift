@@ -29,5 +29,11 @@ enum InputConstants {
     static let mediaKeySubtype: Int16 = 8
     static let mediaKeyDownState: Int32 = 0xA00
     static let mediaKeyUpState: Int32 = 0xB00
+    static let layoutKeyCodes: [CGKeyCode] = Array(0...50)
+    static let layoutModifierCombinations: [CGEventFlags] = [[], .maskShift, .maskAlternate, [.maskShift, .maskAlternate]]
+    static let layoutMaxOutputLength = 4
+    static let layoutStrokeCost = 10
+    static let secretKeyIntervalSeconds = 0.008
+    static let terminalBundleIDs: Set<String> = ["com.apple.Terminal", "com.googlecode.iterm2"]
     static let mediaKeyTypeByUsage: [UInt16: Int32] = [0x80: 0, 0x81: 1, 0x7F: 7]
 }

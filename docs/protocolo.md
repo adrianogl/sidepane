@@ -54,6 +54,7 @@ Gravação no Keychain:
    - `nack(frameID, fragments)` quando faltam pedaços de um frame (ver [Retransmissão](#retransmissão)).
    - `key(usage, isDown)` para cada tecla apertada ou solta no teclado físico (ver [Teclado](#teclado)).
    - `text(String)` para o texto digitado no teclado na tela (ver [Teclado na tela](#teclado-na-tela)).
+   - `secretText` e `secretTextResult` para digitar a senha do Mac guardada no iPad (ver [Senha do Mac](#senha-do-mac)).
    - `cameraOn`, `cameraOff`, `cameraStatus` e `cameraKeyframeRequest` para a câmera do iPad (ver [Câmera do iPad](#câmera-do-ipad)).
    - `audioRequest`, `audioStatus` e `audioUnavailable` para o som do Mac (ver [Som do Mac](#som-do-mac)).
    - `micOn`, `micOff` e `micStatus` para o microfone do iPad (ver [Microfone do iPad](#microfone-do-ipad)).
@@ -331,6 +332,25 @@ Exemplo: `text("ã")` = `1F 00 02 C3 A3`. Texto vazio ou acima do limite falha n
 - Caractere comum vai como `text`, então o resultado independe do layout de teclado configurado no Mac. O cliente quebra texto longo (ditado, colar) em mensagens de até 1024 bytes, sem cortar caractere (`SoftKeyboard`).
 - Return e backspace vão como `key(usage, isDown)`, aperto e soltura.
 - O host injeta o `text` com `CGEvent(keyboardEventSource:virtualKey:keyDown:)` e `keyboardSetUnicodeString`, aperto e soltura, sem flags, em pedaços de até 20 unidades UTF-16 sem cortar caractere, na mesma fila do teclado físico.
+
+## Senha do Mac
+
+O painel lateral tem a seção "Senha do Mac". A senha fica no Keychain do iPad, um item por Mac (conta = `pk` do host, serviço `dev.aglv.sidepane.mac-password`), com `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` e `SecAccessControl` `.biometryCurrentSet`: só sai do Keychain com Touch ID ou Face ID, não vai para backup e deixa de abrir quando uma digital ou rosto novo é cadastrado. O Mac nunca guarda a senha.
+
+| Mensagem | Tipo | Sentido | Campos |
+|---|---|---|---|
+| `secretText(String)` | 46 | iPad → Mac | texto UTF-8 com prefixo de tamanho u16, de 1 a 128 caracteres (`ControlConstants.maxSecretTextCharacters`) |
+| `secretTextResult(SecretTextResult)` | 47 | Mac → iPad | u8: `0` `typed`, `1` `noSecureField`, `2` `unsupportedCharacter` |
+
+Exemplos: `secretText("a")` = `2E 00 01 61`, `secretTextResult(noSecureField)` = `2F 01`. Texto vazio ou acima do limite falha com `invalidSecretTextLength`, resultado desconhecido com `unknownSecretTextResult`. Só vale cifrada, na sessão ativa.
+
+- O iPad só manda `secretText` depois que a biometria libera o item. Cancelar a biometria não manda nada.
+- Com o Terminal ou o iTerm2 em primeiro plano, o host responde `noSecureField` sem digitar. Com "Secure Keyboard Entry" ligado, esses apps deixam o Secure Event Input ligado até num prompt comum do shell, e o Return executaria a senha como comando.
+- O host confere `IsSecureEventInputEnabled()` na hora de digitar, não quando a mensagem chega. Sem campo de senha em foco, responde `noSecureField` e não digita nada. O diálogo do sistema (SecurityAgent) e campos de senha de apps e sites ligam esse estado; o prompt do `sudo` no terminal não liga, e por isso o `sudo` fica de fora.
+- O host digita por código de tecla, não por `keyboardSetUnicodeString`. Monta o mapa caractere → teclas a partir do layout ativo no Mac (`TISCopyCurrentKeyboardLayoutInputSource` e `UCKeyTranslate`, teclas 0 a 50, com e sem shift e option, mais tecla morta seguida de outra tecla). Escolhe a sequência com menos teclas e, no empate, com menos modificadores. Se algum caractere não tiver tecla no layout, responde `unsupportedCharacter` sem digitar parte da senha.
+- Antes de digitar, o host solta as teclas presas do teclado físico. Shift e option vão como `flagsChanged` antes e depois de cada tecla, com 8 ms entre eventos, e Return no fim. O host confere `IsSecureEventInputEnabled()` de novo antes de cada evento: se o campo de senha perder o foco no meio, para ali, sem Return, e responde `noSecureField`. Se chegar ao fim, responde `typed`. Os eventos usam o mesmo tipo de teclado (`LMGetKbdType()`) que montou o mapa.
+- O iPad recusa salvar ou enviar senha com mais de 128 caracteres, para não derrubar a sessão com uma mensagem inválida.
+- Nenhum dos lados loga o conteúdo de `secretText`.
 
 ## Vídeo
 
@@ -753,7 +773,7 @@ Layout no fio do `appUsage`: `40` · contagem u8 · para cada app: `pid` i32 · 
 | Intervalo mínimo entre frames-chave pedidos | 250 ms |
 | Intervalo do `lossReport` | 1 s |
 | Janela de pareamento | 120 s |
-| Versão do protocolo (`protocolVersion`) | 26 |
+| Versão do protocolo (`protocolVersion`) | 27 |
 | Prazo do `displayChanged` no iPad | 5 s |
 | Prazo do handshake no host | 5 s |
 | Sessão ociosa no host | 3 s |

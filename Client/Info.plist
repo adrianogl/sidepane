@@ -27,6 +27,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>O SidePane usa a câmera para mandar o seu vídeo para o Mac.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>O SidePane usa o Face ID para liberar a senha do Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O SidePane procura o seu Mac na rede local.</string>
 	<key>NSMicrophoneUsageDescription</key>

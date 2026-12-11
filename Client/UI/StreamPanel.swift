@@ -121,6 +121,9 @@ struct StreamPanel: View {
                     onSelectLens: model.selectCameraLens
                 )
             }
+            section(MacPasswordConstants.sectionTitle, footer: MacPasswordConstants.sectionFooter) {
+                MacPasswordSettings(model: model.macPassword)
+            }
             if let settings = hostSettings.settings {
                 section(MacSettingsUIConstants.sectionTitle) {
                     macSettingsRows(settings)

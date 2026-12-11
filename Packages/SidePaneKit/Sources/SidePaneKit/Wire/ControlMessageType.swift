@@ -44,4 +44,6 @@ enum ControlMessageType: UInt8 {
     case appIcon = 43
     case mediaUsage = 44
     case useMicAsMacDefault = 45
+    case secretText = 46
+    case secretTextResult = 47
 }

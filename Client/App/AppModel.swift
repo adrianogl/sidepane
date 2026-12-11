@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
     let telemetry = TelemetryModel()
     let performance = PerformanceModel()
     let hostSettings = HostSettingsModel()
+    let macPassword = MacPasswordModel()
     private let store = HostStore()
     private let browser = HostBrowser()
     private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
@@ -164,6 +165,8 @@ final class AppModel: ObservableObject {
         pipeline.setPublishesSnapshots(true)
         clipboard.onSend = { [weak self] item in self?.connection?.sendClipboard(item) }
         clipboard.onNotice = { [weak self] notice in self?.showNotice(notice) }
+        macPassword.onSend = { [weak self] password in self?.connection?.sendHostRequest(.secretText(password)) }
+        macPassword.onNotice = { [weak self] notice in self?.showNotice(notice) }
         browser.onChange = { [weak self] hosts in
             self?.discovered = hosts
             self?.rebuildTargets()
@@ -639,6 +642,7 @@ final class AppModel: ObservableObject {
             }
             connectionPath = link(for: sender.endpoint, address: address)
             connectedArtwork = store.artwork(for: host.fingerprint)
+            macPassword.setHost(fingerprint: host.fingerprint)
             updateVolumeForwarding()
             sender.setPhoneTrackpadWanted(trackpadMode == .phone)
             performance.reset()
@@ -679,6 +683,8 @@ final class AppModel: ObservableObject {
             activeCameraLens = lens
         case let .mediaUsage(usage):
             hostSettings.updateMediaUsage(usage)
+        case let .secretTextResult(result):
+            macPassword.showResult(result)
         case let .mic(status):
             micChanged(status)
         case let .micOff(reason):

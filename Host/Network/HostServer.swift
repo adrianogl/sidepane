@@ -19,6 +19,7 @@ final class HostServer: @unchecked Sendable {
         return pointer
     }()
     private lazy var keyboard = KeyboardInjector(queue: queue)
+    private lazy var secretTyper = SecretTyper(queue: queue)
     private let senderLock = NSLock()
     private let audioDisplayLock = NSLock()
     private var inputDisplayID: CGDirectDisplayID?
@@ -215,6 +216,13 @@ final class HostServer: @unchecked Sendable {
     func injectText(_ text: String, from session: ClientSession) {
         guard activeSession === session else { return }
         keyboard.type(text)
+    }
+
+    func typeSecret(_ text: String, from session: ClientSession) {
+        guard activeSession === session else { return }
+        secretTyper.type(text, before: { [weak self] in self?.keyboard.releaseAll() }) { [weak session] result in
+            session?.sendSecretTextResult(result)
+        }
     }
 
     func setCameraEnabled(_ enabled: Bool) {

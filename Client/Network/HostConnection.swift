@@ -456,6 +456,8 @@ final class HostConnection: @unchecked Sendable {
             emit(.appIcon(pid: pid, icon: icon))
         case let (.established, .mediaUsage(usage)):
             emit(.mediaUsage(usage))
+        case let (.established, .secretTextResult(result)):
+            emit(.secretTextResult(result))
         case let (_, .bye(reason, deviceName)):
             byeReceived(reason, deviceName: deviceName)
         default:

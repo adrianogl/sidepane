@@ -28,5 +28,6 @@ enum HostConnectionEvent {
     case appUsage([AppUsage])
     case appIcon(pid: Int32, icon: Data)
     case mediaUsage(MacMediaUsage)
+    case secretTextResult(SecretTextResult)
     case failed(ConnectionFailure)
 }

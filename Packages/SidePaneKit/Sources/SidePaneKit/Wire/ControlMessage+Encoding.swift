@@ -242,6 +242,12 @@ extension ControlMessage {
             }
         case .useMicAsMacDefault:
             writer.write(ControlMessageType.useMicAsMacDefault.rawValue)
+        case let .secretText(text):
+            writer.write(ControlMessageType.secretText.rawValue)
+            writer.write(text)
+        case let .secretTextResult(result):
+            writer.write(ControlMessageType.secretTextResult.rawValue)
+            writer.write(result.rawValue)
         }
         return writer.data
     }
@@ -418,6 +424,14 @@ extension ControlMessage {
             return try .mediaUsage(decodeMediaUsage(from: &reader))
         case .useMicAsMacDefault:
             return .useMicAsMacDefault
+        case .secretText:
+            let text = try reader.readString()
+            guard (1...ControlConstants.maxSecretTextCharacters).contains(text.count) else { throw ControlMessageError.invalidSecretTextLength(text.count) }
+            return .secretText(text)
+        case .secretTextResult:
+            let rawResult: UInt8 = try reader.read()
+            guard let result = SecretTextResult(rawValue: rawResult) else { throw ControlMessageError.unknownSecretTextResult(rawResult) }
+            return .secretTextResult(result)
         }
     }
 

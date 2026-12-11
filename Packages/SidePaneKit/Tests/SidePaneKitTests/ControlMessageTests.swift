@@ -109,6 +109,12 @@ private let sampleMessages: [ControlMessage] = [
         otherOutputApps: [DeviceApp(app: "Zoom", device: "Alto-falantes do MacBook Pro")]
     )),
     .useMicAsMacDefault,
+    .secretText("a"),
+    .secretText("Sénha çom $ímbolos!"),
+    .secretText(String(repeating: "x", count: ControlConstants.maxSecretTextCharacters)),
+    .secretTextResult(.typed),
+    .secretTextResult(.noSecureField),
+    .secretTextResult(.unsupportedCharacter),
     .hostStats(HostStreamStats(framesPerSecond: 59.5, targetFrameRate: 60, targetBitRate: 40_000_000, encodeP50Micros: 9_000, encodeP95Micros: 14_000, encoderSkipsPerSecond: 0, retransmitPercent: 1.5, sendDropsPerSecond: 0, macCPUPercent: 97.5, memoryUsedBytes: 22 << 30, memoryTotalBytes: 24 << 30, memoryPressure: .critical)),
 ]
 
@@ -319,6 +325,16 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.unknownClipboardKind(4)) { try ControlMessage(decoding: Data([23, 0, 0, 0, 1, 4, 0, 0, 0, 1])) }
     }
 
+    @Test(arguments: [0, ControlConstants.maxSecretTextCharacters + 1])
+    func invalidSecretTextLengthThrows(_ count: Int) {
+        let encoded = ControlMessage.secretText(String(repeating: "x", count: count)).encoded()
+        #expect(throws: ControlMessageError.invalidSecretTextLength(count)) { try ControlMessage(decoding: encoded) }
+    }
+
+    @Test func unknownSecretTextResultThrows() {
+        #expect(throws: ControlMessageError.unknownSecretTextResult(9)) { try ControlMessage(decoding: Data([47, 9])) }
+    }
+
     @Test(arguments: [
         (ClipboardKind.text, UInt32(0)),
         (ClipboardKind.text, UInt32(ClipboardConstants.maxTextByteCount + 1)),
@@ -376,8 +392,13 @@ private let sampleMessages: [ControlMessage] = [
         #expect(throws: ControlMessageError.trailingBytes) { try ControlMessage(decoding: ControlMessage.text("a").encoded() + Data([0])) }
     }
 
-    @Test func typeAfterUseMicAsMacDefaultIsUnknown() {
-        #expect(throws: ControlMessageError.unknownType(46)) { try ControlMessage(decoding: Data([46])) }
+    @Test func typeAfterSecretTextResultIsUnknown() {
+        #expect(throws: ControlMessageError.unknownType(48)) { try ControlMessage(decoding: Data([48])) }
+    }
+
+    @Test func secretMessagesUseTheirTypeNumbers() {
+        #expect(ControlMessage.secretText("a").encoded() == Data([46, 0, 1, 0x61]))
+        #expect(ControlMessage.secretTextResult(.noSecureField).encoded() == Data([47, 1]))
     }
 
     @Test func mediaMessagesUseTheirTypeNumbers() {

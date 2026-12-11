@@ -46,4 +46,6 @@ public enum ControlMessage: Sendable, Equatable {
     case forgetOtherDevices
     case mediaUsage(MacMediaUsage)
     case useMicAsMacDefault
+    case secretText(String)
+    case secretTextResult(SecretTextResult)
 }

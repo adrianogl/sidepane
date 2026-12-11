@@ -252,6 +252,8 @@ final class ClientSession {
             server.injectKey(usage: usage, isDown: isDown, from: self)
         case let .text(text):
             server.injectText(text, from: self)
+        case let .secretText(text):
+            server.typeSecret(text, from: self)
         case let .nack(frameID, fragments):
             videoSender?.retransmit(frameID: frameID, fragments: fragments)
         case let .lossReport(received, lost):
@@ -611,6 +613,11 @@ final class ClientSession {
     func sendAppearance(isDark: Bool) {
         guard !isClosed, case .streaming = phase, role == .screen else { return }
         send(.hostAppearance(isDark: isDark))
+    }
+
+    func sendSecretTextResult(_ result: SecretTextResult) {
+        guard !isClosed, case .streaming = phase else { return }
+        send(.secretTextResult(result))
     }
 
     func sendTrackpadStatus(_ connected: Bool) {

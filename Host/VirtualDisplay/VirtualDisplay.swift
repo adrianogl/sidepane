@@ -21,7 +21,7 @@ final class VirtualDisplay {
         modes.first { isShowing($0) } ?? mode
     }
 
-    init(mode: ClientDisplay, serialNumber: UInt32 = VirtualDisplay.nextSerialNumber()) throws {
+    init(mode: ClientDisplay, serialNumber: UInt32) throws {
         let panel = DisplayPanel(mode)
         let side = UInt32(max(panel.pixelWidth, panel.pixelHeight))
         let descriptor = CGVirtualDisplayDescriptor()
@@ -87,12 +87,15 @@ final class VirtualDisplay {
         }
     }
 
-    static func nextSerialNumber() -> UInt32 {
-        let defaults = UserDefaults.standard
-        let stored = UInt32(truncatingIfNeeded: defaults.integer(forKey: VirtualDisplayConstants.serialNumberDefaultsKey))
-        let serial = max(stored &+ 1, VirtualDisplayConstants.firstSerialNumber)
-        defaults.set(Int(serial), forKey: VirtualDisplayConstants.serialNumberDefaultsKey)
-        return serial
+    static func make(mode: ClientDisplay) throws -> VirtualDisplay {
+        for serial in VirtualDisplayConstants.serialNumbers {
+            do {
+                return try VirtualDisplay(mode: mode, serialNumber: serial)
+            } catch VirtualDisplayError.creationFailed {
+                continue
+            }
+        }
+        throw VirtualDisplayError.creationFailed
     }
 
     private static func settings(for mode: ClientDisplay) -> CGVirtualDisplaySettings {

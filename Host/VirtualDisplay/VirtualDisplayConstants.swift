@@ -17,8 +17,7 @@ enum VirtualDisplayConstants {
     static let millimetersPerInch: Double = 25.4
     static let vendorID: UInt32 = 0x5350
     static let productID: UInt32 = 0x0001
-    static let firstSerialNumber: UInt32 = 0x0001
-    static let serialNumberDefaultsKey = "virtualDisplaySerialNumber"
+    static let serialNumbers: ClosedRange<UInt32> = 1...8
     static let modeSettleTimeout: TimeInterval = 4
     static let modeSettlePollInterval: TimeInterval = 0.01
     static let lastDisplayModeDefaultsKey = "lastDisplayMode"

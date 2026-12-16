@@ -21,7 +21,7 @@ enum VirtualDisplaySelfTest {
         }
         var lines = ["start \(onlineDisplays())"]
         let serial = UInt32(UserDefaults.standard.integer(forKey: "selfTestSerial"))
-        var display = try? VirtualDisplay(mode: VirtualDisplayConstants.defaultDisplay, serialNumber: serial == 0 ? VirtualDisplay.nextSerialNumber() : serial)
+        var display = try? (serial == 0 ? VirtualDisplay.make(mode: VirtualDisplayConstants.defaultDisplay) : VirtualDisplay(mode: VirtualDisplayConstants.defaultDisplay, serialNumber: serial))
         lines.append("created id=\(display?.displayID ?? 0) \(onlineDisplays())")
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             display = nil
@@ -40,7 +40,7 @@ enum VirtualDisplaySelfTest {
         var lines = ["start \(onlineDisplays())"]
         var display: VirtualDisplay?
         do {
-            display = try VirtualDisplay(mode: standard)
+            display = try VirtualDisplay.make(mode: standard)
         } catch {
             lines.append("create failed error=\(error)")
         }
@@ -78,7 +78,7 @@ enum VirtualDisplaySelfTest {
         let landscape = ClientDisplay(pixelWidth: 3180, pixelHeight: 2384, scale: 2)
         let portrait = landscape.oriented(.portrait)
         var lines = ["start \(onlineDisplays())"]
-        guard let display = try? VirtualDisplay(mode: landscape) else {
+        guard let display = try? VirtualDisplay.make(mode: landscape) else {
             try? "create failed".write(to: output, atomically: true, encoding: .utf8)
             exit(1)
         }

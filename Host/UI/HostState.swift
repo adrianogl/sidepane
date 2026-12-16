@@ -170,7 +170,7 @@ final class HostState {
         let panel = DisplayPanel(panelMode)
         let display: VirtualDisplay
         do {
-            display = try createdDisplays[panel] ?? VirtualDisplay(mode: panelMode)
+            display = try createdDisplays[panel] ?? VirtualDisplay.make(mode: panelMode)
             createdDisplays[panel] = display
         } catch {
             lastError = "Não deu para criar a tela extra."

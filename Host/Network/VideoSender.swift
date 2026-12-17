@@ -37,6 +37,7 @@ final class VideoSender: @unchecked Sendable {
     init(
         host: NWEndpoint.Host,
         port: NWEndpoint.Port,
+        controlPath: NWPath?,
         videoKey: SymmetricKey,
         requestKeyframe: @escaping @Sendable () -> Void,
         onFailure: @escaping () -> Void,
@@ -44,8 +45,7 @@ final class VideoSender: @unchecked Sendable {
         onRetransmitStats: @escaping (Int, Int) -> Void,
         onPeriodStats: @escaping (VideoSenderStats) -> Void
     ) {
-        let parameters = NWParameters.udp
-        parameters.serviceClass = .interactiveVideo
+        let parameters = NWParameters.udp(followingControlPath: controlPath, serviceClass: .interactiveVideo)
         connection = NWConnection(host: host, port: port, using: parameters)
         sealer = VideoDatagramSealer(cipher: SessionCipher(key: videoKey))
         self.requestKeyframe = requestKeyframe

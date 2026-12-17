@@ -480,6 +480,7 @@ final class ClientSession {
         let sender = VideoSender(
             host: host,
             port: port,
+            controlPath: connection.currentPath,
             videoKey: handshake.videoKey,
             requestKeyframe: { [weak server = self.server] in queue.async { server?.pipeline?.requestKeyframe() } },
             onFailure: { [weak self] in queue.async { self?.videoFailed() } },
@@ -953,6 +954,7 @@ final class ClientSession {
         do {
             let streamer = try AudioStreamer(
                 host: host,
+                controlPath: connection.currentPath,
                 audioKey: audioKey,
                 preferredDisplayID: { [weak server] in server?.audioDisplayID },
                 onFailure: { [weak self] in queue.async { self?.audioFailed() } }

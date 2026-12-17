@@ -8,6 +8,7 @@ import SidePaneKit
 final class AudioStreamer: @unchecked Sendable {
     private let queue = DispatchQueue(label: AudioConstants.queueLabel, qos: .userInteractive)
     private let host: NWEndpoint.Host
+    private let controlPath: NWPath?
     private let preferredDisplayID: @Sendable () -> CGDirectDisplayID?
     private let onFailure: () -> Void
     private let lifecycleLock = NSLock()
@@ -25,11 +26,13 @@ final class AudioStreamer: @unchecked Sendable {
 
     init(
         host: NWEndpoint.Host,
+        controlPath: NWPath?,
         audioKey: SymmetricKey,
         preferredDisplayID: @escaping @Sendable () -> CGDirectDisplayID?,
         onFailure: @escaping () -> Void
     ) throws {
         self.host = host
+        self.controlPath = controlPath
         self.preferredDisplayID = preferredDisplayID
         self.onFailure = onFailure
         sealer = AudioDatagramSealer(cipher: SessionCipher(key: audioKey))
@@ -44,8 +47,7 @@ final class AudioStreamer: @unchecked Sendable {
     func start(port: NWEndpoint.Port) {
         queue.async { [self] in
             connection?.cancel()
-            let parameters = NWParameters.udp
-            parameters.serviceClass = .interactiveVoice
+            let parameters = NWParameters.udp(followingControlPath: controlPath, serviceClass: .interactiveVoice)
             let connection = NWConnection(host: host, port: port, using: parameters)
             connection.stateUpdateHandler = { [weak self, weak connection] state in
                 guard case let .failed(error) = state, let self, let connection else { return }

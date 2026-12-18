@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var autoConnectFingerprint: String?
     @Published private(set) var autoConnectStartedAt: Date?
-    @Published private(set) var screen = AppScreen.hosts
+    @Published private(set) var screen = AppScreen.hosts {
+        didSet { warnAboutBatteryIfNeeded() }
+    }
     @Published private(set) var connectingTargetID: String?
     @Published var alertMessage: String? {
         didSet {
@@ -70,6 +72,7 @@ final class AppModel: ObservableObject {
     }()
     let telemetry = TelemetryModel()
     let performance = PerformanceModel()
+    let battery = BatteryMonitor()
     let hostSettings = HostSettingsModel()
     let macPassword = MacPasswordModel()
     private let store = HostStore()
@@ -102,6 +105,7 @@ final class AppModel: ObservableObject {
     private var pairingFallback: HostAddress?
     private var reconnectingSince: ContinuousClock.Instant?
     private var streamNoticeTask: Task<Void, Never>?
+    private var batteryWarning = BatteryWarningTracker()
     private var isAudioEnabled = UserDefaults.standard.object(forKey: AppConstants.audioEnabledKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(isAudioEnabled, forKey: AppConstants.audioEnabledKey) }
     }
@@ -167,6 +171,8 @@ final class AppModel: ObservableObject {
         clipboard.onNotice = { [weak self] notice in self?.showNotice(notice) }
         macPassword.onSend = { [weak self] password in self?.connection?.sendHostRequest(.secretText(password)) }
         macPassword.onNotice = { [weak self] notice in self?.showNotice(notice) }
+        battery.onChange = { [weak self] reading in self?.batteryChanged(reading) }
+        battery.start()
         browser.onChange = { [weak self] hosts in
             self?.discovered = hosts
             self?.rebuildTargets()
@@ -972,6 +978,16 @@ final class AppModel: ObservableObject {
             isMicOn = false
         }
         showNotice(status.notice)
+    }
+
+    private func batteryChanged(_ reading: BatteryReading) {
+        EventLog.write("battery \(reading.percent)% onPower=\(reading.isOnPower)")
+        warnAboutBatteryIfNeeded()
+    }
+
+    private func warnAboutBatteryIfNeeded() {
+        guard case .stream = screen, let reading = battery.reading, batteryWarning.shouldWarn(for: reading) else { return }
+        showNotice(reading.lastWarningNotice)
     }
 
     private func showNotice(_ notice: String?) {

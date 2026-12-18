@@ -7,6 +7,7 @@ struct StreamPanel: View {
     @ObservedObject var telemetry: TelemetryModel
     @ObservedObject var performance: PerformanceModel
     @ObservedObject var hostSettings: HostSettingsModel
+    @ObservedObject var battery: BatteryMonitor
     @State private var isShowingMacApps = false
     @State private var macAppsSort = AppUsageSort.cpu
 
@@ -127,6 +128,11 @@ struct StreamPanel: View {
             if let settings = hostSettings.settings {
                 section(MacSettingsUIConstants.sectionTitle) {
                     macSettingsRows(settings)
+                }
+            }
+            if let reading = battery.reading {
+                section(BatteryConstants.sectionTitle) {
+                    PanelValueRow(title: model.device.name, value: reading.panelValue)
                 }
             }
             section(PerformanceUIConstants.sectionTitle) {

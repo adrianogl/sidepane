@@ -6,6 +6,7 @@ struct StreamView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var telemetry: TelemetryModel
     @ObservedObject var performance: PerformanceModel
+    @ObservedObject var battery: BatteryMonitor
 
     var body: some View {
         ZStack {
@@ -29,10 +30,17 @@ struct StreamView: View {
                     .padding(UIConstants.micPillInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            if let alert = performance.alert, !telemetry.isVisible, !status.isReconnecting {
-                PerformancePill(alert: alert, macCause: performance.hostStats.map(PerformanceDiagnosis.macCause))
-                    .padding(PerformanceUIConstants.pillInset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            if !telemetry.isVisible, !status.isReconnecting {
+                VStack(alignment: .trailing, spacing: UIConstants.micPillSpacing) {
+                    if let reading = battery.reading, let alert = reading.alert {
+                        BatteryPill(reading: reading, alert: alert)
+                    }
+                    if let alert = performance.alert {
+                        PerformancePill(alert: alert, macCause: performance.hostStats.map(PerformanceDiagnosis.macCause))
+                    }
+                }
+                .padding(PerformanceUIConstants.pillInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             if model.trackpadMode == .floating, !telemetry.isVisible, !status.isReconnecting {
                 FloatingTrackpad(model: model)

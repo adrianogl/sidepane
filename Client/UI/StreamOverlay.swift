@@ -27,7 +27,7 @@ struct StreamOverlay: View {
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { telemetry.setVisible(false) }
-                StreamPanel(hostName: hostName, model: model, telemetry: telemetry, performance: performance, hostSettings: model.hostSettings)
+                StreamPanel(hostName: hostName, model: model, telemetry: telemetry, performance: performance, hostSettings: model.hostSettings, battery: model.battery)
                     .padding(UIConstants.panelMargin)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))

@@ -31,6 +31,20 @@ enum PhysicalDisplays {
         store(remaining)
     }
 
+    static func isActive(_ display: CGDirectDisplayID) -> Bool {
+        CGDisplayIsActive(display) != 0
+    }
+
+    static func waitUntilActive(_ display: CGDirectDisplayID, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !isActive(display) {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: VirtualDisplayConstants.modeSettlePollInterval)
+        }
+        return true
+    }
+
+    @discardableResult
     static func setEnabled(_ enabled: Bool, _ display: CGDirectDisplayID) -> Bool {
         guard let configureEnabled else { return false }
         var config: CGDisplayConfigRef?

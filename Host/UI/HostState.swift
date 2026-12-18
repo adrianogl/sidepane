@@ -68,7 +68,6 @@ final class HostState {
     @ObservationIgnored private var createdDisplays: [DisplayPanel: VirtualDisplay] = [:]
     @ObservationIgnored private var isChangingMode = false
     @ObservationIgnored private var deferredEvents: [HostServerEvent] = []
-    @ObservationIgnored private var disabledVirtualDisplays: Set<CGDirectDisplayID> = []
     @ObservationIgnored private var isDisplayParked = false
     @ObservationIgnored private var parkDeadline: DispatchWorkItem?
 
@@ -171,8 +170,7 @@ final class HostState {
         let panel = DisplayPanel(panelMode)
         let display: VirtualDisplay
         do {
-            display = try createdDisplays[panel] ?? VirtualDisplay.make(mode: panelMode)
-            createdDisplays[panel] = display
+            display = try activeDisplay(for: panel)
         } catch {
             lastError = "Não deu para criar a tela extra."
             NSLog("SidePane: virtual display failed: %@", String(describing: error))
@@ -185,7 +183,6 @@ final class HostState {
             return
         }
         virtualDisplay = display
-        showOnlyVirtualDisplay(display.displayID)
         do {
             try applyMode(displayMode, to: display)
         } catch {
@@ -489,16 +486,26 @@ final class HostState {
         )
     }
 
+    private func activeDisplay(for panel: DisplayPanel) throws -> VirtualDisplay {
+        if let cached = createdDisplays[panel] {
+            showOnlyVirtualDisplay(cached.displayID)
+            if PhysicalDisplays.waitUntilActive(cached.displayID, timeout: VirtualDisplayConstants.activationTimeout) {
+                return cached
+            }
+            NSLog("SidePane: virtual display %u inactive, recreating", cached.displayID)
+            createdDisplays[panel] = nil
+        }
+        let display = try VirtualDisplay.make(mode: panelMode)
+        createdDisplays[panel] = display
+        showOnlyVirtualDisplay(display.displayID)
+        return display
+    }
+
     private func showOnlyVirtualDisplay(_ shownID: CGDirectDisplayID?) {
         for displayID in createdDisplays.values.map(\.displayID) {
             let isShown = displayID == shownID
-            guard isShown == disabledVirtualDisplays.contains(displayID) else { continue }
-            guard PhysicalDisplays.setEnabled(isShown, displayID) else { continue }
-            if isShown {
-                disabledVirtualDisplays.remove(displayID)
-            } else {
-                disabledVirtualDisplays.insert(displayID)
-            }
+            guard isShown != PhysicalDisplays.isActive(displayID) else { continue }
+            PhysicalDisplays.setEnabled(isShown, displayID)
         }
     }
 

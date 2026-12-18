@@ -20,6 +20,7 @@ enum VirtualDisplayConstants {
     static let serialNumbers: ClosedRange<UInt32> = 1...8
     static let modeSettleTimeout: TimeInterval = 4
     static let modeSettlePollInterval: TimeInterval = 0.01
+    static let activationTimeout: TimeInterval = 1
     static let lastDisplayModeDefaultsKey = "lastDisplayMode"
     static let disabledDisplaysDefaultsKey = "disabledPhysicalDisplays"
     static let skyLightPath = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"

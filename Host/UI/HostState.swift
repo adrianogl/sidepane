@@ -19,7 +19,7 @@ final class HostState {
     private(set) var spaceShortcutsWarning: String?
     private(set) var connectedDevice: DeviceKind?
 
-    var isDisplayOn: Bool { virtualDisplay != nil }
+    private var isDisplayOn: Bool { virtualDisplay != nil }
     var disablesOtherDisplays: Bool {
         didSet {
             UserDefaults.standard.set(disablesOtherDisplays, forKey: HostUIConstants.disablesOtherDisplaysDefaultsKey)
@@ -72,7 +72,7 @@ final class HostState {
     @ObservationIgnored private var isDisplayParked = false
     @ObservationIgnored private var parkDeadline: DispatchWorkItem?
 
-    private var isServingVideo: Bool { isSynthetic || isDisplayOn }
+    private var isServingVideo: Bool { isSynthetic || isDisplayOn || isDisplayParked }
     private var deviceLabel: String { connectedDevice?.displayName ?? HostUIConstants.genericDeviceName }
 
     var micWarning: String? {
@@ -152,17 +152,18 @@ final class HostState {
         startClipboard()
         if defaults.bool(forKey: HostUIConstants.syntheticArgument) {
             startSynthetic()
-        } else if defaults.bool(forKey: HostUIConstants.startDisplayArgument) {
-            startDisplay()
+        } else {
+            startParked()
         }
         if defaults.bool(forKey: HostUIConstants.pairingWindowOpenArgument) {
             openPairing()
         }
     }
 
-    func startDisplay() {
-        cancelParking()
-        startDisplay(closing: .closing)
+    private func startParked() {
+        isDisplayParked = true
+        server?.parkDisplay()
+        refreshStatus()
     }
 
     private func startDisplay(closing reason: ByeReason) {
@@ -204,20 +205,6 @@ final class HostState {
         if case .connected = status {
             takeOverDisplays()
         }
-    }
-
-    func stopDisplay() {
-        guard virtualDisplay != nil else { return }
-        cancelParking()
-        isDisplayParked = false
-        releaseDisplays()
-        showOnlyVirtualDisplay(nil)
-        if !isSynthetic {
-            server?.setInputDisplay(nil)
-            server?.setPipeline(nil, display: nil)
-        }
-        virtualDisplay = nil
-        refreshStatus()
     }
 
     func openPairing() {

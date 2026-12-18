@@ -15,11 +15,6 @@ struct MenuBarView: View {
             Text(lastError)
         }
         Divider()
-        if state.isDisplayOn {
-            Button("Desligar tela extra") { state.stopDisplay() }
-        } else {
-            Button("Ligar tela extra") { state.startDisplay() }
-        }
         Toggle("Desligar monitores durante a sessão", isOn: Binding(
             get: { state.disablesOtherDisplays },
             set: { state.disablesOtherDisplays = $0 }

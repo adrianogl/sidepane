@@ -21,7 +21,7 @@ enum ConnectionFailure: Error, Equatable {
         case .unreachable: "O Mac não respondeu. Veja se o SidePane está aberto nele."
         case .dropped: "A conexão com o Mac caiu. Tente de novo."
         case .videoUnavailable: "O \(device) não conseguiu receber o vídeo. Tente de novo."
-        case .displayUnavailable: "A tela extra está desligada. No Mac, escolha Ligar tela extra no SidePane."
+        case .displayUnavailable: "O Mac não conseguiu criar a tela extra. Feche e abra o SidePane no Mac."
         case .notRecognized: "O Mac não reconheceu este \(device). Escolha Parear iPad ou iPhone no SidePane do Mac e tente de novo."
         case .pairingUnavailable: "O Mac não está pareando agora. Escolha Parear iPad ou iPhone no SidePane do Mac e tente de novo."
         case .pairingRejected: "O pareamento foi cancelado no Mac."

@@ -10,7 +10,6 @@ enum HostUIConstants {
     static let syntheticArgument = "synthetic"
     static let pairingWindowOpenArgument = "pairingWindowOpen"
     static let autoAcceptPairingArgument = "autoAcceptPairing"
-    static let startDisplayArgument = "startDisplay"
     static let tabletProbeArgument = "tabletProbe"
     static let displayChangeDelayArgument = "displayChangeDelay"
     static let restoringSignals: [Int32] = [SIGTERM, SIGINT, SIGHUP]

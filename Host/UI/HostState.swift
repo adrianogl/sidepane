@@ -400,6 +400,10 @@ final class HostState {
     private func unparkDisplay(as requested: ClientDisplay, video: VideoSize) {
         NSLog("SidePane: unparking virtual display for %dx%d@%dx", requested.pixelWidth, requested.pixelHeight, requested.scale)
         isDisplayParked = false
+        displayWake.wake()
+        if !PhysicalDisplays.waitUntilAwake(timeout: VirtualDisplayConstants.wakeTimeout) {
+            NSLog("SidePane: displays still asleep")
+        }
         storeDisplayMode(requested, video: video)
         virtualDisplay = nil
         startDisplay(closing: .closing)

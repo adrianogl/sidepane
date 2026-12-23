@@ -35,6 +35,15 @@ enum PhysicalDisplays {
         CGDisplayIsActive(display) != 0
     }
 
+    static func waitUntilAwake(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: VirtualDisplayConstants.modeSettlePollInterval)
+        }
+        return true
+    }
+
     static func waitUntilActive(_ display: CGDirectDisplayID, timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !isActive(display) {
